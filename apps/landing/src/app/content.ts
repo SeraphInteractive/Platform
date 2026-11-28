@@ -35,7 +35,9 @@ export const SECTIONS: readonly SectionLink[] = [
         label: "Home",
         bgSrc: "/hero.webp",
         scrimClass: ""
-    },
+    }
+    /* hero-only hold: secondary sections temporarily commented out
+    ,
     {
         id: "goal",
         label: "Goal",
@@ -64,6 +66,7 @@ export const SECTIONS: readonly SectionLink[] = [
         scrimClass: "bg-linear-to-t from-[#0b0d12]/92 via-[#0b0d12]/42 to-[#0b0d12]/30",
         objectClass: "object-[82%_center] md:object-center"
     }
+    */
 ];
 
 export const GOAL_STATIONS: readonly InfographicStation[] = [

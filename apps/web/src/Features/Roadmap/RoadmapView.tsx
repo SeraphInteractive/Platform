@@ -24,8 +24,8 @@ import { cn } from "@/Lib/Utils";
 import { AdvancementNode, type AdvancementState } from "./AdvancementNode";
 import { frameSpritePath, rootVisual, visualForStep } from "./RoadmapIcons";
 
-const LINE_LIT = "bg-[#e4ecf4]";
-const LINE_DIM = "bg-[#2c4057]";
+const LINE_LIT = "bg-foreground/75";
+const LINE_DIM = "bg-muted-foreground/30";
 
 export function PipelineSummary({ progress }: { readonly progress: PipelineProgressDto }): ReactNode {
     return (
@@ -165,19 +165,19 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
     const isPhaseTransition = selectedStep.phaseNumber !== currentPhaseNumber && selectedStep.index > currentIndex;
 
     return (
-        <div className="bezel overflow-visible rounded-md border border-border bg-[#0a131d] bg-linear-to-b from-[#0a131d] via-[#0a131d] to-[#0f1324] text-zinc-100">
-            {/* top status strip */}
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-white/10 bg-[#0e1927] px-3.5 py-3 sm:px-6">
+        <div className="space-y-6 overflow-visible">
+            {/* top status strip directly on background canvas */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/60 pb-3">
                 <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-semibold tracking-wider text-zinc-200 uppercase">Production Advancements</span>
-                    <span className="rounded border border-white/10 bg-black/30 px-2 py-0.5 font-mono text-[11px] text-zinc-300 tabular-nums">
+                    <span className="text-xs font-semibold tracking-wider text-foreground uppercase">Production Advancements</span>
+                    <span className="rounded border border-border bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
                         {Math.min(pipelineSteps.length, currentIndex + 1)} / {pipelineSteps.length}
                     </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-zinc-400 sm:gap-4">
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-muted-foreground sm:gap-4">
                     <span className="flex items-center gap-1.5">
-                        <span className="inline-block size-2.5 border border-black bg-[#b5891c]" aria-hidden="true" />
+                        <span className="inline-block size-2.5 border border-black/70 bg-[#b5891c]" aria-hidden="true" />
                         Completed
                     </span>
                     <span className="flex items-center gap-1.5">
@@ -185,14 +185,14 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                         Current
                     </span>
                     <span className="flex items-center gap-1.5">
-                        <span className="inline-block size-2.5 border border-black bg-[#555163]" aria-hidden="true" />
+                        <span className="inline-block size-2.5 border border-black/70 bg-[#555163]" aria-hidden="true" />
                         Upcoming
                     </span>
                 </div>
             </div>
 
-            {/* dark obsidian tree viewport */}
-            <div className="px-3 py-5 sm:px-6 sm:py-7">
+            {/* advancement tree directly over legacy background */}
+            <div className="py-1">
                 <div className="mx-auto flex w-fit max-w-full flex-col">
                     {pipelinePhases.map((phase, phaseIdx) => {
                         const steps = pipelineSteps.filter((step) => step.phaseNumber === phase.number);
@@ -234,14 +234,18 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                             phaseIdx > 0 && "pt-4 sm:pt-5"
                                         )}
                                     >
-                                        <span className="font-mono text-[11px] text-zinc-400">0{phase.number}</span>
-                                        <h2 className="min-w-0 text-xs leading-tight font-semibold text-zinc-200 sm:truncate sm:text-[13px]">
+                                        <span className="font-mono text-[11px] text-muted-foreground">0{phase.number}</span>
+                                        <h2 className="min-w-0 text-xs leading-tight font-semibold text-foreground sm:truncate sm:text-[13px]">
                                             {cleanPhaseTitle}
                                         </h2>
                                         <span
                                             className={cn(
                                                 "font-mono text-[10px]",
-                                                isPhaseActive ? "text-primary" : isPhaseDone ? "text-amber-300/85" : "text-zinc-500"
+                                                isPhaseActive
+                                                    ? "text-primary"
+                                                    : isPhaseDone
+                                                      ? "text-amber-600 dark:text-amber-300/85"
+                                                      : "text-muted-foreground/75"
                                             )}
                                         >
                                             {isPhaseDone
@@ -358,8 +362,8 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                 </div>
             </div>
 
-            {/* bottom milestone inspector bar */}
-            <div className="flex flex-col gap-4 border-t border-white/10 bg-[#0e1927] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            {/* selected milestone details */}
+            <div className="flex flex-col gap-4 border-t border-border/60 pt-5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-3.5 sm:items-center">
                     <div className="relative flex size-12 shrink-0 items-center justify-center">
                         <img
@@ -385,32 +389,26 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
 
                     <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold text-zinc-100">{selectedStep.title}</h3>
+                            <h3 className="text-sm font-semibold text-foreground">{selectedStep.title}</h3>
                             <Badge
                                 variant={selectedState === "current" ? "default" : "outline"}
                                 className={cn(
                                     "text-[10px] font-normal",
-                                    selectedState === "done" && "border-amber-400/30 bg-amber-500/10 text-amber-300",
-                                    selectedState === "upcoming" && "border-white/15 text-zinc-400"
+                                    selectedState === "done" && "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300",
+                                    selectedState === "upcoming" && "border-border text-muted-foreground"
                                 )}
                             >
                                 {selectedState === "done" ? "Completed" : selectedState === "current" ? "In progress" : "Upcoming"}
                             </Badge>
                         </div>
-                        <p className="text-xs leading-relaxed text-zinc-300">{selectedStep.description}</p>
-                        <p className="text-[11px] text-zinc-500">{selectedStep.phaseTitle}</p>
+                        <p className="text-xs leading-relaxed text-muted-foreground">{selectedStep.description}</p>
+                        <p className="text-[11px] text-muted-foreground/80">{selectedStep.phaseTitle}</p>
                     </div>
                 </div>
 
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {selectedIndex !== currentIndex && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-zinc-300 hover:bg-white/10 hover:text-white"
-                            onClick={() => setSelectedIndex(currentIndex)}
-                        >
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedIndex(currentIndex)}>
                             <RotateCcw className="size-3.5" />
                             Focus current
                         </Button>

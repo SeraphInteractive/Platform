@@ -1,13 +1,14 @@
 "use client";
 
-import Image from "next/image";
 import type { MouseEvent, ReactNode } from "react";
-import { DISCORD_URL, LEGAL_LINKS, PARTNERS, SECTIONS, YOUTUBE_URL } from "./content";
+// import Image from "next/image";
+// import { DISCORD_URL, LEGAL_LINKS, PARTNERS, SECTIONS, YOUTUBE_URL } from "./content";
 import { useStage } from "./stage";
 
-const NAV_SECTIONS = SECTIONS.filter((section) => section.id !== "home");
+// const NAV_SECTIONS = SECTIONS.filter((section) => section.id !== "home");
 const HOME_ID = "home";
 
+/*
 function HangingChains({ className = "h-3.5" }: { readonly className?: string }): ReactNode {
     return (
         <div aria-hidden="true" className="flex w-full justify-between px-6">
@@ -16,11 +17,13 @@ function HangingChains({ className = "h-3.5" }: { readonly className?: string })
         </div>
     );
 }
+*/
 
 export function SiteChrome(): ReactNode {
-    const { activeIndex, activeId, goTo } = useStage();
-    const pastHero = activeIndex > 0;
-    const isEndScreen = activeId === "apply";
+    const { goTo } = useStage();
+    // const { activeIndex, activeId, goTo } = useStage();
+    // const pastHero = activeIndex > 0;
+    // const isEndScreen = activeId === "apply";
 
     const handleNavClick = (event: MouseEvent<HTMLAnchorElement>, targetId: string) => {
         event.preventDefault();
@@ -30,14 +33,17 @@ export function SiteChrome(): ReactNode {
     return (
         <>
             {/* right-edge luminance buffer past hero so hanging sign stack stays legible */}
+            {/*
             <div
                 aria-hidden="true"
                 className={`pointer-events-none fixed inset-y-0 right-0 z-20 hidden w-72 bg-linear-to-l from-[#0b0d12]/60 via-[#0b0d12]/20 to-transparent transition-opacity duration-500 md:block ${
                     pastHero ? "opacity-100" : "opacity-0"
                 }`}
             />
+            */}
 
             {/* desktop: hanging wooden sign chapter index revealed past the hero */}
+            {/*
             <nav
                 aria-label="Page sections"
                 aria-hidden={!pastHero}
@@ -45,7 +51,6 @@ export function SiteChrome(): ReactNode {
                     pastHero ? "pointer-events-auto" : "pointer-events-none"
                 }`}
             >
-                {/* top wooden hanger beam from vanilla gui/hanging_signs */}
                 <div
                     aria-hidden="true"
                     className={`w-36 motion-safe:transition-opacity motion-safe:duration-300 lg:w-44 ${
@@ -101,8 +106,10 @@ export function SiteChrome(): ReactNode {
                     })}
                 </ul>
             </nav>
+            */}
 
             {/* mobile: crisp wooden sign strip pinned subtly at top past hero */}
+            {/*
             <nav
                 aria-label="Page sections"
                 aria-hidden={!pastHero}
@@ -135,9 +142,11 @@ export function SiteChrome(): ReactNode {
                     })}
                 </ul>
             </nav>
+            */}
 
-            {/* persistent bottom anchor with exclusive partner footer band on the final APPLY view */}
+            {/* persistent bottom anchor */}
             <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-linear-to-t from-[#080a0e]/92 via-[#0b0d12]/55 to-transparent px-4 pt-6 pb-3 sm:px-6 sm:pb-4">
+                {/*
                 <div
                     aria-hidden={!isEndScreen}
                     className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity ${
@@ -215,6 +224,7 @@ export function SiteChrome(): ReactNode {
                         </div>
                     </div>
                 </div>
+                */}
 
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                     <a

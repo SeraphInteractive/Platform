@@ -35,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <html lang="en" className={`dark ${inter.variable} ${jetbrainsMono.variable} ${courierPrime.variable}`} suppressHydrationWarning>
             <body
                 suppressHydrationWarning
-                className="antialiased min-h-screen bg-[#1a1c1f] text-zinc-100 selection:bg-[#2cd7f2]/25 selection:text-white"
+                className="antialiased min-h-screen bg-[#1a1c1f] text-zinc-100 selection:bg-[#4c8aec]/30 selection:text-white"
             >
                 {children}
             </body>

@@ -62,11 +62,11 @@ export function AdvancementNode({
                 className={cn(
                     "relative flex size-9 shrink-0 cursor-pointer items-center justify-center transition-transform duration-100 select-none sm:size-[52px]",
                     "hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none",
-                    state === "current" && "ring-primary ring-offset-[#0a131d] rounded-[3px] ring-2 ring-offset-2",
-                    isSelected && state !== "current" && "ring-offset-[#0a131d] rounded-[3px] ring-2 ring-zinc-200/85 ring-offset-2",
+                    state === "current" && "ring-primary ring-offset-background rounded-[3px] ring-2 ring-offset-2",
+                    isSelected && state !== "current" && "ring-offset-background rounded-[3px] ring-2 ring-foreground/80 ring-offset-2",
                     !isSelected &&
                         state !== "current" &&
-                        "focus-visible:ring-ring focus-visible:ring-offset-[#0a131d] rounded-[3px] focus-visible:ring-2 focus-visible:ring-offset-2"
+                        "focus-visible:ring-ring focus-visible:ring-offset-background rounded-[3px] focus-visible:ring-2 focus-visible:ring-offset-2"
                 )}
             >
                 <img
@@ -98,7 +98,7 @@ export function AdvancementNode({
                 role="tooltip"
                 className={cn(
                     "pointer-events-none absolute z-40 hidden w-56 px-3 py-2 text-left md:group-hover:block md:group-focus-visible:block",
-                    "rounded-[2px] border-2 border-[#464d97] bg-[#080d17]/95 shadow-[0_0_0_2px_#04070e,0_12px_28px_rgba(0,0,0,0.75)]",
+                    "rounded-[2px] border-2 border-[#3f444d] bg-[#141619]/95 shadow-[0_0_0_2px_#0b0d10,0_12px_28px_rgba(0,0,0,0.75)]",
                     sideClass,
                     alignClass
                 )}
