@@ -4,8 +4,9 @@ export const DISCORD_URL = "https://discord.gg/WP7dhVzkaV";
 export const YOUTUBE_URL = "https://www.youtube.com/@ProjectStairwayMovie";
 
 export const SITE_TITLE = "Project Stairway";
+export const SITE_OG_TITLE = "Vote on the Film or Join the Crew";
 export const SITE_DESCRIPTION =
-    "Community-built Minecraft animated film in Blender. Vote on direction, claim shots, and watch free on YouTube.";
+    "Shape a community Minecraft film in Blender. Vote on direction, apply to claim shots, earn credits, and watch free on YouTube.";
 
 export type AdvancementFrameKind = "task" | "goal" | "challenge";
 

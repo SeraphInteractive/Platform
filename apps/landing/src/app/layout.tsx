@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
-import { DISCORD_URL, SITE_DESCRIPTION, SITE_TITLE, SITE_URL, YOUTUBE_URL } from "./content";
+import { DISCORD_URL, SITE_DESCRIPTION, SITE_OG_TITLE, SITE_TITLE, SITE_URL, YOUTUBE_URL } from "./content";
 import { BackgroundMedia } from "./BackgroundMedia";
 import { SiteChrome } from "./SiteChrome";
 import { StageProvider } from "./stage";
@@ -40,16 +40,23 @@ export const metadata: Metadata = {
         type: "website",
         url: "/",
         siteName: SITE_TITLE,
-        title: SITE_TITLE,
+        title: SITE_OG_TITLE,
         description: SITE_DESCRIPTION,
         locale: "en_US",
-        images: [{ url: "/og-image.jpg", width: 1200, height: 630, alt: SITE_TITLE }]
+        images: [
+            {
+                url: "/og-banner.jpg",
+                width: 1200,
+                height: 630,
+                alt: "Project Stairway logo above a cloud-wrapped stone stairway"
+            }
+        ]
     },
     twitter: {
         card: "summary_large_image",
-        title: SITE_TITLE,
+        title: `${SITE_TITLE} - ${SITE_OG_TITLE}`,
         description: SITE_DESCRIPTION,
-        images: ["/og-image.jpg"]
+        images: ["/og-banner.jpg"]
     },
     robots: { index: true, follow: true },
     icons: {
