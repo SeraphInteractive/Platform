@@ -39,54 +39,61 @@ function EntryDetailDialog({
     entry,
     open,
     onOpenChange,
-    isMyEntry
+    isMyEntry,
+    hideAuthor = false
 }: {
     readonly entry: EntryDto | null;
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
     readonly isMyEntry: boolean;
+    readonly hideAuthor?: boolean;
 }): ReactNode {
     const { user } = useSession();
     const isStaff = user !== null && hasAtLeast(user, Role.Supervisor);
     if (entry === null) {
         return null;
     }
-    const authorAvatar = entry.author?.avatarUrl ? safeHttpUrl(entry.author.avatarUrl) : null;
+    const authorAvatar = !hideAuthor && entry.author?.avatarUrl ? safeHttpUrl(entry.author.avatarUrl) : null;
+    const hasTopBadges = !hideAuthor || entry.isQuarantined;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-2xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <EntryStatusBadge status={entry.status} />
-                        {isMyEntry && (
-                            <span className="bg-primary/15 text-primary border-primary/30 border rounded-sm px-1.5 py-0.5 text-[11px] font-semibold">
-                                Your Submission
-                            </span>
-                        )}
-                        {entry.isQuarantined && (
-                            <span className="bg-destructive/15 text-destructive border-destructive/30 border rounded-sm px-1.5 py-0.5 text-[11px] font-semibold">
-                                Quarantined
-                            </span>
-                        )}
-                    </div>
-                    <DialogTitle className="text-lg font-bold leading-tight">{entry.title}</DialogTitle>
-                    <DialogDescription asChild>
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground pt-1">
-                            {entry.author !== null && (
-                                <div className="flex items-center gap-1.5">
-                                    <Avatar size="sm" className="size-5 border">
-                                        {authorAvatar !== null && <AvatarImage src={authorAvatar} alt="" />}
-                                        <AvatarFallback className="text-[9px] font-semibold">
-                                            {entry.author.username.slice(0, 2).toUpperCase()}
-                                        </AvatarFallback>
-                                    </Avatar>
-                                    <span className="font-medium text-foreground">@{entry.author.username}</span>
-                                </div>
+                    {hasTopBadges && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            {!hideAuthor && <EntryStatusBadge status={entry.status} />}
+                            {!hideAuthor && isMyEntry && (
+                                <span className="bg-primary/15 text-primary border-primary/30 border rounded-sm px-1.5 py-0.5 text-[11px] font-semibold">
+                                    Your Submission
+                                </span>
                             )}
-                            <span>Submitted {formatDateTime(entry.createdAt)}</span>
+                            {entry.isQuarantined && (
+                                <span className="bg-destructive/15 text-destructive border-destructive/30 border rounded-sm px-1.5 py-0.5 text-[11px] font-semibold">
+                                    Quarantined
+                                </span>
+                            )}
                         </div>
-                    </DialogDescription>
+                    )}
+                    <DialogTitle className="text-lg font-bold leading-tight">{entry.title}</DialogTitle>
+                    {!hideAuthor && (
+                        <DialogDescription asChild>
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground pt-1">
+                                {entry.author !== null && (
+                                    <div className="flex items-center gap-1.5">
+                                        <Avatar size="sm" className="size-5 border">
+                                            {authorAvatar !== null && <AvatarImage src={authorAvatar} alt="" />}
+                                            <AvatarFallback className="text-[9px] font-semibold">
+                                                {entry.author.username.slice(0, 2).toUpperCase()}
+                                            </AvatarFallback>
+                                        </Avatar>
+                                        <span className="font-medium text-foreground">@{entry.author.username}</span>
+                                    </div>
+                                )}
+                                <span>Submitted {formatDateTime(entry.createdAt)}</span>
+                            </div>
+                        </DialogDescription>
+                    )}
                 </DialogHeader>
 
                 <div className="space-y-4 pt-2">
@@ -96,7 +103,7 @@ function EntryDetailDialog({
                         </div>
                     )}
 
-                    {isMyEntry && (
+                    {!hideAuthor && isMyEntry && (
                         <div className="bg-primary/5 border-primary/25 text-foreground rounded-lg border p-3 text-xs flex items-center gap-2">
                             <Sparkles className="size-4 text-primary shrink-0" />
                             <span>This is your pitch submission for this voting round.</span>
@@ -105,7 +112,9 @@ function EntryDetailDialog({
 
                     {entry.description !== null && (
                         <div className="space-y-1.5">
-                            <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Pitch Details</h4>
+                            <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                                {hideAuthor ? "Details" : "Pitch Details"}
+                            </h4>
                             <div className="bg-muted/30 rounded-lg p-3.5 border text-sm leading-relaxed">
                                 <MarkdownText>{entry.description}</MarkdownText>
                             </div>
@@ -132,18 +141,9 @@ function EntryCard({ entry, onClick }: { readonly entry: EntryDto; readonly onCl
     const authorAvatar = entry.author?.avatarUrl ? safeHttpUrl(entry.author.avatarUrl) : null;
 
     return (
-        <div
-            role="button"
-            tabIndex={0}
-            onClick={onClick}
-            onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onClick();
-                }
-            }}
+        <article
             className={cn(
-                "group bg-card text-card-foreground hover:border-primary/50 focus-visible:ring-ring flex flex-col overflow-hidden rounded-xl border shadow-xs transition-all duration-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 cursor-pointer",
+                "group bg-card text-card-foreground hover:border-primary/50 relative flex flex-col overflow-hidden rounded-xl border shadow-xs transition-all duration-200 hover:shadow-md has-[h3>button:focus-visible]:ring-ring has-[h3>button:focus-visible]:ring-2",
                 isMyEntry && "border-primary/30 bg-primary/[0.02]"
             )}
         >
@@ -175,11 +175,19 @@ function EntryCard({ entry, onClick }: { readonly entry: EntryDto; readonly onCl
 
             <div className="flex flex-1 flex-col p-3.5 gap-2">
                 <h3 className="line-clamp-2 text-sm font-semibold leading-snug group-hover:text-primary transition-colors">
-                    {entry.title}
+                    <button
+                        type="button"
+                        onClick={onClick}
+                        className="text-left focus-visible:outline-none after:absolute after:inset-0 after:content-['']"
+                    >
+                        {entry.title}
+                    </button>
                 </h3>
 
                 {entry.description !== null && (
-                    <p className="line-clamp-2 text-xs text-muted-foreground/80 leading-relaxed">{entry.description}</p>
+                    <MarkdownText compact disableLinks className="text-muted-foreground/85 text-xs leading-relaxed">
+                        {entry.description}
+                    </MarkdownText>
                 )}
 
                 <div className="mt-auto pt-2.5 border-t flex items-center justify-between text-xs text-muted-foreground gap-2">
@@ -204,22 +212,18 @@ function EntryCard({ entry, onClick }: { readonly entry: EntryDto; readonly onCl
                     </span>
                 </div>
             </div>
-        </div>
+        </article>
     );
 }
 
 function EntriesGrid({
     roundId,
-    selectedEntryId,
     onSelectEntry
 }: {
     readonly roundId: string;
-    readonly selectedEntryId: string | null;
-    readonly onSelectEntry: (entryId: string | null) => void;
+    readonly onSelectEntry: (entryId: string) => void;
 }): ReactNode {
     const entries = useApprovedEntries(roundId);
-    const { user } = useSession();
-    const selectedEntry = entries.data?.find((e) => e.id === selectedEntryId) ?? null;
 
     if (entries.isPending) {
         return (
@@ -246,23 +250,11 @@ function EntriesGrid({
         return <EmptyState title="No approved entries yet" />;
     }
     return (
-        <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {entries.data.map((entry) => (
-                    <EntryCard key={entry.id} entry={entry} onClick={() => onSelectEntry(entry.id)} />
-                ))}
-            </div>
-            <EntryDetailDialog
-                entry={selectedEntry}
-                open={selectedEntry !== null}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        onSelectEntry(null);
-                    }
-                }}
-                isMyEntry={user !== null && selectedEntry !== null && selectedEntry.submittedBy === user.id}
-            />
-        </>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {entries.data.map((entry) => (
+                <EntryCard key={entry.id} entry={entry} onClick={() => onSelectEntry(entry.id)} />
+            ))}
+        </div>
     );
 }
 
@@ -330,14 +322,25 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
         enabled: user !== null
     });
     useBreadcrumbLabel(round.id, round.title);
-    const canPropose = user !== null && round.status === RoundStatus.Open && round.pollType !== PollType.Binary;
+    const isBinary = round.pollType === PollType.Binary;
+    const canPropose = user !== null && round.status === RoundStatus.Open && !isBinary;
     const isSupervisor = hasAtLeast(user, Role.Supervisor);
-    const [tab, setTab] = useState(round.isAcceptingVotes ? "vote" : round.status === RoundStatus.Finalized ? "standings" : "entries");
+    const [tab, setTab] = useState(
+        isBinary
+            ? round.status === RoundStatus.Finalized
+                ? "standings"
+                : "vote"
+            : round.isAcceptingVotes
+              ? "vote"
+              : round.status === RoundStatus.Finalized
+                ? "standings"
+                : "entries"
+    );
     const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+    const selectedEntry = entries.data?.find((entry) => entry.id === selectedEntryId) ?? null;
 
     const handleSelectEntry = (entryId: string): void => {
         setSelectedEntryId(entryId);
-        setTab("entries");
     };
 
     const hasAlreadySubmitted = hasSubmittedEntry(user, round.id, entries.data, myEntries.data);
@@ -351,9 +354,13 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <RoundStatusBadge status={round.status} />
                         <span>{pluralize(round.ballotCount, "ballot")}</span>
-                        <span>{pluralize(round.eligibleEntryCount, "entry", "entries")} on the ballot</span>
+                        <span>
+                            {isBinary
+                                ? pluralize(round.eligibleEntryCount, "option")
+                                : `${pluralize(round.eligibleEntryCount, "entry", "entries")} on the ballot`}
+                        </span>
                         {round.status === RoundStatus.Open && round.closesAt !== null && (
-                            <CountdownTimer targetDate={round.closesAt} prefix="Submissions close in" />
+                            <CountdownTimer targetDate={round.closesAt} prefix={isBinary ? "Closes in" : "Submissions close in"} />
                         )}
                         {round.status === RoundStatus.Voting && round.closesAt !== null && (
                             <CountdownTimer targetDate={round.closesAt} prefix="Voting closes in" />
@@ -391,18 +398,22 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                 </Alert>
             )}
             <Tabs value={tab} onValueChange={setTab}>
-                <TabsList className="mb-6">
-                    <TabsTrigger value="vote">{round.isAcceptingVotes ? "Your vote" : "Vote"}</TabsTrigger>
-                    <TabsTrigger value="entries">Entries</TabsTrigger>
+                <TabsList className="mb-6 overflow-y-hidden">
+                    <TabsTrigger value="vote">
+                        {isBinary ? (round.isAcceptingVotes ? "Your vote" : "Options") : round.isAcceptingVotes ? "Your vote" : "Vote"}
+                    </TabsTrigger>
+                    {!isBinary && <TabsTrigger value="entries">Entries</TabsTrigger>}
                     <TabsTrigger value="standings">{round.status === RoundStatus.Finalized ? "Results" : "Standings"}</TabsTrigger>
                     {isSupervisor && <TabsTrigger value="ledger">Ledger</TabsTrigger>}
                 </TabsList>
                 <TabsContent value="vote">
-                    <BallotPanel round={round} />
+                    <BallotPanel round={round} onInspectEntry={isBinary ? setSelectedEntryId : undefined} />
                 </TabsContent>
-                <TabsContent value="entries">
-                    <EntriesGrid roundId={round.id} selectedEntryId={selectedEntryId} onSelectEntry={setSelectedEntryId} />
-                </TabsContent>
+                {!isBinary && (
+                    <TabsContent value="entries">
+                        <EntriesGrid roundId={round.id} onSelectEntry={setSelectedEntryId} />
+                    </TabsContent>
+                )}
                 <TabsContent value="standings">
                     <Standings round={round} onSelectEntry={handleSelectEntry} />
                 </TabsContent>
@@ -412,6 +423,17 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                     </TabsContent>
                 )}
             </Tabs>
+            <EntryDetailDialog
+                entry={selectedEntry}
+                open={selectedEntry !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setSelectedEntryId(null);
+                    }
+                }}
+                isMyEntry={!isBinary && user !== null && selectedEntry !== null && selectedEntry.submittedBy === user.id}
+                hideAuthor={isBinary}
+            />
         </>
     );
 }

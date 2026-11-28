@@ -8,6 +8,15 @@ import { useStage } from "./stage";
 const NAV_SECTIONS = SECTIONS.filter((section) => section.id !== "home");
 const HOME_ID = "home";
 
+function HangingChains({ className = "h-3.5" }: { readonly className?: string }): ReactNode {
+    return (
+        <div aria-hidden="true" className="flex w-full justify-between px-6">
+            <img src="/ui/sign_chain.webp" alt="" width={2} height={4} draggable={false} className={`mc-pixel w-auto ${className}`} />
+            <img src="/ui/sign_chain.webp" alt="" width={2} height={4} draggable={false} className={`mc-pixel w-auto ${className}`} />
+        </div>
+    );
+}
+
 export function SiteChrome(): ReactNode {
     const { activeIndex, activeId, goTo } = useStage();
     const pastHero = activeIndex > 0;
@@ -20,33 +29,49 @@ export function SiteChrome(): ReactNode {
 
     return (
         <>
-            {/* right-edge luminance buffer past hero so cascade links stay crisp */}
+            {/* right-edge luminance buffer past hero so hanging sign stack stays legible */}
             <div
                 aria-hidden="true"
-                className={`pointer-events-none fixed inset-y-0 right-0 z-20 hidden w-72 bg-linear-to-l from-[#0d0512]/60 via-[#12081c]/22 to-transparent transition-opacity duration-500 md:block ${
+                className={`pointer-events-none fixed inset-y-0 right-0 z-20 hidden w-72 bg-linear-to-l from-[#0b0d12]/60 via-[#0b0d12]/20 to-transparent transition-opacity duration-500 md:block ${
                     pastHero ? "opacity-100" : "opacity-0"
                 }`}
             />
 
-            {/* desktop: cascading right-side chapter index revealed past the hero */}
+            {/* desktop: hanging wooden sign chapter index revealed past the hero */}
             <nav
                 aria-label="Page sections"
                 aria-hidden={!pastHero}
-                className={`fixed top-1/2 right-7 z-30 hidden -translate-y-1/2 flex-col items-end gap-2.5 lg:right-12 md:flex ${
+                className={`fixed top-1/2 right-7 z-30 hidden -translate-y-1/2 flex-col items-end lg:right-12 md:flex ${
                     pastHero ? "pointer-events-auto" : "pointer-events-none"
                 }`}
             >
-                <ul className="flex flex-col items-end gap-2">
+                {/* top wooden hanger beam from vanilla gui/hanging_signs */}
+                <div
+                    aria-hidden="true"
+                    className={`w-36 motion-safe:transition-opacity motion-safe:duration-300 lg:w-44 ${
+                        pastHero ? "opacity-100" : "opacity-0"
+                    }`}
+                >
+                    <div
+                        className="mc-pixel h-2 w-full bg-repeat-x shadow-[0_3px_8px_rgba(0,0,0,0.6)]"
+                        style={{ backgroundImage: 'url("/ui/sign_bar.webp")', backgroundSize: "32px 8px" }}
+                    />
+                    <HangingChains className="h-3" />
+                </div>
+
+                <ul className="flex flex-col items-end">
                     {NAV_SECTIONS.map((section, index) => {
                         const isActive = pastHero && activeId === section.id;
-                        const delayMs = pastHero ? index * 80 : (NAV_SECTIONS.length - 1 - index) * 40;
+                        const delayMs = pastHero ? index * 65 : (NAV_SECTIONS.length - 1 - index) * 30;
 
                         return (
                             <li
                                 key={section.id}
                                 style={{ transitionDelay: `${delayMs}ms` }}
-                                className={`transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity ${
-                                    pastHero ? "translate-x-0 opacity-100" : "motion-safe:translate-x-8 opacity-0"
+                                className={`flex flex-col items-center motion-safe:transition-[opacity,transform] motion-safe:duration-400 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                    pastHero
+                                        ? "opacity-100 motion-safe:translate-x-0"
+                                        : "pointer-events-none opacity-0 motion-safe:translate-x-8"
                                 }`}
                             >
                                 <a
@@ -54,42 +79,40 @@ export function SiteChrome(): ReactNode {
                                     onClick={(e) => handleNavClick(e, section.id)}
                                     tabIndex={pastHero ? 0 : -1}
                                     aria-current={isActive ? "location" : undefined}
-                                    className="group focus-ring flex items-center justify-end gap-3.5 rounded-sm py-1 pl-4 text-right"
+                                    className={`group focus-ring flex min-h-10 w-36 items-center justify-center px-3 py-1.5 text-center transition-transform lg:min-h-11 lg:w-44 ${
+                                        isActive
+                                            ? "mc-nav-sign-active motion-safe:-translate-x-1"
+                                            : "mc-nav-sign motion-safe:hover:-translate-x-0.5"
+                                    }`}
                                 >
                                     <span
-                                        className={`origin-right text-2xl leading-none font-black tracking-[0.06em] uppercase transition-[color,transform,opacity] duration-300 ease-out lg:text-[28px] ${
+                                        className={`font-mc text-sm leading-none font-bold tracking-[0.08em] uppercase lg:text-base ${
                                             isActive
-                                                ? "text-white motion-safe:-translate-x-1.5 [text-shadow:0_2px_16px_rgba(13,5,18,0.95)]"
-                                                : "text-[#c4cbe6]/45 group-hover:text-white/85 motion-safe:group-hover:-translate-x-0.5 [text-shadow:0_1px_10px_rgba(13,5,18,0.85)]"
+                                                ? "mc-glow-cyan text-white"
+                                                : "mc-shadow-wood text-[#efe2cf] group-hover:text-[#ffffa0]"
                                         }`}
                                     >
                                         {section.label}
                                     </span>
-                                    <span className="flex w-7 shrink-0 items-center justify-end" aria-hidden="true">
-                                        <span
-                                            className={`block rounded-full transition-[width,background-color] duration-300 ease-out ${
-                                                isActive
-                                                    ? "h-[2.5px] w-7 bg-[#3a9cb8]"
-                                                    : "h-[1.5px] w-2.5 bg-[#6e7ba6]/45 group-hover:w-4 group-hover:bg-white/75"
-                                            }`}
-                                        />
-                                    </span>
                                 </a>
+                                {index < NAV_SECTIONS.length - 1 && <HangingChains className="h-2.5" />}
                             </li>
                         );
                     })}
                 </ul>
             </nav>
 
-            {/* mobile: clean bare chapter strip pinned subtly at top past hero */}
+            {/* mobile: crisp wooden sign strip pinned subtly at top past hero */}
             <nav
                 aria-label="Page sections"
                 aria-hidden={!pastHero}
-                className={`fixed inset-x-0 top-0 z-30 flex justify-center bg-linear-to-b from-[#0d0512]/80 via-[#0d0512]/35 to-transparent px-4 pt-3.5 pb-4 transition-[opacity,transform] duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity md:hidden ${
-                    pastHero ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none motion-safe:-translate-y-3 opacity-0"
+                className={`fixed inset-x-0 top-0 z-30 flex justify-center bg-linear-to-b from-[#0b0d12]/82 via-[#0b0d12]/40 to-transparent px-3 pt-3 pb-3 motion-safe:transition-[opacity,transform] motion-safe:duration-400 md:hidden ${
+                    pastHero
+                        ? "pointer-events-auto opacity-100 motion-safe:translate-y-0"
+                        : "pointer-events-none opacity-0 motion-safe:-translate-y-3"
                 }`}
             >
-                <ul className="flex items-center justify-center gap-5">
+                <ul className="flex items-center justify-center gap-2">
                     {NAV_SECTIONS.map((section) => {
                         const isActive = pastHero && activeId === section.id;
                         return (
@@ -99,15 +122,13 @@ export function SiteChrome(): ReactNode {
                                     onClick={(e) => handleNavClick(e, section.id)}
                                     tabIndex={pastHero ? 0 : -1}
                                     aria-current={isActive ? "location" : undefined}
-                                    className="focus-ring relative flex flex-col items-center pb-1.5 text-[11px] font-bold tracking-[0.14em] uppercase [text-shadow:0_1px_6px_rgba(0,0,0,0.8)] transition-colors"
+                                    className={`focus-ring flex min-h-8 items-center justify-center px-2.5 py-1 font-mc text-[11px] leading-none font-bold tracking-[0.08em] uppercase ${
+                                        isActive
+                                            ? "mc-nav-sign-active mc-glow-cyan text-white"
+                                            : "mc-nav-sign mc-shadow-wood text-[#efe2cf] hover:text-[#ffffa0]"
+                                    }`}
                                 >
-                                    <span className={isActive ? "text-white" : "text-white/40 hover:text-white/80"}>{section.label}</span>
-                                    <span
-                                        aria-hidden="true"
-                                        className={`mt-1 h-[2px] rounded-full transition-all duration-300 ${
-                                            isActive ? "w-full bg-[#3a9cb8]" : "w-0 bg-transparent"
-                                        }`}
-                                    />
+                                    {section.label}
                                 </a>
                             </li>
                         );
@@ -116,7 +137,7 @@ export function SiteChrome(): ReactNode {
             </nav>
 
             {/* persistent bottom anchor with exclusive partner footer band on the final APPLY view */}
-            <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-linear-to-t from-[#09030d]/92 via-[#0d0512]/55 to-transparent px-4 pt-6 pb-3 sm:px-6 sm:pb-4">
+            <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-linear-to-t from-[#080a0e]/92 via-[#0b0d12]/55 to-transparent px-4 pt-6 pb-3 sm:px-6 sm:pb-4">
                 <div
                     aria-hidden={!isEndScreen}
                     className={`grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity ${
@@ -144,6 +165,7 @@ export function SiteChrome(): ReactNode {
                                                     alt={partner.name}
                                                     width={partner.width}
                                                     height={partner.height}
+                                                    unoptimized
                                                     className="h-4.5 w-auto sm:h-6"
                                                 />
                                                 <span className="sr-only"> (opens in a new tab)</span>

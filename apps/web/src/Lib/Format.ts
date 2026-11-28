@@ -169,3 +169,55 @@ export const departmentSlugLabels: Readonly<Record<DepartmentSlug, string>> = {
     [DepartmentSlug.LightingAndVfx]: "Lighting and VFX",
     [DepartmentSlug.PostProduction]: "Post-Production"
 };
+
+export interface CountdownParts {
+    readonly prefix: string | undefined;
+    readonly value: string;
+}
+
+interface NarrowDurationFormatter {
+    format(duration: { days?: number; hours?: number; minutes?: number; seconds?: number }): string;
+}
+
+type IntlWithDurationFormat = typeof Intl & {
+    DurationFormat?: new (locale: string, options: { style: "narrow" }) => NarrowDurationFormatter;
+};
+
+const durationFormatter: NarrowDurationFormatter | null = (() => {
+    const intl = typeof Intl === "undefined" ? undefined : (Intl as IntlWithDurationFormat);
+    return typeof intl?.DurationFormat === "function" ? new intl.DurationFormat("en-US", { style: "narrow" }) : null;
+})();
+
+function formatDurationValue(diffMs: number): string {
+    const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (durationFormatter !== null) {
+        const units = days >= 1 ? { days, hours } : hours >= 1 ? { hours, minutes } : { minutes, seconds };
+        const formatted = durationFormatter.format(units);
+        if (formatted.length > 0) {
+            return formatted;
+        }
+    }
+    if (days >= 1) {
+        return `${days}d ${hours}h`;
+    }
+    if (hours >= 1) {
+        return `${hours}h ${minutes}m`;
+    }
+    return `${minutes}m ${seconds}s`;
+}
+
+export function formatRemainingParts(diffMs: number, prefix?: string): CountdownParts {
+    const cleanPrefix = prefix?.trim();
+    const base = formatDurationValue(diffMs);
+    // skip trailing "left" whenever prefix already reads "... in" (e.g. "Submissions close in 18d 4h")
+    const hasInSuffix = cleanPrefix !== undefined && /\bin$/iu.test(cleanPrefix);
+    return {
+        prefix: cleanPrefix,
+        value: hasInSuffix ? base : `${base} left`
+    };
+}

@@ -2,7 +2,7 @@
 
 import { Clock, Lock } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { formatDateTime } from "@/Lib/Format";
+import { formatDateTime, formatRemainingParts } from "@/Lib/Format";
 import { cn } from "@/Lib/Utils";
 
 export interface CountdownTimerProps {
@@ -11,25 +11,6 @@ export interface CountdownTimerProps {
     readonly expiredLabel?: string;
     readonly icon?: "clock" | "lock" | "none";
     readonly className?: string;
-}
-
-function formatRemaining(diffMs: number, prefix?: string): string {
-    const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
-    const days = Math.floor(totalSeconds / 86400);
-    const hours = Math.floor((totalSeconds % 86400) / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-
-    let timeStr = "";
-    if (days >= 1) {
-        timeStr = `${days}d ${hours}h left`;
-    } else if (hours >= 1) {
-        timeStr = `${hours}h ${minutes}m left`;
-    } else {
-        timeStr = `${minutes}m ${seconds}s left`;
-    }
-
-    return prefix ? `${prefix} ${timeStr}` : timeStr;
 }
 
 export function CountdownTimer({ targetDate, prefix, expiredLabel = "Ended", icon = "clock", className }: CountdownTimerProps): ReactNode {
@@ -60,24 +41,41 @@ export function CountdownTimer({ targetDate, prefix, expiredLabel = "Ended", ico
     const isWarning = diff > 3_600_000 && diff <= 86_400_000;
 
     const IconComponent = icon === "lock" ? Lock : icon === "clock" ? Clock : null;
+    const parts = formatRemainingParts(diff, prefix);
+    const isoDate = typeof targetDate === "string" ? targetDate : targetDate.toISOString();
 
     return (
-        <span
-            title={typeof targetDate === "string" ? formatDateTime(targetDate) : undefined}
+        <time
+            dateTime={isoDate}
+            title={typeof targetDate === "string" ? formatDateTime(targetDate) : formatDateTime(isoDate)}
+            suppressHydrationWarning
             className={cn(
-                "inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] leading-none border transition-colors shadow-2xs",
+                "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] leading-none transition-colors",
                 isExpired
-                    ? "bg-muted/50 text-muted-foreground border-border/40"
+                    ? "bg-muted/40 text-muted-foreground border-border/50"
                     : isUrgent
-                      ? "bg-destructive/15 text-destructive border-destructive/40 font-semibold"
+                      ? "bg-destructive/12 text-destructive border-destructive/35"
                       : isWarning
-                        ? "bg-amber-500/15 text-amber-500 border-amber-500/30 font-medium"
-                        : "bg-background/80 text-muted-foreground border-border/50 backdrop-blur-xs font-medium",
+                        ? "bg-amber-500/12 text-amber-400 border-amber-500/30"
+                        : "bg-muted/35 text-muted-foreground border-border/60",
                 className
             )}
         >
-            {IconComponent && <IconComponent className="size-3 shrink-0" />}
-            <span>{isExpired ? expiredLabel : formatRemaining(diff, prefix)}</span>
-        </span>
+            {IconComponent && <IconComponent className="size-3 shrink-0 opacity-85" aria-hidden="true" />}
+            {isExpired ? (
+                <span className="font-medium">{expiredLabel}</span>
+            ) : (
+                <span className="inline-flex items-baseline gap-1">
+                    {parts.prefix !== undefined && parts.prefix.length > 0 && (
+                        <>
+                            <span className="font-medium">{parts.prefix}</span>{" "}
+                        </>
+                    )}
+                    <span className={cn("font-mono font-semibold tabular-nums", !isUrgent && !isWarning && "text-foreground")}>
+                        {parts.value}
+                    </span>
+                </span>
+            )}
+        </time>
     );
 }

@@ -59,8 +59,9 @@ export default function LandingPage(): ReactNode {
                                 width={2021}
                                 height={203}
                                 priority
+                                fetchPriority="high"
                                 unoptimized
-                                className="mx-auto h-auto w-full drop-shadow-[0_6px_22px_rgba(13,5,18,0.45)]"
+                                className="mx-auto h-auto w-full drop-shadow-[0_6px_22px_rgba(11,13,18,0.45)]"
                             />
                         </h1>
                     </div>
@@ -78,34 +79,20 @@ export default function LandingPage(): ReactNode {
                         href="#goal"
                         onClick={handleLearnMore}
                         aria-label="Scroll to learn more about Project Stairway"
-                        className="group focus-ring flex flex-col items-center gap-2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(13,5,18,0.52)_0%,transparent_72%)] px-8 py-2.5 transition-transform duration-300 hover:translate-y-0.5"
+                        className="group focus-ring mc-btn-secondary inline-flex min-h-11 items-center gap-2.5 px-5 py-1.5 font-mc text-xs leading-none font-bold tracking-[0.16em] uppercase select-none"
                     >
-                        <span className="text-[11px] font-semibold tracking-[0.3em] text-white/90 uppercase [text-shadow:0_2px_12px_rgba(13,5,18,0.95),0_0_20px_rgba(13,5,18,0.8)] transition-colors duration-300 group-hover:text-white">
-                            Learn More
-                        </span>
-                        <span className="flex flex-col items-center" aria-hidden="true">
-                            <span className="scroll-stem h-3.5 w-px bg-linear-to-b from-white/75 to-transparent" />
-                            <svg
-                                viewBox="0 0 20 18"
-                                fill="none"
-                                className="-mt-0.5 size-4 text-white/85 drop-shadow-[0_2px_6px_rgba(13,5,18,0.9)] transition-colors duration-300 group-hover:text-[#7ac4db]"
-                            >
-                                <path
-                                    d="M4 3L10 9L16 3"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="square"
-                                    className="scroll-chevron-1"
-                                />
-                                <path
-                                    d="M4 9.5L10 15.5L16 9.5"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="square"
-                                    className="scroll-chevron-2"
-                                />
-                            </svg>
-                        </span>
+                        <span>Learn More</span>
+                        <svg viewBox="0 0 9 10" fill="currentColor" className="mc-pixel size-3 shrink-0" aria-hidden="true">
+                            {/* pixel-stepped double chevron */}
+                            <path
+                                d="M1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM4 4h1v1H4zM5 3h1v1H5zM6 2h1v1H6zM7 1h1v1H7z"
+                                className="scroll-chevron-1"
+                            />
+                            <path
+                                d="M1 5h1v1H1zM2 6h1v1H2zM3 7h1v1H3zM4 8h1v1H4zM5 7h1v1H5zM6 6h1v1H6zM7 5h1v1H7z"
+                                className="scroll-chevron-2"
+                            />
+                        </svg>
                     </a>
                 </div>
             </StageSlide>
@@ -114,14 +101,18 @@ export default function LandingPage(): ReactNode {
             <StageSlide index={1} id="goal" labelledBy="goal-heading" className="flex items-center">
                 <div
                     data-section-scroll="true"
-                    className="max-h-dvh w-full overflow-y-auto px-5 pt-16 pb-24 sm:px-8 md:py-20 md:pr-52 md:pl-12 lg:pl-16"
+                    className="max-h-dvh w-full overflow-y-auto px-5 pt-16 pb-24 sm:px-8 md:py-20 md:pr-56 md:pl-12 lg:pl-16"
                 >
                     <div className="max-w-md space-y-6 sm:space-y-8">
-                        <h2
-                            id="goal-heading"
-                            className="text-legible text-3xl font-extrabold tracking-wide text-white uppercase sm:text-4xl"
-                        >
-                            The Goal
+                        <h2 id="goal-heading">
+                            <img
+                                src="/headings/goal.svg"
+                                alt="Goal"
+                                width={2048}
+                                height={613}
+                                draggable={false}
+                                className="h-10 w-auto drop-shadow-[0_6px_16px_rgba(11,13,18,0.75)] sm:h-12"
+                            />
                         </h2>
 
                         <GoalInfographic active={activeIndex === 1} />
@@ -129,20 +120,24 @@ export default function LandingPage(): ReactNode {
                 </div>
             </StageSlide>
 
-            {/* 2: pipeline - top-left sky heading + bottom horizon assembly diagram framing the windmill */}
+            {/* 2: pipeline - top-left heading + bottom horizon advancement diagram framing the windmill */}
             <StageSlide index={2} id="pipeline" labelledBy="pipeline-heading" className="flex">
                 <div
                     data-section-scroll="true"
-                    className="flex max-h-dvh w-full flex-col justify-between overflow-y-auto px-5 pt-20 pb-24 sm:px-8 md:pt-14 md:pr-52 md:pb-24 md:pl-12 lg:pr-56 lg:pl-16"
+                    className="flex max-h-dvh w-full flex-col justify-between overflow-y-auto px-5 pt-20 pb-24 sm:px-8 md:pt-14 md:pr-56 md:pb-24 md:pl-12 lg:pr-60 lg:pl-16"
                 >
-                    <h2
-                        id="pipeline-heading"
-                        className="text-legible text-3xl font-extrabold tracking-wide text-white uppercase sm:text-4xl"
-                    >
-                        Pipeline
+                    <h2 id="pipeline-heading">
+                        <img
+                            src="/headings/pipeline.svg"
+                            alt="Pipeline"
+                            width={2048}
+                            height={343}
+                            draggable={false}
+                            className="h-8 w-auto drop-shadow-[0_6px_16px_rgba(11,13,18,0.75)] sm:h-10"
+                        />
                     </h2>
 
-                    <div className="my-auto py-6 md:my-0 md:max-w-[92%] md:py-0 xl:max-w-[88%]">
+                    <div className="my-auto py-6 md:my-0 md:max-w-[94%] md:py-0 xl:max-w-[90%]">
                         <PipelineInfographic active={activeIndex === 2} />
                     </div>
                 </div>
@@ -152,14 +147,18 @@ export default function LandingPage(): ReactNode {
             <StageSlide index={3} id="register" labelledBy="register-heading" className="flex items-center">
                 <div
                     data-section-scroll="true"
-                    className="max-h-dvh w-full overflow-y-auto px-5 pt-16 pb-24 sm:px-8 md:py-20 md:pr-52 md:pl-10 lg:pl-14"
+                    className="max-h-dvh w-full overflow-y-auto px-5 pt-16 pb-24 sm:px-8 md:py-20 md:pr-56 md:pl-10 lg:pl-14"
                 >
                     <div className="max-w-sm space-y-6 sm:space-y-8">
-                        <h2
-                            id="register-heading"
-                            className="text-legible text-3xl font-extrabold tracking-wide text-white uppercase sm:text-4xl"
-                        >
-                            Register
+                        <h2 id="register-heading">
+                            <img
+                                src="/headings/register.svg"
+                                alt="Register"
+                                width={2048}
+                                height={329}
+                                draggable={false}
+                                className="h-8 w-auto drop-shadow-[0_6px_16px_rgba(11,13,18,0.75)] sm:h-10"
+                            />
                         </h2>
 
                         <RegisterInfographic active={activeIndex === 3} />
@@ -171,14 +170,18 @@ export default function LandingPage(): ReactNode {
             <StageSlide index={4} id="apply" labelledBy="apply-heading" className="flex items-center md:items-end">
                 <div
                     data-section-scroll="true"
-                    className="max-h-dvh w-full overflow-y-auto px-5 pt-20 pb-36 sm:px-8 md:pt-14 md:pr-52 md:pb-38 md:pl-12 lg:pl-16"
+                    className="max-h-dvh w-full overflow-y-auto px-5 pt-20 pb-36 sm:px-8 md:pt-14 md:pr-56 md:pb-38 md:pl-12 lg:pl-16"
                 >
                     <div className="max-w-3xl space-y-6 sm:space-y-7">
-                        <h2
-                            id="apply-heading"
-                            className="text-legible text-3xl font-extrabold tracking-wide text-white uppercase sm:text-4xl"
-                        >
-                            Apply
+                        <h2 id="apply-heading">
+                            <img
+                                src="/headings/apply.svg"
+                                alt="Apply"
+                                width={2048}
+                                height={502}
+                                draggable={false}
+                                className="h-9 w-auto drop-shadow-[0_6px_16px_rgba(11,13,18,0.75)] sm:h-11"
+                            />
                         </h2>
 
                         <ApplyInfographic active={activeIndex === 4} />

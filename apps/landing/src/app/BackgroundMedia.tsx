@@ -9,10 +9,11 @@ export function BackgroundMedia(): ReactNode {
     const { activeIndex } = useStage();
 
     return (
-        <div aria-hidden="true" className="fixed inset-0 z-0 overflow-hidden bg-[#0d0512]">
+        <div aria-hidden="true" className="fixed inset-0 z-0 overflow-hidden bg-[#0b0d12]">
             {SECTIONS.map((section, index) => {
                 const isActive = index === activeIndex;
                 const isPast = index < activeIndex;
+                const isHero = index === 0;
 
                 return (
                     <div
@@ -31,8 +32,8 @@ export function BackgroundMedia(): ReactNode {
                                     src={section.bgSrc}
                                     alt=""
                                     fill
-                                    priority={index === 0}
-                                    loading="eager"
+                                    loading="lazy"
+                                    fetchPriority="low"
                                     unoptimized
                                     sizes="100vw"
                                     className="hidden object-cover object-center md:block"
@@ -46,7 +47,8 @@ export function BackgroundMedia(): ReactNode {
                                         src={section.mobileBgSrc}
                                         alt=""
                                         fill
-                                        loading="eager"
+                                        loading="lazy"
+                                        fetchPriority="low"
                                         unoptimized
                                         sizes="100vw"
                                         className="pipeline-glitch-wireframe object-cover object-center"
@@ -55,7 +57,8 @@ export function BackgroundMedia(): ReactNode {
                                         src={section.bgSrc}
                                         alt=""
                                         fill
-                                        loading="eager"
+                                        loading="lazy"
+                                        fetchPriority="low"
                                         unoptimized
                                         sizes="100vw"
                                         className="pipeline-glitch-sunset object-cover object-center"
@@ -64,7 +67,8 @@ export function BackgroundMedia(): ReactNode {
                                         src={section.mobileBgSrc}
                                         alt=""
                                         fill
-                                        loading="eager"
+                                        loading="lazy"
+                                        fetchPriority="low"
                                         unoptimized
                                         sizes="100vw"
                                         className="pipeline-glitch-slice object-cover object-center brightness-125 contrast-125"
@@ -76,11 +80,12 @@ export function BackgroundMedia(): ReactNode {
                                 src={section.bgSrc}
                                 alt=""
                                 fill
-                                priority={index === 0}
-                                loading="eager"
+                                priority={isHero}
+                                loading={isHero ? "eager" : "lazy"}
+                                fetchPriority={isHero ? "high" : "low"}
                                 unoptimized
                                 sizes="100vw"
-                                className="object-cover object-center"
+                                className={`object-cover ${section.objectClass ?? "object-center"}`}
                             />
                         )}
                         {section.scrimClass && <div className={`pointer-events-none absolute inset-0 ${section.scrimClass}`} />}

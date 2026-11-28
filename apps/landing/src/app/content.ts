@@ -5,7 +5,9 @@ export const YOUTUBE_URL = "https://www.youtube.com/@ProjectStairwayMovie";
 
 export const SITE_TITLE = "Project Stairway";
 export const SITE_DESCRIPTION =
-    "A community-driven Minecraft animated feature film built in the open. Claim shots, animate in Blender, and vote on the master cut.";
+    "Community-built Minecraft animated film in Blender. Vote on direction, claim shots, and watch free on YouTube.";
+
+export type AdvancementFrameKind = "task" | "goal" | "challenge";
 
 export interface SectionLink {
     readonly id: string;
@@ -13,12 +15,17 @@ export interface SectionLink {
     readonly bgSrc: string;
     readonly scrimClass: string;
     readonly mobileBgSrc?: string;
+    readonly objectClass?: string;
 }
 
 export interface InfographicStation {
     readonly id: string;
     readonly label: string;
     readonly tag: string;
+    readonly info?: string;
+    readonly frame: AdvancementFrameKind;
+    readonly icon: string;
+    readonly itemLabel: string;
 }
 
 export const SECTIONS: readonly SectionLink[] = [
@@ -31,57 +38,177 @@ export const SECTIONS: readonly SectionLink[] = [
     {
         id: "goal",
         label: "Goal",
-        bgSrc: "/backgrounds/1.png",
-        scrimClass: "bg-linear-to-r from-[#0d0512]/84 via-[#12091c]/42 to-transparent"
+        bgSrc: "/backgrounds/1.webp",
+        scrimClass: "bg-linear-to-r from-[#0b0d12]/84 via-[#0b0d12]/42 to-transparent"
     },
     {
         id: "pipeline",
         label: "Pipeline",
         bgSrc: "/backgrounds/2.webp",
         scrimClass:
-            "bg-linear-to-r from-[#0d0512]/88 via-[#0d0512]/62 to-[#0d0512]/25 md:bg-linear-to-t md:from-[#0d0512]/90 md:via-[#0d0512]/16 md:to-[#12091c]/52",
-        mobileBgSrc: "/backgrounds/cogi.png"
+            "bg-linear-to-r from-[#0b0d12]/88 via-[#0b0d12]/62 to-[#0b0d12]/25 md:bg-linear-to-t md:from-[#0b0d12]/92 md:via-[#0b0d12]/20 md:to-[#0b0d12]/52",
+        mobileBgSrc: "/backgrounds/cogi.webp"
     },
     {
         id: "register",
         label: "Register",
-        bgSrc: "/backgrounds/3.png",
-        scrimClass: "bg-linear-to-r from-[#0b0410]/60 via-transparent to-[#0b0410]/35"
+        bgSrc: "/backgrounds/3.webp",
+        scrimClass: "bg-linear-to-r from-[#0b0d12]/60 via-transparent to-[#0b0d12]/35",
+        objectClass: "object-[46%_center] md:object-center"
     },
     {
         id: "apply",
         label: "Apply",
-        bgSrc: "/backgrounds/4.jpg",
-        scrimClass: "bg-linear-to-t from-[#0d0512]/92 via-[#12091c]/42 to-[#0d0512]/30"
+        bgSrc: "/backgrounds/4.webp",
+        scrimClass: "bg-linear-to-t from-[#0b0d12]/92 via-[#0b0d12]/42 to-[#0b0d12]/30",
+        objectClass: "object-[82%_center] md:object-center"
     }
 ];
 
 export const GOAL_STATIONS: readonly InfographicStation[] = [
-    { id: "blender", label: "Open Blender Film", tag: "Built in public" },
-    { id: "votes", label: "Community Voted", tag: "Members steer story" },
-    { id: "youtube", label: "Free Release", tag: "YouTube + full credits" }
+    {
+        id: "blender",
+        label: "Open Blender Film",
+        tag: "Built in public",
+        frame: "goal",
+        icon: "/advancements/icons/painting.webp",
+        itemLabel: "Painting"
+    },
+    {
+        id: "votes",
+        label: "Community Voted",
+        tag: "Members steer story",
+        frame: "task",
+        icon: "/advancements/icons/written_book.webp",
+        itemLabel: "Written Book"
+    },
+    {
+        id: "youtube",
+        label: "Free Release",
+        tag: "YouTube + full credits",
+        frame: "challenge",
+        icon: "/advancements/icons/jukebox.webp",
+        itemLabel: "Jukebox"
+    }
 ];
 
 export const PIPELINE_STATIONS: readonly InfographicStation[] = [
-    { id: "vote", label: "Vote", tag: "Pick direction" },
-    { id: "brief", label: "Grab Box", tag: "Leads split tasks" },
-    { id: "animate", label: "Animate", tag: ".blend + preview" },
-    { id: "edit", label: "Edit", tag: "Lighting, FX & sound" },
-    { id: "cut", label: "Master Cut", tag: "QA merged in" },
-    { id: "release", label: "Release", tag: "Free on YouTube" }
+    {
+        id: "vote",
+        label: "Vote",
+        tag: "Pick direction",
+        info: "Members vote on story, rigs, and visual style.",
+        frame: "task",
+        icon: "/advancements/icons/writable_book.webp",
+        itemLabel: "Book and Quill"
+    },
+    {
+        id: "brief",
+        label: "Grab Box",
+        tag: "Supervisors split tasks",
+        info: "Supervisors split approved scenes into grab-box tasks.",
+        frame: "task",
+        icon: "/advancements/icons/cyan_bundle.webp",
+        itemLabel: "Cyan Bundle"
+    },
+    {
+        id: "animate",
+        label: "Animate",
+        tag: ".blend + preview",
+        info: "Claim a shot, animate in Blender, post preview.",
+        frame: "task",
+        icon: "/advancements/icons/armor_stand.webp",
+        itemLabel: "Armor Stand"
+    },
+    {
+        id: "edit",
+        label: "Edit",
+        tag: "Lighting, FX & sound",
+        info: "Lighting, VFX, and audio polish each scene.",
+        frame: "task",
+        icon: "/advancements/icons/redstone_lamp.webp",
+        itemLabel: "Redstone Lamp"
+    },
+    {
+        id: "cut",
+        label: "Master Cut",
+        tag: "QA merged in",
+        info: "Approved shots get checked and cut together.",
+        frame: "goal",
+        icon: "/advancements/icons/smithing_table.webp",
+        itemLabel: "Smithing Table"
+    },
+    {
+        id: "release",
+        label: "Release",
+        tag: "Free on YouTube",
+        info: "Film premieres free with full crew credits.",
+        frame: "challenge",
+        icon: "/advancements/icons/firework_rocket.webp",
+        itemLabel: "Firework Rocket"
+    }
 ];
 
 export const REGISTER_STATIONS: readonly InfographicStation[] = [
-    { id: "discord", label: "Join Discord", tag: "Crew & channels" },
-    { id: "studio", label: "Studio Login", tag: "Connect at app" },
-    { id: "verify", label: "Verify + CLA", tag: "Unlocks voting" }
+    {
+        id: "discord",
+        label: "Join Discord",
+        tag: "Crew & channels",
+        frame: "task",
+        icon: "/advancements/icons/goat_horn.webp",
+        itemLabel: "Goat Horn"
+    },
+    {
+        id: "studio",
+        label: "Studio Login",
+        tag: "Connect at app",
+        frame: "goal",
+        icon: "/advancements/icons/stairway_stairs.webp",
+        itemLabel: "Warped Stairs"
+    },
+    {
+        id: "verify",
+        label: "Verify + CLA",
+        tag: "Unlocks voting",
+        frame: "challenge",
+        icon: "/advancements/icons/totem_of_undying.webp",
+        itemLabel: "Totem of Undying"
+    }
 ];
 
 export const APPLY_STATIONS: readonly InfographicStation[] = [
-    { id: "craft", label: "Pick Craft", tag: "5 departments" },
-    { id: "ticket", label: "Discord Ticket", tag: "Send portfolio" },
-    { id: "grant", label: "Lead Approval", tag: "Manual role grant" },
-    { id: "contribute", label: "Contribute", tag: "And get credited" }
+    {
+        id: "craft",
+        label: "Pick Craft",
+        tag: "5 departments",
+        frame: "task",
+        icon: "/advancements/icons/crafting_table.webp",
+        itemLabel: "Crafting Table"
+    },
+    {
+        id: "ticket",
+        label: "Discord Ticket",
+        tag: "Send portfolio",
+        frame: "task",
+        icon: "/advancements/icons/paper.webp",
+        itemLabel: "Paper"
+    },
+    {
+        id: "grant",
+        label: "Lead Approval",
+        tag: "Manual role grant",
+        frame: "goal",
+        icon: "/advancements/icons/amethyst_shard.webp",
+        itemLabel: "Amethyst Shard"
+    },
+    {
+        id: "contribute",
+        label: "Contribute",
+        tag: "And get credited",
+        frame: "challenge",
+        icon: "/advancements/icons/nether_star.webp",
+        itemLabel: "Nether Star"
+    }
 ];
 
 export const PARTNERS: readonly {
@@ -91,8 +218,8 @@ export const PARTNERS: readonly {
     readonly width: number;
     readonly height: number;
 }[] = [
-    { name: "Squared Media", href: "https://squaredmedia.org", src: "/partners/sqm.png", width: 469, height: 186 },
-    { name: "Prism Nodes", href: "https://prismnodes.com", src: "/partners/prismnodes.png", width: 640, height: 190 }
+    { name: "Squared Media", href: "https://squaredmedia.org", src: "/partners/sqm.webp", width: 469, height: 186 },
+    { name: "Prism Nodes", href: "https://prismnodes.com", src: "/partners/prismnodes.webp", width: 640, height: 190 }
 ];
 
 export const LEGAL_LINKS: readonly { readonly label: string; readonly href: string }[] = [

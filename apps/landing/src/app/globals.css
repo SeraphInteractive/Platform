@@ -2,19 +2,21 @@
 
 @theme {
     --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    --font-mc: var(--font-mc), ui-monospace, monospace;
 }
 
 :root {
     color-scheme: dark;
-    --background: #0d0512;
-    --foreground: #eef6fa;
-    --accent-cyan: #2cd7f1;
-    --accent-teal: #2f87aa;
-    --accent-indigo: #464f98;
-    --accent-plum: #180119;
-    --scrollbar-thumb: rgba(208, 224, 240, 0.28);
-    --scrollbar-thumb-hover: #2caecc;
-    --scrollbar-thumb-active: #2cd7f1;
+    --background: #0b0d12;
+    --foreground: #f4f4f5;
+    --accent-cyan: #2cd7f2;
+    --accent-teal: #2db0ce;
+    --accent-blue: #3676a5;
+    --accent-sky: #76b4f2;
+    --accent-indigo: #464d96;
+    --scrollbar-thumb: rgba(255, 255, 255, 0.28);
+    --scrollbar-thumb-hover: #2db0ce;
+    --scrollbar-thumb-active: #2cd7f2;
 }
 
 html {
@@ -40,80 +42,176 @@ section[id] {
 }
 
 .focus-ring:focus-visible {
-    outline-color: #2cd7f1;
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
 }
 
 @keyframes scroll-step-cascade {
     0%,
     100% {
-        opacity: 0.25;
-        transform: translateY(-2px);
+        opacity: 0.35;
+        transform: translateY(-1px);
     }
-    40% {
-        opacity: 0.95;
-        transform: translateY(1px);
+    45% {
+        opacity: 1;
+        transform: translateY(2px);
     }
-    70% {
-        opacity: 0.3;
-        transform: translateY(3px);
-    }
-}
-
-@keyframes scroll-stem-trace {
-    0%,
-    100% {
-        opacity: 0.2;
-        transform: scaleY(0.65);
-    }
-    35% {
-        opacity: 0.85;
-        transform: scaleY(1);
-    }
-}
-
-.scroll-stem {
-    opacity: 0.55;
-    transform-origin: top center;
 }
 
 .scroll-chevron-1,
 .scroll-chevron-2 {
-    opacity: 0.65;
+    opacity: 0.8;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .scroll-stem {
-        animation: scroll-stem-trace 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-    }
-
     .scroll-chevron-1 {
-        animation: scroll-step-cascade 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+        animation: scroll-step-cascade 2s steps(3, end) infinite;
     }
 
     .scroll-chevron-2 {
-        animation: scroll-step-cascade 2.6s cubic-bezier(0.45, 0, 0.55, 1) 0.24s infinite;
+        animation: scroll-step-cascade 2s steps(3, end) 0.25s infinite;
     }
 }
 
 .text-legible {
     text-shadow:
-        0 1px 2px rgb(0 0 0 / 0.65),
-        0 2px 16px rgb(0 0 0 / 0.55);
+        2px 2px 0 rgb(11 13 18 / 0.92),
+        0 2px 14px rgb(0 0 0 / 0.65);
 }
 
-.blueprint-line {
-    stroke-dasharray: 100;
-    stroke-dashoffset: 0;
+.mc-shadow {
+    text-shadow: 2px 2px 0 #0b0d12;
+}
+
+.mc-shadow-wood {
+    text-shadow: 2px 2px 0 #1b1008;
+}
+
+.mc-glow-cyan {
+    text-shadow:
+        0 0 8px rgb(44 215 242 / 0.72),
+        2px 2px 0 #0b0d12;
+}
+
+.mc-pixel {
+    image-rendering: pixelated;
+}
+
+/* vanilla minecraft 9-slice hanging signs (gui/hanging_signs) */
+.mc-nav-sign,
+.mc-nav-sign-active {
+    border-style: solid;
+    border-width: 4px;
+    border-image-slice: 1 fill;
+    border-image-width: 4px;
+    border-image-repeat: round;
+    image-rendering: pixelated;
+    box-shadow: 0 5px 14px rgb(0 0 0 / 0.58);
+}
+
+.mc-nav-sign {
+    background-color: #3d2815;
+    border-image-source: url("/ui/sign_board_dark_oak.webp");
+}
+
+.mc-nav-sign:hover,
+.mc-nav-sign:focus-visible,
+.mc-nav-sign-active {
+    background-color: #6a4c2d;
+    border-image-source: url("/ui/sign_board_spruce.webp");
+}
+
+/* vanilla minecraft 9-slice buttons matching button.png.mcmeta (border: 3) */
+.mc-btn-primary,
+.mc-btn-secondary {
+    border-style: solid;
+    border-width: 6px;
+    border-image-slice: 3 fill;
+    border-image-width: 6px;
+    border-image-repeat: stretch;
+    image-rendering: pixelated;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.5);
+    transition: color 100ms linear;
+}
+
+.mc-btn-primary {
+    background-color: #2d6496;
+    border-image-source: url("/ui/primary_button.webp");
+    color: #ffffff;
+    text-shadow: 2px 2px 0 #0d2238;
+}
+
+.mc-btn-primary:hover,
+.mc-btn-primary:focus-visible {
+    border-image-source: url("/ui/primary_button_highlighted.webp");
+    color: #ffffa0;
+    text-shadow: 2px 2px 0 #14263b;
+}
+
+.mc-btn-secondary {
+    background-color: #6e6e6e;
+    border-image-source: url("/ui/button.webp");
+    color: #e6e6e6;
+    text-shadow: 2px 2px 0 #262626;
+}
+
+.mc-btn-secondary:hover,
+.mc-btn-secondary:focus-visible {
+    border-image-source: url("/ui/button_highlighted.webp");
+    color: #ffffa0;
+    text-shadow: 2px 2px 0 #2b2b18;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .blueprint-line {
-        stroke-dashoffset: 100;
-        transition: stroke-dashoffset 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.14s;
+    .mc-btn-primary:active,
+    .mc-btn-secondary:active {
+        transform: translateY(1px);
     }
 
-    [data-active="true"] .blueprint-line {
-        stroke-dashoffset: 0;
+    .mc-edge-v {
+        transform: scaleY(0);
+        transform-origin: top center;
+        transition: transform 0.35s steps(6, end) 0.12s;
+    }
+
+    [data-active="true"] .mc-edge-v {
+        transform: scaleY(1);
+    }
+
+    .mc-edge-h {
+        transform: scaleX(0);
+        transform-origin: left center;
+        transition: transform 0.35s steps(6, end) 0.12s;
+    }
+
+    [data-active="true"] .mc-edge-h {
+        transform: scaleX(1);
+    }
+}
+
+@media (forced-colors: active) {
+    .mc-nav-sign,
+    .mc-nav-sign-active,
+    [role="tooltip"] {
+        border: 2px solid CanvasText;
+        border-image: none;
+        background: Canvas;
+        color: CanvasText;
+        text-shadow: none;
+    }
+
+    .mc-btn-primary,
+    .mc-btn-secondary {
+        border: 2px solid ButtonText;
+        border-image: none;
+        background: ButtonFace;
+        color: ButtonText;
+        text-shadow: none;
+    }
+
+    .focus-ring:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
     }
 }
 
