@@ -15,14 +15,16 @@ export function StatTile({ label, value, hint, href, emphasis = false }: StatTil
     const body = (
         <div
             className={cn(
-                "bg-card flex h-full flex-col gap-0.5 rounded-md border px-4 py-3 transition-colors",
-                href !== undefined && "hover:bg-accent/50",
-                emphasis && "border-primary/50"
+                "bg-card border-border/80 flex h-full flex-col gap-1.5 rounded-md border px-4 py-3 transition-colors",
+                href !== undefined && "hover:border-border hover:bg-accent/40",
+                emphasis && "border-primary/35"
             )}
         >
-            <span className="text-muted-foreground text-xs">{label}</span>
-            <span className="text-xl font-semibold tabular-nums">{value}</span>
-            {hint !== undefined && <span className="text-muted-foreground text-xs">{hint}</span>}
+            <span className="text-muted-foreground text-xs font-medium">{label}</span>
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <span className="text-2xl leading-none font-semibold tracking-tight tabular-nums">{value}</span>
+                {hint !== undefined && <span className="text-muted-foreground text-xs">{hint}</span>}
+            </div>
         </div>
     );
     return href === undefined ? (

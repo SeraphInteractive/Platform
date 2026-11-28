@@ -1,6 +1,14 @@
 "use client";
 
-import { RoundStatus, type EntryDto, type RoundDto, type ShotDto, type UserDto, type UserModerationRecordDto } from "@platform/contracts";
+import {
+    PollType,
+    RoundStatus,
+    type EntryDto,
+    type RoundDto,
+    type ShotDto,
+    type UserDto,
+    type UserModerationRecordDto
+} from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, Clock, Mail, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import type { Route } from "next";
@@ -9,6 +17,7 @@ import type { ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { CountdownTimer } from "@/Components/Common/CountdownTimer";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { Section } from "@/Components/Common/Section";
@@ -363,7 +372,9 @@ function UserEntriesSection(): ReactNode {
                                     {entry.title}
                                 </h4>
                                 {entry.description !== null && (
-                                    <p className="line-clamp-2 text-xs text-muted-foreground/80 leading-relaxed">{entry.description}</p>
+                                    <MarkdownText compact disableLinks className="text-muted-foreground/85 text-xs leading-relaxed">
+                                        {entry.description}
+                                    </MarkdownText>
                                 )}
                                 <div className="mt-auto pt-2 border-t flex items-center justify-between text-xs text-muted-foreground">
                                     <span>View voting round</span>
@@ -411,7 +422,10 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
                                     <CountdownTimer targetDate={round.closesAt} prefix="Closes in" />
                                 )}
                                 {round.status === RoundStatus.Open && round.closesAt !== null && (
-                                    <CountdownTimer targetDate={round.closesAt} prefix="Submissions in" />
+                                    <CountdownTimer
+                                        targetDate={round.closesAt}
+                                        prefix={round.pollType === PollType.Binary ? "Closes in" : "Submissions in"}
+                                    />
                                 )}
                                 {round.status === RoundStatus.Draft && round.opensAt !== null && (
                                     <CountdownTimer targetDate={round.opensAt} prefix="Opens in" />
@@ -426,7 +440,9 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
                                     {round.status === RoundStatus.Voting
                                         ? "Vote now"
                                         : round.status === RoundStatus.Open
-                                          ? "Propose idea"
+                                          ? round.pollType === PollType.Binary
+                                              ? "View options"
+                                              : "Propose idea"
                                           : "View round"}
                                     <ArrowRight className="size-4 ml-1.5" />
                                 </Link>

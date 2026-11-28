@@ -6,6 +6,7 @@ import {
     formatDate,
     formatDateTime,
     formatPercent,
+    formatRemainingParts,
     fromLocalInputValue,
     specialtyLabel,
     toLocalInputValue
@@ -154,5 +155,25 @@ describe("date formatting", () => {
     it("formats plain dates", () => {
         expect(formatDate(new Date(2026, 8, 27).toISOString())).toBe("27 Sept 2026");
         expect(formatDate(null)).toBe("Not set");
+    });
+
+    it("omits redundant left suffix when countdown prefix ends with in", () => {
+        const ms = (18 * 24 + 4) * 3600 * 1000;
+        expect(formatRemainingParts(ms, "Submissions close in")).toEqual({
+            prefix: "Submissions close in",
+            value: "18d 4h"
+        });
+        expect(formatRemainingParts(ms, "Voting closes in")).toEqual({
+            prefix: "Voting closes in",
+            value: "18d 4h"
+        });
+        expect(formatRemainingParts(ms, "Senior lock:")).toEqual({
+            prefix: "Senior lock:",
+            value: "18d 4h left"
+        });
+        expect(formatRemainingParts((30 * 60 + 15) * 1000)).toEqual({
+            prefix: undefined,
+            value: "30m 15s left"
+        });
     });
 });

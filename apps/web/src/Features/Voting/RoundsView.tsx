@@ -1,6 +1,6 @@
 "use client";
 
-import { Role, RoundStatus, type RoundDto } from "@platform/contracts";
+import { PollType, Role, RoundStatus, type RoundDto } from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Clock, Eye, Sparkles, Trophy, Vote } from "lucide-react";
 import type { Route } from "next";
@@ -38,7 +38,7 @@ function Schedule({ round }: { readonly round: RoundDto }): ReactNode {
         return <RelativeTime value={round.closesAt} prefix="Closes" />;
     }
     if (round.status === RoundStatus.Open && round.closesAt !== null) {
-        return <RelativeTime value={round.closesAt} prefix="Submissions close" />;
+        return <RelativeTime value={round.closesAt} prefix={round.pollType === PollType.Binary ? "Closes" : "Submissions close"} />;
     }
     if (round.status === RoundStatus.Draft && round.opensAt !== null) {
         return <RelativeTime value={round.opensAt} prefix="Opens" />;
@@ -105,10 +105,17 @@ function RoundCard({ round }: RoundCardProps): ReactNode {
                                     <span>Vote now</span>
                                 </>
                             ) : isOpenSubmissions ? (
-                                <>
-                                    <Sparkles className="size-4 shrink-0" />
-                                    <span>Submit entry / Pitch</span>
-                                </>
+                                round.pollType === PollType.Binary ? (
+                                    <>
+                                        <Eye className="size-4 shrink-0" />
+                                        <span>View options</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Sparkles className="size-4 shrink-0" />
+                                        <span>Submit entry / Pitch</span>
+                                    </>
+                                )
                             ) : isFinalized ? (
                                 <>
                                     <Trophy className="size-4 shrink-0" />

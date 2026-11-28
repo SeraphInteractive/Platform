@@ -88,6 +88,9 @@
     --page-text: #f4f4f5;
     --courier-font: var(--font-courier-prime), "Courier Prime", "Courier New", Courier, monospace;
     --ui-font: var(--font-inter), "Inter", system-ui, -apple-system, sans-serif;
+    --scrollbar-thumb: rgba(255, 255, 255, 0.32);
+    --scrollbar-thumb-hover: #3b82f6;
+    --scrollbar-thumb-active: #60a5fa;
 }
 
 .dark {
@@ -133,6 +136,9 @@
     --accent-hover: #3b7be0;
     --page-bg: #212326;
     --page-text: #f4f4f5;
+    --scrollbar-thumb: rgba(255, 255, 255, 0.32);
+    --scrollbar-thumb-hover: #3b82f6;
+    --scrollbar-thumb-active: #60a5fa;
 }
 
 @layer base {
@@ -517,26 +523,37 @@
     }
 }
 
-/* Dark Minimalist Scrollbars (No jarring white scrollbars) */
+/* custom minimalist floating scrollbar */
 * {
     scrollbar-width: thin;
-    scrollbar-color: #272a38 transparent;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-::-webkit-scrollbar {
+*::-webkit-scrollbar {
     width: 6px;
     height: 6px;
 }
 
-::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track {
     background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
-    background: #272a38;
-    border-radius: 3px;
+*::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    background-clip: padding-box;
+    transition: background-color 0.15s ease;
 }
 
-::-webkit-scrollbar-thumb:hover {
-    background: #373b4d;
+*::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-thumb:active {
+    background: var(--scrollbar-thumb-active);
+}
+
+*::-webkit-scrollbar-corner {
+    background: transparent;
 }
