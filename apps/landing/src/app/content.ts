@@ -1,6 +1,8 @@
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://projectstairway.net";
 export const APP_URL = "https://app.projectstairway.net";
 export const DISCORD_URL = "https://discord.gg/WP7dhVzkaV";
+export const DISCORD_GUILD_ID = "1558930698193207298";
+export const DISCORD_WIDGET_URL = `https://discord.com/api/guilds/${DISCORD_GUILD_ID}/widget.json`;
 export const YOUTUBE_URL = "https://www.youtube.com/@ProjectStairwayMovie";
 
 export const SITE_TITLE = "Project Stairway";
