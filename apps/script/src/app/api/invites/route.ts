@@ -40,8 +40,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     const scriptId = request.nextUrl.searchParams.get("scriptId") || null;
-    const invites = getInvites(scriptId);
-    return NextResponse.json({ data: invites }, { headers: { "Cache-Control": "no-store" } });
+    try {
+        const invites = await getInvites(scriptId);
+        return NextResponse.json({ data: invites }, { headers: { "Cache-Control": "no-store" } });
+    } catch (error: unknown) {
+        console.error("failed to load studio invites", error);
+        return NextResponse.json({ error: "Invites are temporarily unavailable." }, { status: 502 });
+    }
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -217,10 +222,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
             scriptTitle: scriptTitle || null
         };
 
-        saveInvite(invite);
+        const saved = await saveInvite(invite);
 
         return NextResponse.json({
-            data: invite,
+            data: saved,
             dmSent,
             dmError,
             scriptUrl: targetScriptUrl
@@ -242,10 +247,10 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
         return NextResponse.json({ error: "Missing invite ID." }, { status: 400 });
     }
 
-    const allInvites = getInvites();
+    const allInvites = await getInvites();
     const targetInvite = allInvites.find((i) => i.id === id || i.targetId === id);
 
-    const removed = removeInvite(id);
+    const removed = await removeInvite(id);
 
     // remove collaborator from backend database if script and target are known
     if (isUuid(targetInvite?.scriptId) && isUuid(targetInvite?.targetId)) {
@@ -282,14 +287,14 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
         return NextResponse.json({ error: "Missing invite ID." }, { status: 400 });
     }
 
-    const allInvites = getInvites();
+    const allInvites = await getInvites();
     const targetInvite = allInvites.find((i) => i.id === inviteId);
     const apiUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "https://dev-api.projectstairway.net";
     const token = readSessionToken(request);
     const serviceToken = process.env.SERVICE_TOKEN;
 
     if (action === "decline") {
-        const removed = removeInvite(inviteId);
+        const removed = await removeInvite(inviteId);
         if (isUuid(targetInvite?.scriptId) && isUuid(caller.id)) {
             const scriptId = targetInvite.scriptId;
             const callerId = caller.id;
@@ -303,7 +308,7 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
         return NextResponse.json({ success: removed, action: "decline" });
     }
 
-    const accepted = acceptInvite(inviteId, caller.id, caller.discordId);
+    const accepted = await acceptInvite(inviteId, caller.id, caller.discordId);
     if (!accepted) {
         return NextResponse.json({ error: "Invite not found or not addressed to caller." }, { status: 404 });
     }

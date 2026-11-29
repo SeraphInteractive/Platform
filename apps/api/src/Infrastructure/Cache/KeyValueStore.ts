@@ -6,5 +6,7 @@ export interface KeyValueStore {
     delete(key: string): Promise<void>;
     increment(key: string): Promise<number>;
     incrementWithin(key: string, windowSeconds: number): Promise<number>;
+    acquireLease(key: string, holder: string, ttlSeconds: number): Promise<boolean>;
+    releaseLease(key: string, holder: string): Promise<boolean>;
     ping(): Promise<void>;
 }

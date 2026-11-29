@@ -50,6 +50,23 @@ export class MemoryKeyValueStore implements KeyValueStore {
         return Promise.resolve(next);
     }
 
+    public acquireLease(key: string, holder: string, ttlSeconds: number): Promise<boolean> {
+        const current = this.read(key);
+        if (current !== null && current !== holder) {
+            return Promise.resolve(false);
+        }
+        this.items.set(key, { value: holder, expiresAt: Date.now() + ttlSeconds * 1000 });
+        return Promise.resolve(true);
+    }
+
+    public releaseLease(key: string, holder: string): Promise<boolean> {
+        if (this.read(key) !== holder) {
+            return Promise.resolve(false);
+        }
+        this.items.delete(key);
+        return Promise.resolve(true);
+    }
+
     public ping(): Promise<void> {
         return Promise.resolve();
     }

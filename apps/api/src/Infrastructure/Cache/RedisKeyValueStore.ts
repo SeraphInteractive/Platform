@@ -1,6 +1,22 @@
 import type { Redis } from "ioredis";
 import type { KeyValueStore } from "./KeyValueStore.js";
 
+const acquireLeaseScript = `
+local current = redis.call("GET", KEYS[1])
+if current == false or current == ARGV[1] then
+    redis.call("SET", KEYS[1], ARGV[1], "EX", ARGV[2])
+    return 1
+end
+return 0
+`;
+
+const releaseLeaseScript = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+end
+return 0
+`;
+
 export class RedisKeyValueStore implements KeyValueStore {
     public constructor(
         private readonly redis: Redis,
@@ -40,6 +56,16 @@ export class RedisKeyValueStore implements KeyValueStore {
             .exec();
         const count = results?.[0]?.[1];
         return typeof count === "number" ? count : 0;
+    }
+
+    public async acquireLease(key: string, holder: string, ttlSeconds: number): Promise<boolean> {
+        const result = await this.redis.eval(acquireLeaseScript, 1, this.prefix + key, holder, String(ttlSeconds));
+        return result === 1;
+    }
+
+    public async releaseLease(key: string, holder: string): Promise<boolean> {
+        const result = await this.redis.eval(releaseLeaseScript, 1, this.prefix + key, holder);
+        return result === 1;
     }
 
     public async ping(): Promise<void> {

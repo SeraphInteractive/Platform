@@ -16,7 +16,7 @@ import {
     varchar
 } from "drizzle-orm/pg-core";
 import { RaidSeverity, type PairwiseSeparation, type RaidFlag } from "@platform/scoring";
-import { ClaActorKind, ClaEventType, ClaStatus } from "@platform/contracts";
+import { ClaActorKind, ClaEventType, ClaStatus, StudioInviteStatus } from "@platform/contracts";
 import {
     ApplicationStage,
     FeedbackOutcome,
@@ -72,6 +72,7 @@ export const shotStatusEnum = pgEnum("shot_status", enumValues(ShotStatus));
 export const submissionStatusEnum = pgEnum("submission_status", enumValues(SubmissionStatus));
 export const raidSeverityEnum = pgEnum("raid_severity", enumValues(RaidSeverity));
 export const screenplayRoleEnum = pgEnum("screenplay_role", enumValues(ScreenplayRole));
+export const studioInviteStatusEnum = pgEnum("studio_invite_status", enumValues(StudioInviteStatus));
 export const claStatusEnum = pgEnum("cla_status", enumValues(ClaStatus));
 export const claEventTypeEnum = pgEnum("cla_event_type", enumValues(ClaEventType));
 export const claActorKindEnum = pgEnum("cla_actor_kind", enumValues(ClaActorKind));
@@ -532,6 +533,31 @@ export const screenplayCollaborators = pgTable(
     ]
 );
 
+export const studioInvites = pgTable(
+    "studio_invites",
+    {
+        id: varchar("id", { length: 64 }).primaryKey(),
+        screenplayId: uuid("screenplay_id").references(() => screenplays.id, { onDelete: "cascade" }),
+        target: varchar("target", { length: 100 }).notNull(),
+        targetUserId: uuid("target_user_id").references(() => users.id, { onDelete: "cascade" }),
+        discordId: varchar("discord_id", { length: 100 }).notNull(),
+        username: varchar("username", { length: 100 }).notNull(),
+        avatarUrl: varchar("avatar_url", { length: 512 }),
+        invitedBy: varchar("invited_by", { length: 100 }).notNull(),
+        role: screenplayRoleEnum("role").notNull().default(ScreenplayRole.Editor),
+        status: studioInviteStatusEnum("status").notNull().default(StudioInviteStatus.Pending),
+        scriptTitle: varchar("script_title", { length: 200 }),
+        invitedAt: timestamp("invited_at", { withTimezone: true }).notNull().defaultNow(),
+        acceptedAt: timestamp("accepted_at", { withTimezone: true })
+    },
+    (table) => [
+        index("studio_invites_screenplay_id_idx").on(table.screenplayId),
+        index("studio_invites_target_idx").on(table.target),
+        index("studio_invites_discord_id_idx").on(table.discordId),
+        index("studio_invites_invited_at_idx").on(table.invitedAt)
+    ]
+);
+
 export const screenplayVersions = pgTable(
     "screenplay_versions",
     {
@@ -974,6 +1000,7 @@ export type AutomodRuleRecord = typeof automodRules.$inferSelect;
 export type ScreenplayShelfRecord = typeof screenplayShelves.$inferSelect;
 export type ScreenplayRecord = typeof screenplays.$inferSelect;
 export type ScreenplayCollaboratorRecord = typeof screenplayCollaborators.$inferSelect;
+export type StudioInviteRecord = typeof studioInvites.$inferSelect;
 export type ScreenplayVersionRecord = typeof screenplayVersions.$inferSelect;
 export type ClaSignatureRecord = typeof claSignatures.$inferSelect;
 export type ClaEventRecord = typeof claEvents.$inferSelect;

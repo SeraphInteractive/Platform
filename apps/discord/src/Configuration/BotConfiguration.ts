@@ -19,7 +19,8 @@ const environmentSchema = z
         API_BASE_URL: z.url({ protocol: /^https?$/u }).transform((value) => value.replace(/\/+$/u, "")),
         SERVICE_TOKEN: z.string().min(32, "must be at least 32 characters"),
         WEB_APP_URL: z.url({ protocol: /^https?$/u }).transform((value) => value.replace(/\/+$/u, "")),
-        DATA_DIRECTORY: z.string().min(1).default("/app/data")
+        DATA_DIRECTORY: z.string().min(1).default("/app/data"),
+        DISCORD_LEADER_LEASE_SECONDS: z.coerce.number().int().min(5).max(120).default(15)
     })
     .superRefine((value, context) => {
         if (
@@ -46,6 +47,7 @@ export interface BotConfiguration {
     readonly serviceToken: string;
     readonly webAppUrl: string;
     readonly dataDirectory: string;
+    readonly leaderLeaseSeconds: number;
 }
 
 export class ConfigurationError extends Error {
@@ -75,6 +77,7 @@ export function loadBotConfiguration(source: NodeJS.ProcessEnv = process.env): B
         apiBaseUrl: environment.API_BASE_URL,
         serviceToken: environment.SERVICE_TOKEN,
         webAppUrl: environment.WEB_APP_URL,
-        dataDirectory: environment.DATA_DIRECTORY
+        dataDirectory: environment.DATA_DIRECTORY,
+        leaderLeaseSeconds: environment.DISCORD_LEADER_LEASE_SECONDS
     };
 }

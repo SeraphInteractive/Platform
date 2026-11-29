@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { readSessionToken } from "@/server/Session";
-import { isUserInvited } from "@/server/InviteStorage";
+import { getInvites, isUserInvitedIn, type StudioInvite } from "@/server/InviteStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -59,9 +59,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         const body = await res.json().catch(() => null);
         const rawUsers: any[] = body?.data ?? [];
 
+        let invites: StudioInvite[] = [];
+        try {
+            invites = await getInvites(scriptId);
+        } catch (error: unknown) {
+            console.error("failed to load studio invites for user listing", error);
+        }
+
         const users: PlatformRegisteredUser[] = rawUsers.map((u) => {
             const isAdmin = u.role === "super_admin" || u.role === "admin";
-            const invited = isUserInvited(u.id, u.discordId, scriptId);
+            const invited = isUserInvitedIn(invites, u.id, u.discordId, scriptId);
 
             return {
                 id: u.id,

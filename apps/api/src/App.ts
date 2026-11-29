@@ -45,6 +45,8 @@ import { announcementsRoutes } from "./Modules/Announcements/AnnouncementsRoutes
 import { ticketConfigRoutes } from "./Modules/Tickets/TicketConfigRoutes.js";
 import { ticketsRoutes } from "./Modules/Tickets/TicketsRoutes.js";
 import { feedbackRoutes } from "./Modules/CrewFeedback/FeedbackRoutes.js";
+import { leasesRoutes } from "./Modules/Leases/LeasesRoutes.js";
+import { studioInvitesRoutes } from "./Modules/StudioInvites/StudioInvitesRoutes.js";
 
 export const apiPrefix = "/api/v1";
 
@@ -258,6 +260,8 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             await api.register(ticketConfigRoutes, { services });
             await api.register(ticketsRoutes, { services });
             await api.register(feedbackRoutes, { services });
+            await api.register(studioInvitesRoutes, { services });
+            await api.register(leasesRoutes, { services });
         },
 
         { prefix: apiPrefix }

@@ -451,6 +451,22 @@ export class PlatformApiClient {
         }
     }
 
+    public async acquireLease(name: string, holder: string, ttlSeconds: number): Promise<boolean> {
+        try {
+            await this.send(`/internal/leases/${name}`, emptySchema, { method: "PUT", body: { holder, ttlSeconds } });
+            return true;
+        } catch (error: unknown) {
+            if (error instanceof PlatformApiError && error.status === 409) {
+                return false;
+            }
+            throw error;
+        }
+    }
+
+    public async releaseLease(name: string, holder: string): Promise<void> {
+        await this.send(`/internal/leases/${name}`, emptySchema, { method: "DELETE", body: { holder } });
+    }
+
     public openNotificationStream(lastEventId: string | null, signal: AbortSignal): Promise<Response> {
         const headers: Record<string, string> = { Authorization: `Bearer ${this.serviceToken}`, Accept: "text/event-stream" };
         if (lastEventId !== null) {
