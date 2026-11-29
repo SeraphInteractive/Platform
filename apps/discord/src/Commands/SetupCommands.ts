@@ -71,7 +71,7 @@ export const botSetupCommand: SlashCommand = {
             );
 
             if (staffChannels.length > 0) {
-                lines.push("**Staff Channels**");
+                lines.push("**Platform Staff Channels**");
                 lines.push(`- ${staffChannels.join(", ")}`);
                 lines.push("");
             }

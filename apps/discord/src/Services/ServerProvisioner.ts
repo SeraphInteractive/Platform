@@ -258,8 +258,12 @@ export class ServerProvisioner {
                     channel.type === ChannelType.GuildCategory &&
                     infoBoardAliases.some((alias) => normalizeName(alias) === normalizeName(channel.name))
             );
+            const staffAliases = ["platform-staff", "platformstaff", "staff"];
             const staffCategory = channels.find(
-                (channel) => channel !== null && channel.type === ChannelType.GuildCategory && normalizeName(channel.name) === "staff"
+                (channel) =>
+                    channel !== null &&
+                    channel.type === ChannelType.GuildCategory &&
+                    staffAliases.some((alias) => normalizeName(alias) === normalizeName(channel.name))
             );
             const productionCategory = channels.find(
                 (channel) => channel !== null && channel.type === ChannelType.GuildCategory && normalizeName(channel.name) === "production"
@@ -705,7 +709,10 @@ export class ServerProvisioner {
             [],
             ["information-board", "information", "info-board", "platform", "infoboard"]
         );
-        const staff = await ensureCategory("Staff", privateOverwrites, ["staff"]);
+        const staff = await ensureCategory("Platform Staff", privateOverwrites, ["platform-staff", "staff"]);
+        if (normalizeName(staff.name) === "staff" && typeof staff.setName === "function") {
+            await staff.setName("Platform Staff", "Rename staff category").catch(() => undefined);
+        }
 
         const announcements = await ensureText(
             ChannelPurpose.Announcements,
