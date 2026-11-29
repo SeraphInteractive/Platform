@@ -183,6 +183,13 @@
       "when": 1794815888392,
       "tag": "0025_contributor_license_agreements",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795954834320,
+      "tag": "0026_studio_invites",
+      "breakpoints": true
     }
   ]
 }

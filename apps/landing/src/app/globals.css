@@ -369,6 +369,73 @@ section[id] {
     background: var(--scrollbar-thumb-active);
 }
 
+[interestfor] {
+    --interest-delay-start: 0.12s;
+    interest-delay-start: var(--interest-delay-start);
+    --interest-delay-end: 0.18s;
+    interest-delay-end: var(--interest-delay-end);
+}
+
+[popover].discord-widget-popover {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    overflow: visible;
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.97;
+    transform-origin: bottom center;
+}
+
+[popover].discord-widget-popover:is(:popover-open, .\:popover-open) {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+}
+
+@starting-style {
+    [popover].discord-widget-popover:is(:popover-open, .\:popover-open) {
+        opacity: 0;
+        translate: 0 6px;
+        scale: 0.97;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [popover].discord-widget-popover {
+        transition: opacity, translate, scale, display, overlay;
+        transition-duration: 180ms;
+        transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+        transition-behavior: allow-discrete;
+    }
+}
+
+@supports (position-area: block-start) {
+    [popover].discord-widget-popover {
+        position: fixed;
+        inset: auto;
+        margin-block: 0.75rem;
+        margin-inline: 0;
+        position-area: block-start;
+        position-try-fallbacks:
+            flip-block,
+            flip-inline,
+            flip-block flip-inline;
+    }
+}
+
+@supports not (position-area: block-start) {
+    [popover].discord-widget-popover {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        left: var(--discord-card-left, 50%);
+        top: var(--discord-card-top, 50%);
+        transform: var(--discord-card-transform, translate(-50%, -50%));
+    }
+}
+
 *::-webkit-scrollbar-corner {
     background: transparent;
 }

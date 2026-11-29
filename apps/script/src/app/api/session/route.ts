@@ -1,6 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { readSessionToken, setSessionCookie, clearSessionCookie, readVerifier, clearVerifierCookie } from "@/server/Session";
-import { isUserInvited, getUserInvitedScriptIds, getPendingInvitesForUser, getAcceptedInvitesForUser } from "@/server/InviteStorage";
+import {
+    acceptedInvitesIn,
+    getInvitesForUser,
+    invitedScriptIdsIn,
+    isUserInvitedIn,
+    pendingInvitesIn,
+    type StudioInvite
+} from "@/server/InviteStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +53,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
                 }
             } catch {}
 
-            const localInvited = isUserInvited(user.id, user.discordId, null, true);
-            const localScriptIds = getUserInvitedScriptIds(user.id, user.discordId, true);
-            const pendingInvites = getPendingInvitesForUser(user.id, user.discordId);
-            const acceptedInvites = getAcceptedInvitesForUser(user.id, user.discordId);
+            let invites: StudioInvite[] = [];
+            try {
+                invites = await getInvitesForUser(user.id, user.discordId);
+            } catch (error: unknown) {
+                console.error("failed to load studio invites for session", error);
+            }
+            const localInvited = isUserInvitedIn(invites, user.id, user.discordId, null, true);
+            const localScriptIds = invitedScriptIdsIn(invites, user.id, user.discordId, true);
+            const pendingInvites = pendingInvitesIn(invites, user.id, user.discordId);
+            const acceptedInvites = acceptedInvitesIn(invites, user.id, user.discordId);
 
             const mergedScriptIds = Array.from(new Set([...localScriptIds, ...backendCollabScriptIds]));
             const isInvited = localInvited || backendCollabScriptIds.length > 0;

@@ -1,6 +1,4 @@
 import "server-only";
-import fs from "node:fs";
-import path from "node:path";
 
 export interface StudioInvite {
     id: string;
@@ -17,197 +15,227 @@ export interface StudioInvite {
     scriptTitle?: string | null;
 }
 
-const defaultDir = fs.existsSync("/app/data") ? "/app/data" : path.resolve(process.cwd(), "data");
-const STORAGE_DIR = process.env.DATA_DIRECTORY || defaultDir;
-const STORAGE_FILE = path.join(STORAGE_DIR, "studio_invites.json");
-
-// in-memory fallback cache so storage operations never throw or crash
-let memoryInvites: StudioInvite[] = [];
-
-function ensureStorage(): void {
-    try {
-        fs.mkdirSync(STORAGE_DIR, { recursive: true });
-        // wx flag writes atomically only if file does not exist
-        fs.writeFileSync(STORAGE_FILE, JSON.stringify([], null, 2), { encoding: "utf-8", flag: "wx" });
-    } catch {}
-}
-
-function normalizeInvite(item: any): StudioInvite {
-    return {
-        ...item,
-        status: item.status === "accepted" ? "accepted" : "pending"
-    };
-}
-
-export function getInvites(scriptId?: string | null): StudioInvite[] {
-    try {
-        ensureStorage();
-        if (fs.existsSync(STORAGE_FILE)) {
-            const raw = fs.readFileSync(STORAGE_FILE, "utf-8");
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                memoryInvites = parsed.map(normalizeInvite);
-            }
-        }
-    } catch {}
-
-    if (scriptId) {
-        return memoryInvites.filter((item) => !item.scriptId || item.scriptId === scriptId);
+export class InviteStorageError extends Error {
+    public constructor(
+        message: string,
+        public readonly status: number
+    ) {
+        super(message);
+        this.name = "InviteStorageError";
     }
-    return memoryInvites;
 }
 
-export function saveInvite(invite: StudioInvite): void {
-    const existing = getInvites();
-    const normalized = normalizeInvite(invite);
-    // upsert by user matching on the specific script
-    const filtered = existing.filter((item) => {
-        const matchesUser = item.targetId === normalized.targetId || item.discordId === normalized.discordId;
-        const matchesScript = (item.scriptId || null) === (normalized.scriptId || null);
-        return !(matchesUser && matchesScript);
-    });
-    const updated = [normalized, ...filtered];
-    memoryInvites = updated;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-    try {
-        ensureStorage();
-        fs.writeFileSync(STORAGE_FILE, JSON.stringify(updated, null, 2), "utf-8");
-    } catch {}
+function isUuid(value: string | null | undefined): value is string {
+    return typeof value === "string" && uuidPattern.test(value);
 }
 
-export function acceptInvite(inviteId: string, userId?: string | null, discordId?: string | null): StudioInvite | null {
-    const existing = getInvites();
-    let updatedInvite: StudioInvite | null = null;
-    const updated = existing.map((item) => {
-        if (item.id !== inviteId) return item;
-        const matchesUser =
-            !userId && !discordId
-                ? true
-                : (userId && (item.targetId === userId || item.id === userId)) ||
-                  (discordId && (item.discordId === discordId || item.targetId === discordId));
-        if (matchesUser) {
-            updatedInvite = {
-                ...item,
-                targetId: userId || item.targetId,
-                status: "accepted",
-                acceptedAt: new Date().toISOString()
-            };
-            return updatedInvite;
-        }
-        return item;
-    });
-
-    if (updatedInvite) {
-        memoryInvites = updated;
-        try {
-            ensureStorage();
-            fs.writeFileSync(STORAGE_FILE, JSON.stringify(updated, null, 2), "utf-8");
-        } catch {}
+function serviceEndpoint(path: string): { url: string; token: string } {
+    const baseUrl = process.env.API_INTERNAL_URL;
+    const token = process.env.SERVICE_TOKEN;
+    if (!baseUrl || !token) {
+        throw new InviteStorageError("Invite storage requires API_INTERNAL_URL and SERVICE_TOKEN.", 503);
     }
-    return updatedInvite;
+    return { url: `${baseUrl.replace(/\/$/u, "")}/api/v1${path}`, token };
 }
 
-export function removeInvite(idOrTargetId: string, scriptId?: string | null): boolean {
-    const existing = getInvites();
-    const filtered = existing.filter((item) => {
-        const isTarget = item.id === idOrTargetId || item.targetId === idOrTargetId || item.discordId === idOrTargetId;
-        if (!isTarget) return true;
-        if (scriptId) {
-            return item.scriptId !== scriptId;
-        }
+async function request<T>(method: string, path: string, body?: unknown): Promise<T | null> {
+    const { url, token } = serviceEndpoint(path);
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+    }
+    const response = await fetch(url, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store"
+    });
+    if (response.status === 404) {
+        return null;
+    }
+    if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new InviteStorageError(
+            `Invite storage request ${method} ${path} failed with ${response.status}: ${detail.slice(0, 300)}`,
+            response.status
+        );
+    }
+    const payload = (await response.json()) as { data: T };
+    return payload.data;
+}
+
+function normalizeInvite(invite: StudioInvite): StudioInvite {
+    return { ...invite, status: invite.status === "accepted" ? "accepted" : "pending" };
+}
+
+function matchesUser(invite: StudioInvite, userId?: string | null, discordId?: string | null): boolean {
+    return Boolean(
+        (userId && (invite.targetId === userId || invite.id === userId)) ||
+        (discordId && (invite.discordId === discordId || invite.targetId === discordId))
+    );
+}
+
+function appliesToScript(invite: StudioInvite, scriptId?: string | null): boolean {
+    return !scriptId || !invite.scriptId || invite.scriptId === scriptId;
+}
+
+export async function getInvites(scriptId?: string | null): Promise<StudioInvite[]> {
+    const invites = (await request<StudioInvite[]>("GET", "/studio-invites")) ?? [];
+    return invites.map(normalizeInvite).filter((invite) => appliesToScript(invite, scriptId));
+}
+
+export async function getInvitesForUser(userId?: string | null, discordId?: string | null): Promise<StudioInvite[]> {
+    if (!userId && !discordId) {
+        return [];
+    }
+    const query = new URLSearchParams();
+    if (userId) {
+        query.set("userId", userId);
+    }
+    if (discordId) {
+        query.set("discordId", discordId);
+    }
+    const invites = (await request<StudioInvite[]>("GET", `/studio-invites/for-user?${query.toString()}`)) ?? [];
+    return invites.map(normalizeInvite).filter((invite) => matchesUser(invite, userId, discordId));
+}
+
+export async function saveInvite(invite: StudioInvite): Promise<StudioInvite> {
+    const saved = await request<StudioInvite>("PUT", `/studio-invites/${encodeURIComponent(invite.id)}`, {
+        targetId: invite.targetId,
+        discordId: invite.discordId,
+        username: invite.username,
+        avatarUrl: invite.avatarUrl ?? null,
+        invitedBy: invite.invitedBy,
+        invitedAt: invite.invitedAt,
+        role: invite.role,
+        status: invite.status,
+        acceptedAt: invite.acceptedAt ?? null,
+        scriptId: invite.scriptId ?? null,
+        scriptTitle: invite.scriptTitle ?? null
+    });
+    if (saved === null) {
+        throw new InviteStorageError("The screenplay for this invite no longer exists.", 404);
+    }
+    return normalizeInvite(saved);
+}
+
+export async function acceptInvite(inviteId: string, userId?: string | null, discordId?: string | null): Promise<StudioInvite | null> {
+    const accepted = await request<StudioInvite>("POST", `/studio-invites/${encodeURIComponent(inviteId)}/accept`, {
+        userId: userId || null,
+        discordId: discordId || null
+    });
+    return accepted === null ? null : normalizeInvite(accepted);
+}
+
+export async function removeInvite(idOrTargetId: string, scriptId?: string | null): Promise<boolean> {
+    if (scriptId && !isUuid(scriptId)) {
         return false;
-    });
-    const changed = filtered.length !== existing.length;
-    if (changed) {
-        memoryInvites = filtered;
-        try {
-            ensureStorage();
-            fs.writeFileSync(STORAGE_FILE, JSON.stringify(filtered, null, 2), "utf-8");
-        } catch {}
     }
-    return changed;
+    const result = await request<{ removed: boolean }>("DELETE", "/studio-invites", { target: idOrTargetId, scriptId: scriptId || null });
+    return result?.removed ?? false;
 }
 
-export function getPendingInvitesForUser(userId?: string | null, discordId?: string | null, scriptId?: string | null): StudioInvite[] {
-    if (!userId && !discordId) return [];
-    const invites = getInvites();
-    return invites.filter((invite) => {
-        if (invite.status !== "pending") return false;
-        const userMatches =
-            (userId && (invite.targetId === userId || invite.id === userId)) ||
-            (discordId && (invite.discordId === discordId || invite.targetId === discordId));
-        if (!userMatches) return false;
-        if (scriptId) {
-            return !invite.scriptId || invite.scriptId === scriptId;
-        }
-        return true;
-    });
+export function pendingInvitesIn(
+    invites: readonly StudioInvite[],
+    userId?: string | null,
+    discordId?: string | null,
+    scriptId?: string | null
+): StudioInvite[] {
+    if (!userId && !discordId) {
+        return [];
+    }
+    return invites.filter(
+        (invite) => invite.status === "pending" && matchesUser(invite, userId, discordId) && appliesToScript(invite, scriptId)
+    );
 }
 
-export function isUserInvited(userId?: string | null, discordId?: string | null, scriptId?: string | null, onlyAccepted = true): boolean {
-    if (!userId && !discordId) return false;
-    const invites = getInvites();
-    return invites.some((invite) => {
-        if (onlyAccepted && invite.status !== "accepted") return false;
-        const userMatches =
-            (userId && (invite.targetId === userId || invite.id === userId)) ||
-            (discordId && (invite.discordId === discordId || invite.targetId === discordId));
-        if (!userMatches) return false;
-
-        // check script-level permission if specific script requested
-        if (scriptId) {
-            return !invite.scriptId || invite.scriptId === scriptId;
-        }
-        return true;
-    });
+export function acceptedInvitesIn(invites: readonly StudioInvite[], userId?: string | null, discordId?: string | null): StudioInvite[] {
+    if (!userId && !discordId) {
+        return [];
+    }
+    return invites.filter((invite) => invite.status === "accepted" && matchesUser(invite, userId, discordId));
 }
 
-export function getUserInvitedScriptIds(userId?: string | null, discordId?: string | null, onlyAccepted = true): string[] {
-    if (!userId && !discordId) return [];
-    const invites = getInvites();
+export function isUserInvitedIn(
+    invites: readonly StudioInvite[],
+    userId?: string | null,
+    discordId?: string | null,
+    scriptId?: string | null,
+    onlyAccepted = true
+): boolean {
+    if (!userId && !discordId) {
+        return false;
+    }
+    return invites.some(
+        (invite) =>
+            (!onlyAccepted || invite.status === "accepted") && matchesUser(invite, userId, discordId) && appliesToScript(invite, scriptId)
+    );
+}
+
+export function invitedScriptIdsIn(
+    invites: readonly StudioInvite[],
+    userId?: string | null,
+    discordId?: string | null,
+    onlyAccepted = true
+): string[] {
+    if (!userId && !discordId) {
+        return [];
+    }
     const scriptIds = new Set<string>();
-
     for (const invite of invites) {
-        if (onlyAccepted && invite.status !== "accepted") continue;
-        const userMatches =
-            (userId && (invite.targetId === userId || invite.id === userId)) ||
-            (discordId && (invite.discordId === discordId || invite.targetId === discordId));
-        if (userMatches) {
-            if (invite.scriptId) {
-                scriptIds.add(invite.scriptId);
-            } else {
-                scriptIds.add("*");
-            }
+        if ((!onlyAccepted || invite.status === "accepted") && matchesUser(invite, userId, discordId)) {
+            scriptIds.add(invite.scriptId || "*");
         }
     }
     return Array.from(scriptIds);
 }
 
-export function getUserInviteRole(userId?: string | null, discordId?: string | null, scriptId?: string | null): "editor" | "viewer" | null {
-    if (!userId && !discordId) return null;
-    const invites = getInvites();
-    for (const invite of invites) {
-        if (invite.status !== "accepted") continue;
-        const userMatches =
-            (userId && (invite.targetId === userId || invite.id === userId)) ||
-            (discordId && (invite.discordId === discordId || invite.targetId === discordId));
-        if (userMatches) {
-            if (!scriptId || !invite.scriptId || invite.scriptId === scriptId) {
-                return invite.role;
-            }
-        }
+export function inviteRoleIn(
+    invites: readonly StudioInvite[],
+    userId?: string | null,
+    discordId?: string | null,
+    scriptId?: string | null
+): "editor" | "viewer" | null {
+    if (!userId && !discordId) {
+        return null;
     }
-    return null;
+    const invite = invites.find(
+        (item) => item.status === "accepted" && matchesUser(item, userId, discordId) && appliesToScript(item, scriptId)
+    );
+    return invite?.role ?? null;
 }
 
-export function getAcceptedInvitesForUser(userId?: string | null, discordId?: string | null): StudioInvite[] {
-    if (!userId && !discordId) return [];
-    const invites = getInvites();
-    return invites.filter((invite) => {
-        if (invite.status !== "accepted") return false;
-        const userMatches =
-            (userId && (invite.targetId === userId || invite.id === userId)) ||
-            (discordId && (invite.discordId === discordId || invite.targetId === discordId));
-        return userMatches;
-    });
+export async function getPendingInvitesForUser(
+    userId?: string | null,
+    discordId?: string | null,
+    scriptId?: string | null
+): Promise<StudioInvite[]> {
+    return pendingInvitesIn(await getInvitesForUser(userId, discordId), userId, discordId, scriptId);
+}
+
+export async function isUserInvited(
+    userId?: string | null,
+    discordId?: string | null,
+    scriptId?: string | null,
+    onlyAccepted = true
+): Promise<boolean> {
+    return isUserInvitedIn(await getInvitesForUser(userId, discordId), userId, discordId, scriptId, onlyAccepted);
+}
+
+export async function getUserInvitedScriptIds(userId?: string | null, discordId?: string | null, onlyAccepted = true): Promise<string[]> {
+    return invitedScriptIdsIn(await getInvitesForUser(userId, discordId), userId, discordId, onlyAccepted);
+}
+
+export async function getUserInviteRole(
+    userId?: string | null,
+    discordId?: string | null,
+    scriptId?: string | null
+): Promise<"editor" | "viewer" | null> {
+    return inviteRoleIn(await getInvitesForUser(userId, discordId), userId, discordId, scriptId);
+}
+
+export async function getAcceptedInvitesForUser(userId?: string | null, discordId?: string | null): Promise<StudioInvite[]> {
+    return acceptedInvitesIn(await getInvitesForUser(userId, discordId), userId, discordId);
 }

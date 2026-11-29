@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Role } from "../../src/Domain/Roles.js";
 import { StorageBucket } from "../../src/Infrastructure/Storage/ObjectStorage.js";
@@ -54,6 +55,58 @@ describe("UploadStreamSecurity defect reproducer (B1)", () => {
 
         // current code evaluates key.startsWith(deliverableVaultPendingPrefix) as true and returns 200
         expect(response.statusCode).toBe(403);
+    });
+
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+    it("rejects stream uploads to self-chosen key names under the caller's media prefix", async () => {
+        const key = `media/${member.record.id}/payload.html`;
+        const response = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/uploads/stream?key=${encodeURIComponent(key)}`,
+            headers: { ...member.headers, "content-type": "image/png" },
+            payload: pngHeader
+        });
+
+        expect(response.statusCode).toBe(400);
+        const stored = await context.storage.getObject(StorageBucket.Media, key);
+        expect(stored?.length ?? 0).toBe(0);
+    });
+
+    it("rejects stream uploads whose key extension disagrees with the content type", async () => {
+        const key = `media/${member.record.id}/${randomUUID()}.mp4`;
+        const response = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/uploads/stream?key=${encodeURIComponent(key)}`,
+            headers: { ...member.headers, "content-type": "image/png" },
+            payload: pngHeader
+        });
+
+        expect(response.statusCode).toBe(400);
+    });
+
+    it("accepts stream uploads to an issued media key", async () => {
+        const key = `media/${member.record.id}/${randomUUID()}.png`;
+        const response = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/uploads/stream?key=${encodeURIComponent(key)}`,
+            headers: { ...member.headers, "content-type": "image/png" },
+            payload: pngHeader
+        });
+
+        expect(response.statusCode).toBe(200);
+    });
+
+    it("rejects stream bodies above the media size limit before buffering a deliverable-sized payload", async () => {
+        const key = `media/${member.record.id}/${randomUUID()}.png`;
+        const response = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/uploads/stream?key=${encodeURIComponent(key)}`,
+            headers: { ...member.headers, "content-type": "image/png" },
+            payload: Buffer.concat([pngHeader, Buffer.alloc(5 * 1024 * 1024)])
+        });
+
+        expect(response.statusCode).toBe(413);
     });
 
     it("prevents unverified users from placing files directly into the affirmed vault via stream", async () => {

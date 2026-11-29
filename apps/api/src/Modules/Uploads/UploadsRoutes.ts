@@ -12,7 +12,7 @@ import {
     ErrorCode
 } from "../../Common/Errors/ApplicationError.js";
 import { StorageBucket, type PresignedUpload } from "../../Infrastructure/Storage/ObjectStorage.js";
-import { createMediaKey, MediaContentType } from "./MediaPolicy.js";
+import { createMediaKey, isMediaKeyFor, MediaContentType } from "./MediaPolicy.js";
 import { consumeUploadQuota, UploadQuota } from "./UploadQuota.js";
 import { matchesContentType } from "./MagicBytes.js";
 
@@ -50,6 +50,9 @@ export const uploadsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
                 throw new ServiceUnavailableError("Media uploads are not configured on this server.");
             }
             const user = currentUser(request);
+            if (user.isBlacklisted) {
+                throw new ForbiddenError("Your account cannot upload media.", ErrorCode.UserBlacklisted);
+            }
             await consumeUploadQuota(services.keyValueStore, UploadQuota.Media, user.id);
             const key = createMediaKey(user.id, request.body.contentType);
             const upload = await objectStorage.createUpload(StorageBucket.Media, key, request.body.contentType, request.body.sizeBytes);
@@ -61,7 +64,8 @@ export const uploadsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
         "/uploads/stream",
         {
             preHandler: requireUser(),
-            bodyLimit: configuration.storage.deliverableMaxBytes,
+            // the body is buffered in memory, and only media keys are accepted, so cap it at the media limit
+            bodyLimit: configuration.storage.mediaMaxBytes,
             config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Uploads"],
@@ -75,6 +79,9 @@ export const uploadsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
         },
         async (request, reply) => {
             const user = currentUser(request);
+            if (user.isBlacklisted) {
+                throw new ForbiddenError("Your account cannot upload media.", ErrorCode.UserBlacklisted);
+            }
             await consumeUploadQuota(services.keyValueStore, UploadQuota.Media, user.id);
             const { key } = request.query;
             const contentType = (request.headers["content-type"] ?? "application/octet-stream").split(";")[0]!.trim();
@@ -100,6 +107,13 @@ export const uploadsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
             }
             if (buffer.length > configuration.storage.mediaMaxBytes) {
                 throw new PayloadTooLargeError("The uploaded file exceeds the media size limit.");
+            }
+            // only keys issued by /uploads/media are writable, so a caller cannot pick names like .html or .svg
+            if (!isMediaKeyFor(key, user.id, contentType)) {
+                throw new BadRequestError(
+                    "The upload key does not match an issued media key for this content type.",
+                    ErrorCode.ValidationFailed
+                );
             }
             if (!matchesContentType(buffer, contentType)) {
                 throw new BadRequestError("The uploaded file signature does not match its content type.", ErrorCode.ValidationFailed);

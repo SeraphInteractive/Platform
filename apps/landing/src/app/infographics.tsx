@@ -1,10 +1,10 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
+import { DiscordButton } from "./DiscordButton";
 import {
     APPLY_STATIONS,
     APP_URL,
-    DISCORD_URL,
     GOAL_STATIONS,
     PIPELINE_STATIONS,
     REGISTER_STATIONS,
@@ -250,7 +250,7 @@ export function RegisterInfographic({ active }: { readonly active: boolean }): R
     return (
         <VerticalAdvancementStack stations={REGISTER_STATIONS} active={active}>
             <ActionButton href={APP_URL} label="Open Studio" variant="primary" />
-            <ActionButton href={DISCORD_URL} label="Join Discord" variant="secondary" external />
+            <DiscordButton label="Join Discord" variant="secondary" className="text-sm tracking-wide" />
         </VerticalAdvancementStack>
     );
 }

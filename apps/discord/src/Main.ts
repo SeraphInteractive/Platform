@@ -26,11 +26,19 @@ import { CrewCheckIns } from "./Services/CrewCheckIns.js";
 import { ReminderStore } from "./State/ReminderStore.js";
 import { ChannelPurpose, SettingsStore } from "./State/SettingsStore.js";
 import { WarningStore } from "./State/WarningStore.js";
+import { LeaderLease, leaseHolderFrom } from "./Services/LeaderLease.js";
 
 async function main(): Promise<void> {
     const configuration = loadBotConfiguration();
     const logger = createLogger(configuration.logLevel, configuration.logFormat === "pretty");
     const api = new PlatformApiClient(configuration.apiBaseUrl, configuration.serviceToken, logger);
+    const leadership = new LeaderLease(
+        api,
+        { name: "discord-bot", holder: leaseHolderFrom(process.env.HOSTNAME), ttlSeconds: configuration.leaderLeaseSeconds },
+        logger,
+        () => process.exit(1)
+    );
+    await leadership.acquire();
     const settings = new SettingsStore(configuration.dataDirectory, api, configuration.guildId);
     await settings.load();
 
@@ -349,7 +357,10 @@ async function main(): Promise<void> {
         roleScheduler.stop();
         profanityFilter.stop();
         tickets.stop();
-        void client.destroy().finally(() => process.exit(0));
+        void client
+            .destroy()
+            .finally(() => leadership.release())
+            .finally(() => process.exit(0));
     };
     process.once("SIGTERM", () => {
         shutdown("SIGTERM");

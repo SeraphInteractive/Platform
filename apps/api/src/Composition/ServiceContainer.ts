@@ -30,6 +30,7 @@ import { ScriptsService } from "../Modules/Scripts/ScriptsService.js";
 import { ClaService } from "../Modules/Cla/ClaService.js";
 import { PiiCipher } from "../Common/Security/PiiCipher.js";
 import { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js";
+import { StudioInvitesService } from "../Modules/StudioInvites/StudioInvitesService.js";
 import { TicketConfigService } from "../Modules/Tickets/TicketConfigService.js";
 import { TicketsService } from "../Modules/Tickets/TicketsService.js";
 
@@ -74,6 +75,7 @@ export interface ServiceContainer extends Infrastructure {
     readonly ticketConfigService: TicketConfigService;
     readonly ticketsService: TicketsService;
     readonly feedbackService: FeedbackService;
+    readonly studioInvitesService: StudioInvitesService;
 }
 
 export function createServiceContainer(
@@ -131,6 +133,7 @@ export function createServiceContainer(
         ticketConfigService,
         ticketsService: new TicketsService(database, notifier, ticketConfigService),
         feedbackService: new FeedbackService(database, notifier, configuration.security.appKey),
+        studioInvitesService: new StudioInvitesService(database),
         verificationService: new VerificationService(
             database,
             keyValueStore,
