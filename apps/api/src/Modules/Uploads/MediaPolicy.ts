@@ -24,6 +24,16 @@ export function createMediaKey(ownerId: string, contentType: MediaContentType): 
     return `media/${ownerId}/${randomUUID()}.${extensions[contentType]}`;
 }
 
+// true only for keys shaped like createMediaKey output, owned by ownerId, whose extension matches contentType
+export function isMediaKeyFor(key: string, ownerId: string, contentType: string): boolean {
+    const match = mediaKeyPattern.exec(key);
+    if (match === null || match[1] !== ownerId) {
+        return false;
+    }
+    const expected = (extensions as Readonly<Record<string, string>>)[contentType];
+    return expected !== undefined && key.endsWith(`.${expected}`);
+}
+
 export async function assertUploadedMedia(storage: ObjectStorage, key: string, ownerId: string | null, maxBytes: number): Promise<void> {
     const match = mediaKeyPattern.exec(key);
     if (match === null || (ownerId !== null && match[1] !== ownerId)) {

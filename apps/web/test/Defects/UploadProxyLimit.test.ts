@@ -7,7 +7,8 @@ vi.mock("server-only", () => ({}));
 // ensure required environment variables exist for proxy tests
 beforeAll(() => {
     process.env.WEB_APP_URL = "http://localhost:3000";
-    process.env.API_INTERNAL_URL = "http://localhost:3333";
+    // a closed port keeps these tests about the proxy's own limit, not a locally running api's response
+    process.env.API_INTERNAL_URL = "http://127.0.0.1:9";
     process.env.API_PUBLIC_URL = "http://localhost:3333";
 });
 
