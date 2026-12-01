@@ -28,6 +28,7 @@ import { difficultyLabels, shotStatusLabels, shotTypeLabels } from "@/Lib/Format
 import { hasAtLeast } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
 import { SeniorLock } from "./ShotMeta";
+import { ClusttaConnectDialog } from "./ClusttaConnectDialog";
 import { useMyShots } from "./UseMyShots";
 
 const anyValue = "any";
@@ -253,9 +254,15 @@ export function GrabboxView(): ReactNode {
             <PageHeader
                 title="Grab-box"
                 actions={
-                    <Button asChild variant="ghost" size="sm">
-                        <Link href="/guidelines#grab-box">Rules</Link>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Button asChild variant="outline" size="sm">
+                            <Link href="/grabbox/clustta">Clustta guide</Link>
+                        </Button>
+                        <ClusttaConnectDialog size="sm" variant="outline" />
+                        <Button asChild variant="ghost" size="sm">
+                            <Link href="/guidelines#grab-box">Rules</Link>
+                        </Button>
+                    </div>
                 }
             />
             <ActiveClaimBanner />

@@ -260,7 +260,7 @@ export const submitTaskCommand: SlashCommand = {
                     panel(
                         Accent.Info,
                         `### Deliverable Submission: **${plain(shot.shotCode, 50)}**\n` +
-                            `To prevent Discord file size limits and relay failures, submit full video renders and Blender project files directly through the Grab-Box UI.\n\n` +
+                            `Push your .blend changes inside Clustta first, then attach a compressed preview video through the Grab-Box UI for supervisor QA.\n\n` +
                             `- **Task:** ${plain(shot.title, 100)}\n` +
                             `- **Status:** ${capitalize(shot.status)}\n` +
                             `- **Claimant:** <@${claimantDiscordId}>`,

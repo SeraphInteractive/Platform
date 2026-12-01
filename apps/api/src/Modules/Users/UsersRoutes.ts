@@ -1,4 +1,11 @@
-import { fieldRules, specialtyHoldersSchema } from "@platform/contracts";
+import {
+    clusttaConnectResponseSchema,
+    clusttaPermissionOverrideSchema,
+    clusttaPermissionsViewSchema,
+    clusttaRosterResponseSchema,
+    fieldRules,
+    specialtyHoldersSchema
+} from "@platform/contracts";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { NotFoundError } from "../../Common/Errors/ApplicationError.js";
@@ -40,9 +47,10 @@ const userIdParams = z.object({ userId: uuidSchema });
 const discordIdParams = z.object({ discordId: snowflakeSchema });
 
 export const usersRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> = async (application, { services }) => {
-    const { usersService, presenceProvider, authService } = services;
+    const { usersService, presenceProvider, authService, clusttaService } = services;
     const security = [{ bearer: [] }];
     const staff = requireRole(Role.Supervisor);
+    const admin = requireRole(Role.Admin);
     const staffOrService = requireRoleOrService(Role.Supervisor);
     const byId = (params: { userId: string }): UserReference => ({ kind: "id", id: params.userId });
     const byDiscord = (params: { discordId: string }): UserReference => ({ kind: "discord", discordId: params.discordId });
@@ -58,7 +66,8 @@ export const usersRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                 querystring: paginationQuerySchema.extend({
                     role: z.enum(Role).optional(),
                     specialty: z.union([z.enum(Specialty), z.literal("none")]).optional(),
-                    discordId: z.string().trim().min(1).max(32).optional()
+                    discordId: z.string().trim().min(1).max(32).optional(),
+                    search: z.string().trim().min(1).max(64).optional()
                 }),
                 response: { 200: pageEnvelope(moderatedUserSchema), ...errorResponses }
             }
@@ -325,5 +334,104 @@ export const usersRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
             const user = await usersService.promoteToSenior(actorOf(request), request.params.userId);
             return { data: toUserResponse(user) };
         }
+    );
+
+    application.get(
+        "/users/me/clustta-permissions",
+        {
+            preHandler: requireUser(),
+            schema: {
+                tags: ["Users"],
+                summary: "Get the current user's effective Clustta permissions and overrides.",
+                security,
+                response: { 200: dataEnvelope(clusttaPermissionsViewSchema), ...errorResponses }
+            }
+        },
+        async (request) => ({ data: await clusttaService.getPermissionsView(currentUser(request).id) })
+    );
+
+    application.post(
+        "/users/me/clustta-connect",
+        {
+            preHandler: requireUser(),
+            config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Users"],
+                summary: "Issue a short-lived single-use Clustta Studio Connect Key for the current user.",
+                security,
+                querystring: z.object({ includeDesktopToken: z.coerce.boolean().default(false) }),
+                response: { 200: dataEnvelope(clusttaConnectResponseSchema), ...errorResponses }
+            }
+        },
+        async (request) => ({
+            data: await clusttaService.issueConnectKey(currentUser(request), {
+                includeDesktopToken: request.query.includeDesktopToken
+            })
+        })
+    );
+
+    application.get(
+        "/clustta/roster",
+        {
+            preHandler: requireUser(),
+            schema: {
+                tags: ["Users"],
+                summary: "List categorized Clustta studio accounts and optional Discord member candidates.",
+                security,
+                querystring: z.object({ search: z.string().trim().min(1).max(64).optional() }),
+                response: { 200: dataEnvelope(clusttaRosterResponseSchema), ...errorResponses }
+            }
+        },
+        async (request) => ({ data: await clusttaService.getRoster(currentUser(request), request.query.search) })
+    );
+
+    application.get(
+        "/users/:userId/clustta-permissions",
+        {
+            preHandler: staff,
+            schema: {
+                tags: ["Users"],
+                summary: "Inspect effective Clustta permissions and per-account overrides for a user.",
+                security,
+                params: userIdParams,
+                response: { 200: dataEnvelope(clusttaPermissionsViewSchema), ...errorResponses }
+            }
+        },
+        async (request) => ({ data: await clusttaService.getPermissionsView(request.params.userId) })
+    );
+
+    application.put(
+        "/users/:userId/clustta-permissions",
+        {
+            preHandler: admin,
+            schema: {
+                tags: ["Users"],
+                summary: "Set Clustta department and capability overrides for a user.",
+                security,
+                params: userIdParams,
+                body: clusttaPermissionOverrideSchema,
+                response: { 200: dataEnvelope(clusttaPermissionsViewSchema), ...errorResponses }
+            }
+        },
+        async (request) => ({
+            data: await clusttaService.updatePermissions(actorOf(request), request.params.userId, request.body)
+        })
+    );
+
+    application.delete(
+        "/users/:userId/clustta-permissions",
+        {
+            preHandler: admin,
+            schema: {
+                tags: ["Users"],
+                summary: "Reset Clustta overrides for a user back to role and specialty defaults.",
+                security,
+                params: userIdParams,
+                response: { 200: dataEnvelope(clusttaPermissionsViewSchema), ...errorResponses }
+            }
+        },
+        async (request) => ({
+            data: await clusttaService.resetPermissions(actorOf(request), request.params.userId)
+        })
     );
 };

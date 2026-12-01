@@ -157,13 +157,14 @@ export function deliverableLinks(shot: ShotDetailDto, submissionId: string): V2M
         return ephemeral(panel(null, "Those files aren't available to you."));
     }
     const links = [linkButton("Video", submission.videoUrl)];
-    if (submission.blendUrl !== null) {
-        links.push(linkButton("Blend file", submission.blendUrl));
-    }
+    const checkpointLine =
+        submission.clusttaCheckpointId !== undefined && submission.clusttaCheckpointId !== null
+            ? `\n-# Clustta checkpoint: ${submission.clusttaCheckpointId.slice(0, 12)}`
+            : "";
     return ephemeral(
         panel(
             null,
-            `**${plain(shot.shotCode, 50)}, version ${submission.version}**\n-# Links expire in an hour.`,
+            `**${plain(shot.shotCode, 50)}, version ${submission.version}**${checkpointLine}\n-# Preview links expire in an hour. Open scene source in Clustta Desktop.`,
             divider(),
             buttons(...links)
         )

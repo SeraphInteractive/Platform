@@ -11,7 +11,7 @@ import {
     type UserDto
 } from "@platform/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, ExternalLink, FolderOpen, Lock } from "lucide-react";
+import { Download, ExternalLink, Lock } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
@@ -33,6 +33,7 @@ import { TaskImageCarousel } from "@/Components/Common/TaskImageCarousel";
 import { Button } from "@/Components/Ui/button";
 import { Card, CardContent } from "@/Components/Ui/card";
 import { Checkbox } from "@/Components/Ui/checkbox";
+import { ClusttaConnectDialog } from "./ClusttaConnectDialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Label } from "@/Components/Ui/label";
 import { useNow } from "@/Hooks/UseNow";
@@ -200,6 +201,7 @@ function ActionPanel({ shot, user }: { readonly shot: ShotDetailDto; readonly us
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                     <SubmitWorkDialog shot={shot} />
+                    <ClusttaConnectDialog size="default" variant="outline" label="Connect Clustta" />
                     <ReleaseButton shot={shot} isClaimant size="default" />
                 </div>
             </div>
@@ -297,6 +299,11 @@ function SubmissionTimeline({
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold">Version {submission.version}</span>
                         <SubmissionStatusBadge status={submission.status} />
+                        {submission.clusttaCheckpointId !== undefined && submission.clusttaCheckpointId !== null && (
+                            <span className="text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-[11px]">
+                                Clustta #{submission.clusttaCheckpointId.slice(0, 8)}
+                            </span>
+                        )}
                     </div>
                     <p className="text-muted-foreground text-xs">
                         {submission.contributor?.username ?? "Unknown"} · <RelativeTime value={submission.createdAt} />
@@ -311,17 +318,9 @@ function SubmissionTimeline({
                         </div>
                     )}
                     {isStaff && (
-                        <div className="flex flex-wrap gap-2">
-                            <DownloadLink href={submission.videoUrl} label="Video" />
-                            <DownloadLink href={submission.blendUrl} label="Project file" />
-                            {safeHttpUrl(submission.vaultUrl ?? null) !== null && (
-                                <Button asChild size="xs" variant="outline">
-                                    <a href={safeHttpUrl(submission.vaultUrl ?? null)!} target="_blank" rel="noopener noreferrer">
-                                        <FolderOpen />
-                                        Vault
-                                    </a>
-                                </Button>
-                            )}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <DownloadLink href={submission.videoUrl} label="Preview video" />
+                            <span className="text-muted-foreground text-xs">Source files sync in Clustta Desktop.</span>
                         </div>
                     )}
                 </li>

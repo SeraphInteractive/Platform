@@ -184,7 +184,9 @@ export const segmentLabels: Readonly<Record<string, string>> = {
     verify: "Verify",
     cla: "Agreement",
     guardian: "Guardian consent",
-    agreements: "Agreements"
+    agreements: "Agreements",
+    clustta: "Clustta",
+    authorize: "Authorize"
 };
 
 export function isActivePath(pathname: string, item: NavigationItem): boolean {

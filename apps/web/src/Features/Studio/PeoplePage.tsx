@@ -33,6 +33,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/Components/Ui/avatar";
 import { RichTextInputField } from "@/Components/Common/FormField";
 import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { Button } from "@/Components/Ui/button";
+import { ClusttaPermissionsDialog } from "./ClusttaPermissionsDialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Input } from "@/Components/Ui/input";
 import { Label } from "@/Components/Ui/label";
@@ -603,38 +604,43 @@ function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
             </TableCell>
             <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{formatDate(target.createdAt)}</TableCell>
             <TableCell>
-                {manageable && (
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                        {target.role === Role.Contributor && (
-                            <ConfirmButton
-                                title={`Promote ${target.username}?`}
-                                description="Senior contributors get first pick of hard tasks."
-                                confirmLabel="Promote"
-                                size="xs"
-                                disabled={busy}
-                                onConfirm={() => {
-                                    promote.mutate();
-                                }}
-                            >
-                                Promote
-                            </ConfirmButton>
-                        )}
-                        {target.isBlacklisted ? (
-                            <Button
-                                size="xs"
-                                variant="outline"
-                                disabled={busy}
-                                onClick={() => {
-                                    lift.mutate();
-                                }}
-                            >
-                                Lift blacklist
-                            </Button>
-                        ) : (
-                            <BlacklistDialog target={target} onDone={refresh} />
-                        )}
-                    </div>
-                )}
+                <div className="flex flex-wrap justify-end gap-1.5">
+                    {hasAtLeast(actor, Role.Supervisor) && (
+                        <ClusttaPermissionsDialog target={target} canEdit={hasAtLeast(actor, Role.Admin) && manageable} />
+                    )}
+                    {manageable && (
+                        <>
+                            {target.role === Role.Contributor && (
+                                <ConfirmButton
+                                    title={`Promote ${target.username}?`}
+                                    description="Senior contributors get first pick of hard tasks."
+                                    confirmLabel="Promote"
+                                    size="xs"
+                                    disabled={busy}
+                                    onConfirm={() => {
+                                        promote.mutate();
+                                    }}
+                                >
+                                    Promote
+                                </ConfirmButton>
+                            )}
+                            {target.isBlacklisted ? (
+                                <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        lift.mutate();
+                                    }}
+                                >
+                                    Lift blacklist
+                                </Button>
+                            ) : (
+                                <BlacklistDialog target={target} onDone={refresh} />
+                            )}
+                        </>
+                    )}
+                </div>
             </TableCell>
         </TableRow>
     );

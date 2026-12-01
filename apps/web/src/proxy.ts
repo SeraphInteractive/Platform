@@ -4,7 +4,7 @@ import { env, isSecureDeployment } from "@/Server/Environment";
 const turnstileOrigin = "https://challenges.cloudflare.com";
 const youtubeOrigins = "https://www.youtube.com https://www.youtube-nocookie.com";
 
-function contentSecurityPolicy(nonce: string): string {
+function contentSecurityPolicy(nonce: string, allowLoopbackHttpRedirect = false): string {
     const { NODE_ENV, STORAGE_ORIGINS } = env();
     const isDevelopment = NODE_ENV === "development";
     const storage = STORAGE_ORIGINS.join(" ");
@@ -24,7 +24,8 @@ function contentSecurityPolicy(nonce: string): string {
         "worker-src 'self' blob:",
         "manifest-src 'self'"
     ];
-    if (isSecureDeployment()) {
+    // avoid rewriting http://127.0.0.1 loopback handoff to https on Safari/WebKit during desktop SSO
+    if (isSecureDeployment() && !allowLoopbackHttpRedirect) {
         directives.push("upgrade-insecure-requests");
     }
     return directives.map((directive) => directive.trim()).join("; ");
@@ -32,7 +33,7 @@ function contentSecurityPolicy(nonce: string): string {
 
 export function proxy(request: NextRequest): NextResponse {
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-    const policy = contentSecurityPolicy(nonce);
+    const policy = contentSecurityPolicy(nonce, request.nextUrl.pathname === "/clustta/authorize");
 
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-nonce", nonce);

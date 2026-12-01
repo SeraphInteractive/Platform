@@ -27,6 +27,8 @@ import {
     TicketKind,
     TicketMessageSource,
     TicketStatus,
+    type ClusttaCapabilitiesDto,
+    type DepartmentSlug,
     type DiscordDirectoryChannelDto,
     type FeedbackQuestionDto,
     type DiscordDirectoryMemberDto,
@@ -322,6 +324,7 @@ export const submissions = pgTable(
         version: integer("version").notNull(),
         videoKey: varchar("video_key", { length: 512 }).notNull(),
         blendKey: varchar("blend_key", { length: 512 }),
+        clusttaCheckpointId: varchar("clustta_checkpoint_id", { length: 64 }),
         notes: varchar("notes", { length: 2000 }),
         status: submissionStatusEnum("status").notNull().default(SubmissionStatus.PendingReview),
         supervisorNotes: varchar("supervisor_notes", { length: 2000 }),
@@ -981,6 +984,20 @@ export const feedbackResponses = pgTable(
     (table) => [unique("feedback_responses_survey_respondent_unique").on(table.surveyId, table.respondentHash)]
 );
 
+export const clusttaPermissions = pgTable("clustta_permissions", {
+    userId: uuid("user_id")
+        .primaryKey()
+        .references(() => users.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(true),
+    allDepartments: boolean("all_departments"),
+    departments: text("departments").array().$type<DepartmentSlug[]>(),
+    browseDepartment: boolean("browse_department"),
+    softLockExempt: boolean("soft_lock_exempt"),
+    capabilities: jsonb("capabilities").$type<Partial<ClusttaCapabilitiesDto>>(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps
+});
+
 export type UserRecord = typeof users.$inferSelect;
 export type DocumentRecord = typeof documents.$inferSelect;
 export type DocumentRevisionRecord = typeof documentRevisions.$inferSelect;
@@ -1019,3 +1036,4 @@ export type FeedbackSettingsRecord = typeof feedbackSettings.$inferSelect;
 export type FeedbackSubjectRecord = typeof feedbackSubjects.$inferSelect;
 export type FeedbackSurveyRecord = typeof feedbackSurveys.$inferSelect;
 export type FeedbackResponseRecord = typeof feedbackResponses.$inferSelect;
+export type ClusttaPermissionRecord = typeof clusttaPermissions.$inferSelect;

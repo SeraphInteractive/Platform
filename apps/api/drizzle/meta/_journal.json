@@ -190,6 +190,13 @@
       "when": 1795954834320,
       "tag": "0026_studio_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796113225837,
+      "tag": "0027_green_celestials",
+      "breakpoints": true
     }
   ]
 }

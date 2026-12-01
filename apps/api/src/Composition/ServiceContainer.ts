@@ -33,6 +33,9 @@ import { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js";
 import { StudioInvitesService } from "../Modules/StudioInvites/StudioInvitesService.js";
 import { TicketConfigService } from "../Modules/Tickets/TicketConfigService.js";
 import { TicketsService } from "../Modules/Tickets/TicketsService.js";
+import type { ClusttaBridge } from "../Modules/Clustta/ClusttaBridgeClient.js";
+import { HttpClusttaBridgeClient } from "../Modules/Clustta/ClusttaBridgeClient.js";
+import { ClusttaService } from "../Modules/Clustta/ClusttaService.js";
 
 export interface Infrastructure {
     readonly database: Database;
@@ -53,6 +56,7 @@ export interface Infrastructure {
 
 export interface ServiceContainerOptions {
     readonly raidMonitor?: RaidMonitorOptions;
+    readonly clusttaBridge?: ClusttaBridge;
 }
 
 export interface ServiceContainer extends Infrastructure {
@@ -76,6 +80,7 @@ export interface ServiceContainer extends Infrastructure {
     readonly ticketsService: TicketsService;
     readonly feedbackService: FeedbackService;
     readonly studioInvitesService: StudioInvitesService;
+    readonly clusttaService: ClusttaService;
 }
 
 export function createServiceContainer(
@@ -84,15 +89,24 @@ export function createServiceContainer(
     logger: FastifyBaseLogger,
     options: ServiceContainerOptions = {}
 ): ServiceContainer {
-    const { database, keyValueStore, eventBus, notifier, objectStorage } = infrastructure;
-    const leaderboardCache = new LeaderboardCache(keyValueStore);
+    const { database, keyValueStore, eventBus, notifier: baseNotifier, objectStorage } = infrastructure;
     const tokenService = new TokenService(database, configuration.security, logger);
+    const clusttaBridge = options.clusttaBridge ?? new HttpClusttaBridgeClient(configuration.clustta);
+    const clusttaService = new ClusttaService(database, clusttaBridge, logger, tokenService);
+    const notifier: Notifier = {
+        notify: (notification) => {
+            baseNotifier.notify(notification);
+            clusttaService.handleNotification(notification);
+        }
+    };
+    const leaderboardCache = new LeaderboardCache(keyValueStore);
     const documentsService = new DocumentsService(database, notifier);
     const ticketConfigService = new TicketConfigService(database, notifier);
     const raidMonitor = new RaidMonitor(database, keyValueStore, eventBus, notifier, leaderboardCache, logger, options.raidMonitor);
 
     return {
         ...infrastructure,
+        notifier,
         dispose: async (): Promise<void> => {
             raidMonitor.stop();
             await infrastructure.dispose();
@@ -114,7 +128,7 @@ export function createServiceContainer(
         entriesService: new EntriesService(database, notifier, objectStorage, configuration.storage, leaderboardCache),
         ballotsService: new BallotsService(database, keyValueStore, eventBus, notifier, raidMonitor),
         raidMonitor,
-        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage),
+        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage, clusttaService),
         reviewsService: new ReviewsService(database, notifier, objectStorage),
         documentsService,
         autoModService: new AutoModService(database),
@@ -134,6 +148,7 @@ export function createServiceContainer(
         ticketsService: new TicketsService(database, notifier, ticketConfigService),
         feedbackService: new FeedbackService(database, notifier, configuration.security.appKey),
         studioInvitesService: new StudioInvitesService(database),
+        clusttaService,
         verificationService: new VerificationService(
             database,
             keyValueStore,

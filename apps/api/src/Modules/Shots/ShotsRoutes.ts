@@ -82,6 +82,7 @@ function toSubmissionResponse(
         videoUrl: view.videoUrl,
         blendUrl: view.blendUrl,
         vaultUrl: view.vaultUrl ?? null,
+        clusttaCheckpointId: submission.clusttaCheckpointId ?? null,
         aiFlags: submission.aiFlags ?? [],
         createdAt: toIso(submission.createdAt)
     };
@@ -317,7 +318,8 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                 params: shotParams,
                 body: z.object({
                     videoKey: z.string().min(1).max(512),
-                    blendKey: z.string().min(1).max(512),
+                    blendKey: z.string().min(1).max(512).nullable().optional(),
+                    clusttaCheckpointId: z.string().min(1).max(64).nullable().optional(),
                     notes: fieldRules.workNotes.default(null)
                 }),
                 response: { 201: dataEnvelope(submissionSchema), ...errorResponses }

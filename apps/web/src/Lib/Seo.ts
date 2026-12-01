@@ -8,6 +8,7 @@ export const publicPaths: readonly string[] = [
     "/",
     "/voting",
     "/grabbox",
+    "/grabbox/clustta",
     "/roadmap",
     "/positions",
     "/guidelines",
@@ -19,4 +20,4 @@ export const publicPaths: readonly string[] = [
 ];
 
 // signed-in or one-off flows that crawlers should never fetch
-export const privatePaths: readonly string[] = ["/api/", "/auth/", "/studio", "/me", "/profile", "/verify", "/cla"];
+export const privatePaths: readonly string[] = ["/api/", "/auth/", "/clustta/", "/studio", "/me", "/profile", "/verify", "/cla"];

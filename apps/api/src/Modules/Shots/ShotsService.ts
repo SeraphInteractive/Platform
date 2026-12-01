@@ -38,6 +38,7 @@ import {
     tierDaysOf
 } from "./DeliverablePolicy.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
+import type { ClusttaService } from "../Clustta/ClusttaService.js";
 
 type UserSummaryRecord = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
 
@@ -104,7 +105,8 @@ export interface DeliverableUploadInput {
 
 export interface SubmitWorkInput {
     readonly videoKey: string;
-    readonly blendKey: string;
+    readonly blendKey?: string | null;
+    readonly clusttaCheckpointId?: string | null;
     readonly notes: string | null;
 }
 
@@ -135,7 +137,8 @@ export class ShotsService {
         private readonly database: Database,
         private readonly notifier: Notifier,
         private readonly storage: ObjectStorage,
-        private readonly storageConfiguration: StorageConfiguration
+        private readonly storageConfiguration: StorageConfiguration,
+        private readonly clusttaService?: ClusttaService
     ) {}
 
     public async list(query: ShotListQuery, viewer: AuthenticatedUser | null): Promise<Page<ShotListItem>> {
@@ -542,16 +545,36 @@ export class ShotsService {
             maxBytes,
             "videoKey"
         );
-        await assertDeliverable(
-            this.storage,
-            input.blendKey,
-            DeliverableKind.Blend,
-            shotRecord.shotCode,
-            shotId,
-            user.id,
-            maxBytes,
-            "blendKey"
-        );
+        const blendKey = input.blendKey !== undefined && input.blendKey !== null && input.blendKey.length > 0 ? input.blendKey : null;
+        if (blendKey !== null) {
+            await assertDeliverable(
+                this.storage,
+                blendKey,
+                DeliverableKind.Blend,
+                shotRecord.shotCode,
+                shotId,
+                user.id,
+                maxBytes,
+                "blendKey"
+            );
+        }
+
+        let clusttaCheckpointId =
+            input.clusttaCheckpointId !== undefined && input.clusttaCheckpointId !== null && input.clusttaCheckpointId.length > 0
+                ? input.clusttaCheckpointId
+                : null;
+        if (this.clusttaService?.isBridgeEnabled()) {
+            this.assertActiveClaim(shotRecord, user);
+            const checkpoint = await this.clusttaService.verifyShotCheckpointForSubmit(shotId);
+            if (checkpoint === null && blendKey === null) {
+                throw new UnprocessableError("Push at least one checkpoint in Clustta before submitting for QA.", ErrorCode.UploadMissing, [
+                    { path: "clusttaCheckpointId", message: "no Clustta checkpoint found for this task" }
+                ]);
+            }
+            if (checkpoint !== null) {
+                clusttaCheckpointId = checkpoint.checkpoint_id;
+            }
+        }
 
         const buffer = await this.storage.getObject(StorageBucket.Deliverables, input.videoKey, 524288);
         const detection = inspectMediaAiSignatures(buffer);
@@ -573,7 +596,8 @@ export class ShotsService {
                     contributorId: user.id,
                     version: (latest?.version ?? 0) + 1,
                     videoKey: input.videoKey,
-                    blendKey: input.blendKey,
+                    blendKey,
+                    clusttaCheckpointId,
                     notes: input.notes,
                     aiFlags
                 })

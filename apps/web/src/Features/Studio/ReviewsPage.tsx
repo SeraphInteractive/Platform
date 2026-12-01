@@ -2,7 +2,7 @@
 
 import { fieldRules, problemOf, ReviewDecision, type ReviewQueueItemDto, Role, SubmissionStatus, textLimits } from "@platform/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FolderOpen } from "lucide-react";
+import { Download } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
@@ -46,8 +46,6 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
         }
     });
     const video = safeHttpUrl(item.videoUrl);
-    const blend = safeHttpUrl(item.blendUrl);
-    const vault = safeHttpUrl(item.vaultUrl ?? null);
     const isOwn = reviewerId !== null && item.contributor?.id === reviewerId;
 
     return (
@@ -71,7 +69,7 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                             No preview
                         </div>
                     )}
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         {video !== null && (
                             <Button asChild size="xs" variant="outline">
                                 <a href={video} target="_blank" rel="noopener noreferrer">
@@ -80,22 +78,12 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                                 </a>
                             </Button>
                         )}
-                        {blend !== null && (
-                            <Button asChild size="xs" variant="outline">
-                                <a href={blend} target="_blank" rel="noopener noreferrer">
-                                    <Download />
-                                    .blend
-                                </a>
-                            </Button>
+                        {item.clusttaCheckpointId !== undefined && item.clusttaCheckpointId !== null && (
+                            <span className="text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-[11px]">
+                                Clustta #{item.clusttaCheckpointId.slice(0, 8)}
+                            </span>
                         )}
-                        {vault !== null && (
-                            <Button asChild size="xs" variant="outline">
-                                <a href={vault} target="_blank" rel="noopener noreferrer">
-                                    <FolderOpen />
-                                    Vault
-                                </a>
-                            </Button>
-                        )}
+                        <span className="text-muted-foreground text-xs">Inspect source files in Clustta Desktop.</span>
                     </div>
                     {item.notes !== null && (
                         <MarkdownText className="text-muted-foreground border-l-2 pl-3 text-sm">{item.notes}</MarkdownText>

@@ -29,6 +29,7 @@ import { Button } from "@/Components/Ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/Components/Ui/card";
 import { useMyShots } from "@/Features/Grabbox/UseMyShots";
 import { EntryMedia } from "@/Features/Voting/EntryMedia";
+import { ClusttaConnectDialog } from "@/Features/Grabbox/ClusttaConnectDialog";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, pollTypeLabels, specialtyLabel } from "@/Lib/Format";
 import { roleLabels } from "@/Lib/Roles";
@@ -467,7 +468,10 @@ export function ProfileView(): ReactNode {
         <>
             <PageHeader title="Profile" />
             <div className="space-y-10">
-                <Identity user={user} />
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                    <Identity user={user} />
+                    <ClusttaConnectDialog size="sm" variant="outline" label="Connect Clustta" />
+                </div>
 
                 {!user.isVerified && (
                     <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">

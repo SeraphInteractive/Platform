@@ -602,7 +602,10 @@ export class ActingApiClient {
         return (await this.request(`/shots/${shotId}/uploads`, dataEnvelope(presignedUploadSchema), { method: "POST", body: input })).data;
     }
 
-    public async submitWork(shotId: string, input: { videoKey: string; blendKey: string; notes: string | null }): Promise<SubmissionDto> {
+    public async submitWork(
+        shotId: string,
+        input: { videoKey: string; blendKey?: string | null; clusttaCheckpointId?: string | null; notes: string | null }
+    ): Promise<SubmissionDto> {
         return (await this.request(`/shots/${shotId}/submissions`, dataEnvelope(submissionSchema), { method: "POST", body: input })).data;
     }
 
