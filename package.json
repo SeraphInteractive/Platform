@@ -31,7 +31,8 @@
         "build:script": "tsc -b packages/scoring packages/contracts && npm run build -w @platform/script",
         "dev:landing": "npm run dev -w @platform/landing",
         "build:landing": "npm run build -w @platform/landing",
-        "dev:discord": "tsc -b packages/scoring packages/contracts && npm run dev -w @platform/discord"
+        "dev:discord": "tsc -b packages/scoring packages/contracts && npm run dev -w @platform/discord",
+        "addon:build": "tsx scripts/BuildAddonBundle.ts"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",

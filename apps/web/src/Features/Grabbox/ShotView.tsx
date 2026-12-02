@@ -310,6 +310,9 @@ function SubmissionTimeline({
                             <p className="whitespace-pre-line">{submission.supervisorNotes}</p>
                         </div>
                     )}
+                    {submission.checkpointPath !== undefined && submission.checkpointPath !== null && (
+                        <p className="text-muted-foreground font-mono text-xs">Workspace file: {submission.checkpointPath}</p>
+                    )}
                     {isStaff && (
                         <div className="flex flex-wrap gap-2">
                             <DownloadLink href={submission.videoUrl} label="Video" />

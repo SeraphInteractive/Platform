@@ -1,4 +1,5 @@
 import {
+    DepartmentSlug,
     DifficultyTier,
     DocumentSlug,
     EntryStatus,
@@ -24,7 +25,7 @@ import {
     renderRulesMessage,
     type RenderedNotification
 } from "../src/Views/NotificationViews.js";
-import { reviewCard, threadUpdate } from "../src/Views/TaskViews.js";
+import { deliverableLinks, reviewCard, threadUpdate } from "../src/Views/TaskViews.js";
 
 const occurredAt = "2026-09-27T01:08:00.000Z";
 const round = { id: "5d2d7d9a-2c1f-4d4e-9d7e-0a7b3c1f9e11", title: "Binary Test Round", pollType: PollType.Binary };
@@ -416,6 +417,32 @@ describe("every notification", () => {
             target: null,
             note: null,
             reply: null
+        },
+        {
+            type: NotificationType.WorkspaceUploadRequested,
+            occurredAt,
+            requestId: round.id,
+            requester: voter,
+            departmentSlug: DepartmentSlug.Animation,
+            departmentName: "Animation",
+            shot: null,
+            totalBytes: 31_457_280,
+            fileCount: 1,
+            previewPaths: ["Shots/animation/SC01/shot.blend"],
+            note: null,
+            approverDiscordIds: [supervisor.discordId]
+        },
+        {
+            type: NotificationType.WorkspaceUploadDecided,
+            occurredAt,
+            requestId: round.id,
+            decision: "approved",
+            requester: voter,
+            reviewer: supervisor,
+            departmentSlug: DepartmentSlug.Animation,
+            shot: null,
+            totalBytes: 31_457_280,
+            note: null
         }
     ];
 
@@ -696,5 +723,98 @@ describe("rules views", () => {
         expect(text).toContain("### Borda Count");
         expect(text).toContain("Points = `6 * N`");
         expect(text).toContain("Revision 3");
+    });
+});
+
+describe("workspace upload notifications and optional video links", () => {
+    it("renders workspace upload request and decision into #task-logs", () => {
+        const reqRendered = renderNotification(
+            {
+                type: NotificationType.WorkspaceUploadRequested,
+                occurredAt,
+                requestId: "11111111-1111-4111-8111-111111111111",
+                requester: voter,
+                departmentSlug: DepartmentSlug.Animation,
+                departmentName: "Animation",
+                shot: null,
+                totalBytes: 31_457_280,
+                fileCount: 2,
+                previewPaths: ["Shots/animation/SC01/shot.blend"],
+                note: "Needs render cache",
+                approverDiscordIds: [supervisor.discordId]
+            },
+            context
+        );
+        expect(reqRendered).toHaveLength(1);
+        expect(reqRendered[0]?.purpose).toBe(ChannelPurpose.TaskLogs);
+        expect(texts(reqRendered[0]!.message).join("\n")).toContain("30.0 MB");
+
+        const decRendered = renderNotification(
+            {
+                type: NotificationType.WorkspaceUploadDecided,
+                occurredAt,
+                requestId: "11111111-1111-4111-8111-111111111111",
+                decision: "approved",
+                requester: voter,
+                reviewer: supervisor,
+                departmentSlug: DepartmentSlug.Animation,
+                shot: null,
+                totalBytes: 31_457_280,
+                note: null
+            },
+            context
+        );
+        expect(decRendered).toHaveLength(1);
+        expect(texts(decRendered[0]!.message).join("\n")).toContain("Approved");
+    });
+
+    it("returns blend deliverable link even when videoUrl is null", () => {
+        const links = deliverableLinks(
+            {
+                id: shot.id,
+                roundId: null,
+                sceneNumber: 1,
+                shotCode: shot.code,
+                title: shot.title,
+                description: null,
+                difficultyTier: DifficultyTier.Easy,
+                tierDays: 3,
+                shotType: "animation" as never,
+                departmentId: null,
+                status: "submitted" as never,
+                claimer: null,
+                creator: null,
+                claimedAt: null,
+                deadlineAt: null,
+                seniorPriorityUntil: null,
+                isSeniorLocked: false,
+                latestSubmission: null,
+                imageUrls: [],
+                createdAt: occurredAt,
+                updatedAt: occurredAt,
+                submissions: [
+                    {
+                        id: "22222222-2222-4222-8222-222222222222",
+                        shotId: shot.id,
+                        version: 1,
+                        status: "pending_review" as never,
+                        notes: null,
+                        supervisorNotes: null,
+                        contributor: null,
+                        reviewer: null,
+                        reviewedAt: null,
+                        videoUrl: null,
+                        blendUrl: "https://storage.example/shot.blend",
+                        checkpointId: null,
+                        checkpointPath: null,
+                        vaultUrl: null,
+                        aiFlags: [],
+                        createdAt: occurredAt
+                    }
+                ]
+            },
+            "22222222-2222-4222-8222-222222222222"
+        );
+        expect(texts(links).join("\n")).toContain("version 1");
     });
 });

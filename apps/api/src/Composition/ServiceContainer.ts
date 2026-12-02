@@ -33,6 +33,7 @@ import { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js";
 import { StudioInvitesService } from "../Modules/StudioInvites/StudioInvitesService.js";
 import { TicketConfigService } from "../Modules/Tickets/TicketConfigService.js";
 import { TicketsService } from "../Modules/Tickets/TicketsService.js";
+import { WorkspaceService } from "../Modules/Workspace/WorkspaceService.js";
 
 export interface Infrastructure {
     readonly database: Database;
@@ -76,6 +77,7 @@ export interface ServiceContainer extends Infrastructure {
     readonly ticketsService: TicketsService;
     readonly feedbackService: FeedbackService;
     readonly studioInvitesService: StudioInvitesService;
+    readonly workspaceService: WorkspaceService;
 }
 
 export function createServiceContainer(
@@ -89,10 +91,12 @@ export function createServiceContainer(
     const tokenService = new TokenService(database, configuration.security, logger);
     const documentsService = new DocumentsService(database, notifier);
     const ticketConfigService = new TicketConfigService(database, notifier);
+    const workspaceService = new WorkspaceService(database, objectStorage, notifier);
     const raidMonitor = new RaidMonitor(database, keyValueStore, eventBus, notifier, leaderboardCache, logger, options.raidMonitor);
 
     return {
         ...infrastructure,
+        workspaceService,
         dispose: async (): Promise<void> => {
             raidMonitor.stop();
             await infrastructure.dispose();
@@ -114,8 +118,8 @@ export function createServiceContainer(
         entriesService: new EntriesService(database, notifier, objectStorage, configuration.storage, leaderboardCache),
         ballotsService: new BallotsService(database, keyValueStore, eventBus, notifier, raidMonitor),
         raidMonitor,
-        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage),
-        reviewsService: new ReviewsService(database, notifier, objectStorage),
+        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage, workspaceService),
+        reviewsService: new ReviewsService(database, notifier, objectStorage, workspaceService),
         documentsService,
         autoModService: new AutoModService(database),
         scriptsService: new ScriptsService(database, eventBus),

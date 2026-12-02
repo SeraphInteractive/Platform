@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+    bigint,
     boolean,
     check,
     doublePrecision,
@@ -16,7 +17,16 @@ import {
     varchar
 } from "drizzle-orm/pg-core";
 import { RaidSeverity, type PairwiseSeparation, type RaidFlag } from "@platform/scoring";
-import { ClaActorKind, ClaEventType, ClaStatus, StudioInviteStatus } from "@platform/contracts";
+import {
+    ClaActorKind,
+    ClaEventType,
+    ClaStatus,
+    type DepartmentSlug,
+    StudioInviteStatus,
+    type WorkspaceRootKind,
+    WorkspaceUploadRequestStatus,
+    type WorkspaceManifestFileDto
+} from "@platform/contracts";
 import {
     ApplicationStage,
     FeedbackOutcome,
@@ -309,6 +319,86 @@ export const shots = pgTable(
     ]
 );
 
+export const workspaceObjects = pgTable("workspace_objects", {
+    sha256: varchar("sha256", { length: 64 }).primaryKey(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    contentType: varchar("content_type", { length: 255 }).notNull(),
+    storageKey: varchar("storage_key", { length: 512 }).notNull().unique(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const workspaceEntries = pgTable(
+    "workspace_entries",
+    {
+        path: varchar("path", { length: 512 }).primaryKey(),
+        rootKind: varchar("root_kind", { length: 16 }).$type<WorkspaceRootKind>().notNull(),
+        departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>(),
+        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
+        objectSha256: varchar("object_sha256", { length: 64 })
+            .notNull()
+            .references(() => workspaceObjects.sha256, { onDelete: "restrict" }),
+        sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+        version: integer("version").notNull().default(1),
+        isDeleted: boolean("is_deleted").notNull().default(false),
+        updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+        ...timestamps
+    },
+    (table) => [
+        index("workspace_entries_root_dept_idx").on(table.rootKind, table.departmentSlug),
+        index("workspace_entries_shot_idx").on(table.shotId),
+        index("workspace_entries_updated_idx").on(table.updatedAt.desc())
+    ]
+);
+
+export const workspaceCheckpoints = pgTable(
+    "workspace_checkpoints",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+        departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>(),
+        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
+        message: varchar("message", { length: 500 }).notNull(),
+        files: jsonb("files")
+            .$type<{ path: string; sha256: string; sizeBytes: number; version: number; action: "upsert" | "delete" }[]>()
+            .notNull(),
+        warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [
+        index("workspace_checkpoints_shot_idx").on(table.shotId, table.createdAt.desc()),
+        index("workspace_checkpoints_created_idx").on(table.createdAt.desc())
+    ]
+);
+
+export const workspaceUploadRequests = pgTable(
+    "workspace_upload_requests",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        requesterId: uuid("requester_id")
+            .notNull()
+            .references(() => users.id, { onDelete: "cascade" }),
+        departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>().notNull(),
+        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
+        totalBytes: bigint("total_bytes", { mode: "number" }).notNull(),
+        note: varchar("note", { length: 500 }),
+        manifest: jsonb("manifest").$type<WorkspaceManifestFileDto[]>().notNull(),
+        status: varchar("status", { length: 24 })
+            .$type<WorkspaceUploadRequestStatus>()
+            .notNull()
+            .default(WorkspaceUploadRequestStatus.Pending),
+        decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+        decidedAt: timestamp("decided_at", { withTimezone: true }),
+        decisionNote: varchar("decision_note", { length: 500 }),
+        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+        ...timestamps
+    },
+    (table) => [
+        index("workspace_upload_requests_requester_idx").on(table.requesterId, table.createdAt.desc()),
+        index("workspace_upload_requests_status_idx").on(table.status, table.departmentSlug)
+    ]
+);
+
 export const submissions = pgTable(
     "submissions",
     {
@@ -320,8 +410,9 @@ export const submissions = pgTable(
             .notNull()
             .references(() => users.id, { onDelete: "cascade" }),
         version: integer("version").notNull(),
-        videoKey: varchar("video_key", { length: 512 }).notNull(),
+        videoKey: varchar("video_key", { length: 512 }),
         blendKey: varchar("blend_key", { length: 512 }),
+        checkpointId: uuid("checkpoint_id").references(() => workspaceCheckpoints.id, { onDelete: "set null" }),
         notes: varchar("notes", { length: 2000 }),
         status: submissionStatusEnum("status").notNull().default(SubmissionStatus.PendingReview),
         supervisorNotes: varchar("supervisor_notes", { length: 2000 }),
@@ -333,7 +424,11 @@ export const submissions = pgTable(
     (table) => [
         unique("submissions_shot_version_unique").on(table.shotId, table.version),
         index("submissions_status_created_idx").on(table.status, table.createdAt),
-        index("submissions_contributor_idx").on(table.contributorId)
+        index("submissions_contributor_idx").on(table.contributorId),
+        check(
+            "submissions_has_deliverable",
+            sql`${table.videoKey} IS NOT NULL OR ${table.blendKey} IS NOT NULL OR ${table.checkpointId} IS NOT NULL`
+        )
     ]
 );
 
@@ -1019,3 +1114,7 @@ export type FeedbackSettingsRecord = typeof feedbackSettings.$inferSelect;
 export type FeedbackSubjectRecord = typeof feedbackSubjects.$inferSelect;
 export type FeedbackSurveyRecord = typeof feedbackSurveys.$inferSelect;
 export type FeedbackResponseRecord = typeof feedbackResponses.$inferSelect;
+export type WorkspaceObjectRecord = typeof workspaceObjects.$inferSelect;
+export type WorkspaceEntryRecord = typeof workspaceEntries.$inferSelect;
+export type WorkspaceCheckpointRecord = typeof workspaceCheckpoints.$inferSelect;
+export type WorkspaceUploadRequestRecord = typeof workspaceUploadRequests.$inferSelect;

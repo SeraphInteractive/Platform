@@ -67,8 +67,11 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                     {video !== null ? (
                         <video src={video} controls preload="metadata" playsInline className="bg-muted aspect-video w-full border" />
                     ) : (
-                        <div className="bg-muted text-muted-foreground flex aspect-video items-center justify-center border text-xs">
-                            No preview
+                        <div className="bg-muted text-muted-foreground flex aspect-video flex-col items-center justify-center gap-1 border px-4 text-center text-xs">
+                            <span>{blend !== null ? "Submitted as .blend scene (no video preview)." : "No preview."}</span>
+                            {item.checkpointPath !== undefined && item.checkpointPath !== null && (
+                                <span className="font-mono text-[11px]">{item.checkpointPath}</span>
+                            )}
                         </div>
                     )}
                     <div className="flex flex-wrap gap-2">

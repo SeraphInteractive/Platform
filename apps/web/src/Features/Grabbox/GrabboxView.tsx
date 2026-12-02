@@ -1,8 +1,8 @@
 "use client";
 
-import { departmentDefinitions, DifficultyTier, Role, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
+import { departmentDefinitions, DifficultyTier, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Film, Images } from "lucide-react";
+import { Download, Film, Images } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -25,7 +25,6 @@ import { Skeleton } from "@/Components/Ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
 import { useSession } from "@/Hooks/UseSession";
 import { difficultyLabels, shotStatusLabels, shotTypeLabels } from "@/Lib/Format";
-import { hasAtLeast } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
 import { SeniorLock } from "./ShotMeta";
 import { useMyShots } from "./UseMyShots";
@@ -253,9 +252,17 @@ export function GrabboxView(): ReactNode {
             <PageHeader
                 title="Grab-box"
                 actions={
-                    <Button asChild variant="ghost" size="sm">
-                        <Link href="/guidelines#grab-box">Rules</Link>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Button asChild variant="outline" size="sm">
+                            <a href="/api/v1/workspace/addon" download="stairway_sync.zip">
+                                <Download />
+                                Download for Blender
+                            </a>
+                        </Button>
+                        <Button asChild variant="ghost" size="sm">
+                            <Link href="/guidelines#grab-box">Rules</Link>
+                        </Button>
+                    </div>
                 }
             />
             <ActiveClaimBanner />

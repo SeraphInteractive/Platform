@@ -14,6 +14,7 @@ const maximumUploadStreamBytes = 2 * 1024 * 1024 * 1024;
 const maximumQueryLength = 2048;
 const forwardedResponseHeaders = [
     "content-type",
+    "content-disposition",
     "cache-control",
     "retry-after",
     "ratelimit-limit",
@@ -61,8 +62,8 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
             contentType = request.headers.get("content-type") ?? "application/octet-stream";
         } else {
             const text = await request.text();
-            // allow up to 10 mb for screenplay documents and version history snapshots
-            const maxBytes = path[0] === "scripts" ? 10 * 1024 * 1024 : maximumBodyBytes;
+            // allow up to 10 mb for screenplay documents and 1 mb for workspace file manifests
+            const maxBytes = path[0] === "scripts" ? 10 * 1024 * 1024 : path[0] === "workspace" ? 1024 * 1024 : maximumBodyBytes;
             if (new TextEncoder().encode(text).byteLength > maxBytes) {
                 return problem(413, "PAYLOAD_TOO_LARGE", "The request body is too large.");
             }

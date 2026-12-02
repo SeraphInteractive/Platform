@@ -25,6 +25,7 @@ import {
 import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
 import { deliverableVaultAffirmedPrefix, deliverableVaultPendingPrefix } from "./DeliverablePolicy.js";
 import { ShotsService } from "./ShotsService.js";
+import type { WorkspaceService } from "../Workspace/WorkspaceService.js";
 
 export interface ReviewQueueItem {
     readonly submission: SubmissionRecord;
@@ -32,6 +33,7 @@ export interface ReviewQueueItem {
     readonly contributor: Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar"> | null;
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
+    readonly checkpointPath?: string | null;
     readonly vaultUrl: string | null;
 }
 
@@ -39,7 +41,8 @@ export class ReviewsService {
     public constructor(
         private readonly database: Database,
         private readonly notifier: Notifier,
-        private readonly storage: ObjectStorage
+        private readonly storage: ObjectStorage,
+        private readonly workspaceService?: WorkspaceService
     ) {}
 
     public async queue(query: PaginationQuery): Promise<Page<ReviewQueueItem>> {
@@ -69,19 +72,35 @@ export class ReviewsService {
         const enabled = this.storage.isEnabled(StorageBucket.Deliverables);
         const items = await Promise.all(
             rows.map(async (row) => {
-                const folderPath = row.submission.videoKey.includes("/")
-                    ? row.submission.videoKey.slice(0, row.submission.videoKey.lastIndexOf("/"))
-                    : "Pending";
-                const vaultUrl = this.storage.getVaultFolderUrl
-                    ? this.storage.getVaultFolderUrl(StorageBucket.Deliverables, folderPath)
-                    : null;
+                const primaryKey = row.submission.videoKey ?? row.submission.blendKey;
+                const folderPath =
+                    primaryKey !== null && primaryKey.includes("/") ? primaryKey.slice(0, primaryKey.lastIndexOf("/")) : "Pending";
+                const vaultUrl =
+                    primaryKey !== null && this.storage.getVaultFolderUrl
+                        ? this.storage.getVaultFolderUrl(StorageBucket.Deliverables, folderPath)
+                        : null;
+                let checkpointPath: string | null = null;
+                let checkpointBlendUrl: string | null = null;
+                if (row.submission.checkpointId !== null && this.workspaceService !== undefined) {
+                    const cp = await this.workspaceService.getCheckpointBlendDownload(row.submission.checkpointId);
+                    if (cp !== null) {
+                        checkpointPath = cp.path;
+                        checkpointBlendUrl = cp.url;
+                    }
+                }
                 return {
                     ...row,
-                    videoUrl: enabled ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, row.submission.videoKey) : null,
+                    videoUrl:
+                        enabled && row.submission.videoKey !== null
+                            ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, row.submission.videoKey)
+                            : null,
                     blendUrl:
                         enabled && row.submission.blendKey !== null
                             ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, row.submission.blendKey)
-                            : null,
+                            : enabled
+                              ? checkpointBlendUrl
+                              : null,
+                    checkpointPath,
                     vaultUrl
                 };
             })
@@ -146,13 +165,17 @@ export class ReviewsService {
                     }
                     return `${deliverableVaultAffirmedPrefix}${key}`;
                 };
-                videoKey = promoteKey(current.videoKey);
+                if (current.videoKey !== null) {
+                    videoKey = promoteKey(current.videoKey);
+                }
                 if (current.blendKey !== null) {
                     blendKey = promoteKey(current.blendKey);
                 }
 
                 if (typeof this.storage.moveObject === "function" && this.storage.isEnabled(StorageBucket.Deliverables)) {
-                    await this.storage.moveObject(StorageBucket.Deliverables, current.videoKey, videoKey);
+                    if (current.videoKey !== null && videoKey !== null) {
+                        await this.storage.moveObject(StorageBucket.Deliverables, current.videoKey, videoKey);
+                    }
                     if (current.blendKey !== null && blendKey !== null) {
                         await this.storage.moveObject(StorageBucket.Deliverables, current.blendKey, blendKey);
                     }

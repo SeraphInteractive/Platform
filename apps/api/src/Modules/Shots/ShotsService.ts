@@ -38,6 +38,7 @@ import {
     tierDaysOf
 } from "./DeliverablePolicy.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
+import type { WorkspaceService } from "../Workspace/WorkspaceService.js";
 
 type UserSummaryRecord = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
 
@@ -63,6 +64,7 @@ export interface SubmissionView {
     readonly reviewer: UserSummaryRecord | null;
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
+    readonly checkpointPath?: string | null;
     readonly vaultUrl?: string | null;
 }
 
@@ -103,8 +105,10 @@ export interface DeliverableUploadInput {
 }
 
 export interface SubmitWorkInput {
-    readonly videoKey: string;
-    readonly blendKey: string;
+    readonly videoKey: string | null;
+    readonly blendKey: string | null;
+    readonly checkpointId?: string | null;
+    readonly useSyncedCheckpoint?: boolean;
     readonly notes: string | null;
 }
 
@@ -135,7 +139,8 @@ export class ShotsService {
         private readonly database: Database,
         private readonly notifier: Notifier,
         private readonly storage: ObjectStorage,
-        private readonly storageConfiguration: StorageConfiguration
+        private readonly storageConfiguration: StorageConfiguration,
+        private readonly workspaceService?: WorkspaceService
     ) {}
 
     public async list(query: ShotListQuery, viewer: AuthenticatedUser | null): Promise<Page<ShotListItem>> {
@@ -532,29 +537,59 @@ export class ShotsService {
             throw new NotFoundError("Shot");
         }
         const maxBytes = this.storageConfiguration.deliverableMaxBytes;
-        await assertDeliverable(
-            this.storage,
-            input.videoKey,
-            DeliverableKind.Video,
-            shotRecord.shotCode,
-            shotId,
-            user.id,
-            maxBytes,
-            "videoKey"
-        );
-        await assertDeliverable(
-            this.storage,
-            input.blendKey,
-            DeliverableKind.Blend,
-            shotRecord.shotCode,
-            shotId,
-            user.id,
-            maxBytes,
-            "blendKey"
-        );
+        if (input.videoKey !== null) {
+            await assertDeliverable(
+                this.storage,
+                input.videoKey,
+                DeliverableKind.Video,
+                shotRecord.shotCode,
+                shotId,
+                user.id,
+                maxBytes,
+                "videoKey"
+            );
+        }
+        if (input.blendKey !== null) {
+            await assertDeliverable(
+                this.storage,
+                input.blendKey,
+                DeliverableKind.Blend,
+                shotRecord.shotCode,
+                shotId,
+                user.id,
+                maxBytes,
+                "blendKey"
+            );
+        }
 
-        const buffer = await this.storage.getObject(StorageBucket.Deliverables, input.videoKey, 524288);
-        const detection = inspectMediaAiSignatures(buffer);
+        let checkpointId: string | null = input.checkpointId ?? null;
+        if (checkpointId !== null) {
+            if (this.workspaceService === undefined) {
+                throw new UnprocessableError("Workspace checkpoints are unavailable.", ErrorCode.ServiceUnavailable);
+            }
+            const validCheckpoint = await this.workspaceService.hasCheckpointBlendForShot(shotId, checkpointId);
+            if (!validCheckpoint) {
+                throw new UnprocessableError(
+                    "Selected workspace checkpoint does not contain a synced .blend file for this shot.",
+                    ErrorCode.ValidationFailed
+                );
+            }
+        } else if (input.useSyncedCheckpoint !== false && input.blendKey === null && this.workspaceService !== undefined) {
+            const resolved = await this.workspaceService.resolveLatestShotBlendEntry(shotId);
+            checkpointId = resolved?.checkpointId ?? null;
+        }
+
+        if (input.videoKey === null && input.blendKey === null && checkpointId === null) {
+            throw new UnprocessableError(
+                "Attach a preview video, a .blend file, or push a .blend checkpoint from Blender first.",
+                ErrorCode.ValidationFailed
+            );
+        }
+
+        const detection =
+            input.videoKey !== null
+                ? inspectMediaAiSignatures(await this.storage.getObject(StorageBucket.Deliverables, input.videoKey, 524288))
+                : { flagged: false, flags: [] as string[], snippet: null };
         const aiFlags = detection.flagged ? [...detection.flags] : [];
 
         const { submission, shot, promotedUser } = await this.database.transaction(async (transaction) => {
@@ -574,6 +609,7 @@ export class ShotsService {
                     version: (latest?.version ?? 0) + 1,
                     videoKey: input.videoKey,
                     blendKey: input.blendKey,
+                    checkpointId,
                     notes: input.notes,
                     aiFlags
                 })
@@ -682,21 +718,36 @@ export class ShotsService {
         submission: SubmissionRecord,
         allowed: boolean,
         isStaff = false
-    ): Promise<{ videoUrl: string | null; blendUrl: string | null; vaultUrl: string | null }> {
-        if (!allowed || !this.storage.isEnabled(StorageBucket.Deliverables)) {
-            return { videoUrl: null, blendUrl: null, vaultUrl: null };
+    ): Promise<{ videoUrl: string | null; blendUrl: string | null; checkpointPath: string | null; vaultUrl: string | null }> {
+        let checkpointPath: string | null = null;
+        let checkpointBlendUrl: string | null = null;
+        if (submission.checkpointId !== null && this.workspaceService !== undefined) {
+            const cp = await this.workspaceService.getCheckpointBlendDownload(submission.checkpointId);
+            if (cp !== null) {
+                checkpointPath = cp.path;
+                checkpointBlendUrl = allowed ? cp.url : null;
+            }
         }
-        const folderPath = submission.videoKey.includes("/")
-            ? submission.videoKey.slice(0, submission.videoKey.lastIndexOf("/"))
-            : "Project Stairway/Submission Reviews/Pending";
+        if (!allowed || !this.storage.isEnabled(StorageBucket.Deliverables)) {
+            return { videoUrl: null, blendUrl: null, checkpointPath, vaultUrl: null };
+        }
+        const primaryKey = submission.videoKey ?? submission.blendKey;
+        const folderPath =
+            primaryKey !== null && primaryKey.includes("/")
+                ? primaryKey.slice(0, primaryKey.lastIndexOf("/"))
+                : "Project Stairway/Submission Reviews/Pending";
         const vaultUrl =
-            isStaff && typeof this.storage.getVaultFolderUrl === "function"
+            isStaff && primaryKey !== null && typeof this.storage.getVaultFolderUrl === "function"
                 ? this.storage.getVaultFolderUrl(StorageBucket.Deliverables, folderPath)
                 : null;
         return {
-            videoUrl: await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.videoKey),
+            videoUrl:
+                submission.videoKey === null ? null : await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.videoKey),
             blendUrl:
-                submission.blendKey === null ? null : await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.blendKey),
+                submission.blendKey !== null
+                    ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.blendKey)
+                    : checkpointBlendUrl,
+            checkpointPath,
             vaultUrl
         };
     }

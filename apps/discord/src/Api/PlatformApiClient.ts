@@ -76,7 +76,9 @@ import {
     type AssignTicketDto,
     type RecordTicketMessageDto,
     type TicketStageInputDto,
-    type UpdateDiscordDirectoryDto
+    type UpdateDiscordDirectoryDto,
+    workspaceUploadRequestSchema,
+    type WorkspaceUploadRequestDto
 } from "@platform/contracts";
 
 import type { Logger } from "pino";
@@ -602,8 +604,30 @@ export class ActingApiClient {
         return (await this.request(`/shots/${shotId}/uploads`, dataEnvelope(presignedUploadSchema), { method: "POST", body: input })).data;
     }
 
-    public async submitWork(shotId: string, input: { videoKey: string; blendKey: string; notes: string | null }): Promise<SubmissionDto> {
+    public async submitWork(
+        shotId: string,
+        input: {
+            videoKey?: string | null;
+            blendKey?: string | null;
+            checkpointId?: string | null;
+            useSyncedCheckpoint?: boolean;
+            notes: string | null;
+        }
+    ): Promise<SubmissionDto> {
         return (await this.request(`/shots/${shotId}/submissions`, dataEnvelope(submissionSchema), { method: "POST", body: input })).data;
+    }
+
+    public async decideWorkspaceUploadRequest(
+        requestId: string,
+        decision: "approved" | "denied",
+        note: string | null = null
+    ): Promise<WorkspaceUploadRequestDto> {
+        return (
+            await this.request(`/internal/workspace/upload-requests/${requestId}/decision`, dataEnvelope(workspaceUploadRequestSchema), {
+                method: "POST",
+                body: { decision, note }
+            })
+        ).data;
     }
 
     public async listReviewQueue(): Promise<readonly ReviewQueueItemDto[]> {

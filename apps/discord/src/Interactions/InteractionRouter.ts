@@ -44,6 +44,7 @@ import {
     ticketNoteHandler,
     ticketTypeHandler
 } from "../Commands/TicketHandlers.js";
+import { workspaceUploadButtonHandler } from "../Commands/WorkspaceUploadHandlers.js";
 
 export const slashCommands: readonly SlashCommand[] = [
     helpCommand,
@@ -90,7 +91,8 @@ const componentHandlers: readonly ComponentHandler[] = [
     ticketActionHandler,
     ticketNoteHandler,
     feedbackAnswerHandler,
-    feedbackFormHandler
+    feedbackFormHandler,
+    workspaceUploadButtonHandler
 ];
 
 export class InteractionRouter {
@@ -120,7 +122,7 @@ export class InteractionRouter {
 
             if (interaction.isButton() || interaction.isModalSubmit()) {
                 const prefix = interaction.customId.split(":")[0] ?? "";
-                if (prefix.startsWith("apology")) {
+                if (prefix.startsWith("apology") || prefix === "ws-upload") {
                     const handler = this.handlers.get(prefix);
                     if (handler !== undefined) {
                         try {

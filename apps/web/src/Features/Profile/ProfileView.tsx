@@ -3,6 +3,7 @@
 import {
     PollType,
     RoundStatus,
+    Role,
     type EntryDto,
     type RoundDto,
     type ShotDto,
@@ -10,7 +11,19 @@ import {
     type UserModerationRecordDto
 } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, Clock, Mail, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import {
+    AlertTriangle,
+    ArrowRight,
+    BadgeCheck,
+    CheckCircle2,
+    Clock,
+    Download,
+    FolderOpen,
+    Mail,
+    ShieldAlert,
+    ShieldCheck,
+    Sparkles
+} from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -31,7 +44,7 @@ import { useMyShots } from "@/Features/Grabbox/UseMyShots";
 import { EntryMedia } from "@/Features/Voting/EntryMedia";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, pollTypeLabels, specialtyLabel } from "@/Lib/Format";
-import { roleLabels } from "@/Lib/Roles";
+import { hasAtLeast, roleLabels } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
 
 function Identity({ user }: { readonly user: UserDto }): ReactNode {
@@ -455,6 +468,41 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
     );
 }
 
+function WorkspaceSection({ user }: { readonly user: UserDto }): ReactNode {
+    if (!hasAtLeast(user, Role.Contributor)) {
+        return null;
+    }
+    return (
+        <Section title="Studio workspace & Blender add-on">
+            <Card>
+                <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                        <p className="text-sm font-medium">Project Stairway Sync (Blender 4 & 5)</p>
+                        <p className="text-muted-foreground text-xs">
+                            Keep shared Assets and your active shot folder synced under your local ~/Stairway/ directory, or browse and
+                            upload files in the web workspace.
+                        </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button asChild size="sm" variant="outline">
+                            <a href="/api/v1/workspace/addon" download="stairway_sync.zip">
+                                <Download />
+                                Download add-on (.zip)
+                            </a>
+                        </Button>
+                        <Button asChild size="sm">
+                            <Link href="/profile/files">
+                                <FolderOpen />
+                                Workspace files
+                            </Link>
+                        </Button>
+                    </div>
+                </CardContent>
+            </Card>
+        </Section>
+    );
+}
+
 export function ProfileView(): ReactNode {
     const { user, isLoading } = useSession();
     if (isLoading) {
@@ -497,6 +545,7 @@ export function ProfileView(): ReactNode {
 
                 <SpecialtiesSection user={user} />
                 <StandingSection user={user} />
+                <WorkspaceSection user={user} />
                 <TasksSection user={user} />
                 <UserEntriesSection />
                 <ActiveAndUpcomingRoundsSection />

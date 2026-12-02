@@ -1,17 +1,29 @@
 import {
+    AbortMultipartUploadCommand,
+    CompleteMultipartUploadCommand,
     CopyObjectCommand,
+    CreateMultipartUploadCommand,
     DeleteObjectCommand,
     GetObjectCommand,
     HeadObjectCommand,
     NotFound,
     PutObjectCommand,
     S3Client,
-    S3ServiceException
+    S3ServiceException,
+    UploadPartCommand
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { StorageConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import { ServiceUnavailableError } from "../../Common/Errors/ApplicationError.js";
-import { StorageBucket, type ObjectStorage, type PresignedUpload, type StoredObjectMetadata } from "./ObjectStorage.js";
+import {
+    StorageBucket,
+    type CompletedMultipartPart,
+    type MultipartUploadPartUrl,
+    type MultipartUploadSession,
+    type ObjectStorage,
+    type PresignedUpload,
+    type StoredObjectMetadata
+} from "./ObjectStorage.js";
 
 // reduce presigned upload ttl to 2 minutes to limit interception/replay window
 const uploadUrlTtlSeconds = 120;
@@ -110,15 +122,97 @@ export class S3ObjectStorage implements ObjectStorage {
         );
     }
 
-    public async createDownloadUrl(bucket: StorageBucket, key: string): Promise<string> {
+    public async createDownloadUrl(bucket: StorageBucket, key: string, downloadFilename?: string): Promise<string> {
         const { client, name } = this.resolve(bucket);
-        const fileName = key.slice(key.lastIndexOf("/") + 1);
+        const rawName = downloadFilename ?? key.slice(key.lastIndexOf("/") + 1);
+        const safeName = rawName.replace(/[^A-Za-z0-9._-]/gu, "_") || "download.bin";
         const command = new GetObjectCommand({
             Bucket: name,
             Key: key,
-            ResponseContentDisposition: `attachment; filename="${fileName}"`
+            ResponseContentDisposition: `attachment; filename="${safeName}"`
         });
         return getSignedUrl(client, command, { expiresIn: downloadUrlTtlSeconds });
+    }
+
+    public async createMultipartUpload(
+        bucket: StorageBucket,
+        key: string,
+        contentType: string,
+        totalSizeBytes: number,
+        partSizeBytes: number
+    ): Promise<MultipartUploadSession> {
+        const { client, name } = this.resolve(bucket);
+        const created = await client.send(
+            new CreateMultipartUploadCommand({
+                Bucket: name,
+                Key: key,
+                ContentType: contentType
+            })
+        );
+        if (!created.UploadId) {
+            throw new ServiceUnavailableError("Storage did not return a multipart upload ID.");
+        }
+        const totalParts = Math.max(1, Math.ceil(totalSizeBytes / partSizeBytes));
+        const multipartUrlTtlSeconds = 30 * 60;
+        const parts: MultipartUploadPartUrl[] = [];
+        for (let index = 0; index < totalParts; index += 1) {
+            const partNumber = index + 1;
+            const remaining = totalSizeBytes - index * partSizeBytes;
+            const sizeBytes = Math.min(partSizeBytes, remaining);
+            const url = await getSignedUrl(
+                client,
+                new UploadPartCommand({
+                    Bucket: name,
+                    Key: key,
+                    UploadId: created.UploadId,
+                    PartNumber: partNumber,
+                    ContentLength: sizeBytes
+                }),
+                { expiresIn: multipartUrlTtlSeconds, signableHeaders: new Set(["content-length"]) }
+            );
+            parts.push({ partNumber, url, sizeBytes });
+        }
+        return {
+            uploadId: created.UploadId,
+            key,
+            expiresAt: new Date(Date.now() + multipartUrlTtlSeconds * 1000),
+            parts
+        };
+    }
+
+    public async completeMultipartUpload(
+        bucket: StorageBucket,
+        key: string,
+        uploadId: string,
+        parts: readonly CompletedMultipartPart[]
+    ): Promise<void> {
+        const { client, name } = this.resolve(bucket);
+        await client.send(
+            new CompleteMultipartUploadCommand({
+                Bucket: name,
+                Key: key,
+                UploadId: uploadId,
+                MultipartUpload: {
+                    Parts: [...parts]
+                        .sort((a, b) => a.partNumber - b.partNumber)
+                        .map((part) => ({ PartNumber: part.partNumber, ETag: part.eTag }))
+                }
+            })
+        );
+    }
+
+    public async abortMultipartUpload(bucket: StorageBucket, key: string, uploadId: string): Promise<void> {
+        if (!this.isEnabled(bucket)) {
+            return;
+        }
+        const { client, name } = this.resolve(bucket);
+        await client.send(
+            new AbortMultipartUploadCommand({
+                Bucket: name,
+                Key: key,
+                UploadId: uploadId
+            })
+        );
     }
 
     public getPublicUrl(bucket: StorageBucket, key: string): string | null {

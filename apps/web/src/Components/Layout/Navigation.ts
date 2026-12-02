@@ -163,6 +163,8 @@ export const segmentLabels: Readonly<Record<string, string>> = {
     roadmap: "Roadmap",
     me: "My work",
     profile: "Profile",
+    files: "Workspace files",
+    "blender-authorize": "Connect Blender",
     guidelines: "Guidelines",
     studio: "Studio",
     script: "Desk",

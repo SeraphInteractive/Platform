@@ -10,6 +10,7 @@ import {
     type PlatformNotification
 } from "@platform/contracts";
 import {
+    ButtonStyle,
     ChannelType,
     WebhookClient,
     type Client,
@@ -22,7 +23,7 @@ import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
 import { BoundRole, ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
 import { resolveBotAvatarUrl } from "../Discord/BotAvatar.js";
-import { Accent, capitalize, message, panel, person, plain, when } from "../Discord/Ui.js";
+import { Accent, actionButton, buttons, capitalize, divider, message, panel, person, plain, quote, when } from "../Discord/Ui.js";
 import { discordRestOptions, isSafeDiscordWebhookUrl } from "../Discord/Rest.js";
 import { renderNotification } from "../Views/NotificationViews.js";
 import { reviewCard, threadUpdate } from "../Views/TaskViews.js";
@@ -607,6 +608,73 @@ export class NotificationDispatcher {
                 return;
             case NotificationType.DocumentUpdated: {
                 // manual rules channel is maintained by server admins; skip automated webhook/bot sync
+                return;
+            }
+            case NotificationType.WorkspaceUploadRequested: {
+                const sizeMb = (notification.totalBytes / (1024 * 1024)).toFixed(1);
+                const shotLabel = notification.shot ? `\nShot: **${plain(notification.shot.code)}**` : "";
+                const noteLine = notification.note ? `\n\n${quote(notification.note, 300)}` : "";
+                const pathLines =
+                    notification.previewPaths.length > 0
+                        ? `\n\n**Files (${notification.fileCount}):**\n${notification.previewPaths.map((p) => `- \`${plain(p, 110)}\``).join("\n")}`
+                        : "";
+                const payload = message(
+                    panel(
+                        Accent.Warning,
+                        `**Large Workspace Upload Request (${sizeMb} MB)**`,
+                        `Requester: ${person(notification.requester, false)}\n` +
+                            `Department: **${plain(notification.departmentName)}**` +
+                            shotLabel +
+                            pathLines +
+                            noteLine,
+                        divider(),
+                        buttons(
+                            actionButton(`ws-upload:approve:${notification.requestId}`, "Approve Upload", ButtonStyle.Success),
+                            actionButton(`ws-upload:deny:${notification.requestId}`, "Deny", ButtonStyle.Danger)
+                        )
+                    )
+                );
+
+                for (const approverId of notification.approverDiscordIds) {
+                    try {
+                        const approver = await this.client.users.fetch(approverId);
+                        await approver.send(payload);
+                    } catch (error: unknown) {
+                        this.logger.warn(
+                            { err: error, approverId, requestId: notification.requestId },
+                            "failed to DM supervisor for large workspace upload request"
+                        );
+                    }
+                }
+                return;
+            }
+            case NotificationType.WorkspaceUploadDecided: {
+                if (notification.requester.discordId !== null) {
+                    try {
+                        const requester = await this.client.users.fetch(notification.requester.discordId);
+                        const approved = notification.decision === "approved";
+                        const sizeMb = (notification.totalBytes / (1024 * 1024)).toFixed(1);
+                        const noteLine = notification.note ? `\n\n> ${plain(notification.note, 300)}` : "";
+                        await requester.send(
+                            message(
+                                panel(
+                                    approved ? Accent.Success : Accent.Danger,
+                                    approved
+                                        ? `**Workspace Upload Approved (${sizeMb} MB)**`
+                                        : `**Workspace Upload Denied (${sizeMb} MB)**`,
+                                    approved
+                                        ? `Your upload request in \`${notification.departmentSlug}\` was **approved** by ${person(notification.reviewer, false)}. Return to the Blender add-on or web files page to push your changes.${noteLine}`
+                                        : `Your upload request in \`${notification.departmentSlug}\` was **denied** by ${person(notification.reviewer, false)}.${noteLine}`
+                                )
+                            )
+                        );
+                    } catch (error: unknown) {
+                        this.logger.warn(
+                            { err: error, requesterDiscordId: notification.requester.discordId, requestId: notification.requestId },
+                            "failed to DM requester on workspace upload decision"
+                        );
+                    }
+                }
                 return;
             }
             default:

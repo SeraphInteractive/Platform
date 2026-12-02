@@ -81,6 +81,8 @@ function toSubmissionResponse(
         reviewedAt: toIso(submission.reviewedAt),
         videoUrl: view.videoUrl,
         blendUrl: view.blendUrl,
+        checkpointId: submission.checkpointId ?? null,
+        checkpointPath: view.checkpointPath ?? null,
         vaultUrl: view.vaultUrl ?? null,
         aiFlags: submission.aiFlags ?? [],
         createdAt: toIso(submission.createdAt)
@@ -316,8 +318,10 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                 security,
                 params: shotParams,
                 body: z.object({
-                    videoKey: z.string().min(1).max(512),
-                    blendKey: z.string().min(1).max(512),
+                    videoKey: z.string().min(1).max(512).nullable().default(null),
+                    blendKey: z.string().min(1).max(512).nullable().default(null),
+                    checkpointId: uuidSchema.nullable().default(null),
+                    useSyncedCheckpoint: z.boolean().default(true),
                     notes: fieldRules.workNotes.default(null)
                 }),
                 response: { 201: dataEnvelope(submissionSchema), ...errorResponses }
@@ -329,7 +333,9 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
             const detail = await shotsService.getDetail(request.params.shotId, user);
             const view = detail.submissions.find((item) => item.submission.id === submission.id);
             return reply.status(201).send({
-                data: toSubmissionResponse(view ?? { submission, contributor: null, reviewer: null, videoUrl: null, blendUrl: null })
+                data: toSubmissionResponse(
+                    view ?? { submission, contributor: null, reviewer: null, videoUrl: null, blendUrl: null, checkpointPath: null }
+                )
             });
         }
     );

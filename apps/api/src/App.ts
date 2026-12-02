@@ -43,6 +43,7 @@ import { discordModerationRoutes } from "./Modules/DiscordModeration/DiscordMode
 import { departmentsRoutes } from "./Modules/Departments/DepartmentsRoutes.js";
 import { announcementsRoutes } from "./Modules/Announcements/AnnouncementsRoutes.js";
 import { ticketConfigRoutes } from "./Modules/Tickets/TicketConfigRoutes.js";
+import { workspaceRoutes } from "./Modules/Workspace/WorkspaceRoutes.js";
 import { ticketsRoutes } from "./Modules/Tickets/TicketsRoutes.js";
 import { feedbackRoutes } from "./Modules/CrewFeedback/FeedbackRoutes.js";
 import { leasesRoutes } from "./Modules/Leases/LeasesRoutes.js";
@@ -262,6 +263,7 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             await api.register(feedbackRoutes, { services });
             await api.register(studioInvitesRoutes, { services });
             await api.register(leasesRoutes, { services });
+            await api.register(workspaceRoutes, { services });
         },
 
         { prefix: apiPrefix }

@@ -81,7 +81,7 @@ import {
     type ReclaimResultDto,
     type ReviewDecision,
     type ReviewQueueItemDto,
-    type Role,
+    Role,
     type RoundDetailDto,
     type RoundDto,
     type RoundResultDto,
@@ -146,7 +146,19 @@ import {
     type TicketTypeDto,
     type UpdateTicketCategoryDto,
     type UpdateTicketSettingsDto,
-    type UpdateTicketTypeDto
+    type UpdateTicketTypeDto,
+    type DepartmentSlug,
+    type WorkspaceCheckpointDto,
+    type WorkspaceManifestFileDto,
+    type WorkspaceManifestResponseDto,
+    type WorkspacePrepareResponseDto,
+    type WorkspaceRootKind,
+    type WorkspaceUploadRequestDto,
+    workspaceCheckpointSchema,
+    workspaceDownloadUrlsResponseSchema,
+    workspaceManifestResponseSchema,
+    workspacePrepareResponseSchema,
+    workspaceUploadRequestSchema
 } from "@platform/contracts";
 
 import { z } from "zod";
@@ -228,10 +240,29 @@ export interface ShotQuery extends PageQuery {
 }
 
 export interface SubmitWorkInput {
-    readonly videoKey: string;
-    readonly blendKey: string;
+    readonly videoKey?: string | null;
+    readonly blendKey?: string | null;
+    readonly checkpointId?: string | null;
+    readonly useSyncedCheckpoint?: boolean;
     readonly notes: string | null;
 }
+
+export interface WorkspaceManifestQuery {
+    readonly departmentSlug?: DepartmentSlug;
+    readonly shotId?: string;
+    readonly rootKind?: WorkspaceRootKind;
+    readonly includeDeleted?: boolean;
+}
+
+const addonTokenResponseSchema = z.object({
+    token: z.string(),
+    expiresAt: z.string(),
+    username: z.string(),
+    role: z.enum(Role)
+});
+
+export type AddonTokenResponseDto = z.infer<typeof addonTokenResponseSchema>;
+export type WorkspaceDownloadUrlsResponseDto = z.infer<typeof workspaceDownloadUrlsResponseSchema>;
 
 export interface DeliverableUploadInput {
     readonly kind: DeliverableKind;
@@ -740,6 +771,113 @@ export class PlatformApi {
 
     public async positions(): Promise<PublicPositionsDto> {
         return (await request("/positions", dataEnvelope(publicPositionsSchema))).data;
+    }
+
+    public async issueAddonToken(): Promise<AddonTokenResponseDto> {
+        return (await request("/workspace/addon-token", dataEnvelope(addonTokenResponseSchema), { method: "POST" })).data;
+    }
+
+    public async workspaceManifest(query: WorkspaceManifestQuery = {}): Promise<WorkspaceManifestResponseDto> {
+        return (
+            await request("/workspace/manifest", dataEnvelope(workspaceManifestResponseSchema), {
+                query: {
+                    departmentSlug: query.departmentSlug,
+                    shotId: query.shotId,
+                    rootKind: query.rootKind,
+                    includeDeleted: query.includeDeleted
+                }
+            })
+        ).data;
+    }
+
+    public async workspaceDownloadUrls(paths: readonly string[]): Promise<WorkspaceDownloadUrlsResponseDto> {
+        return (
+            await request("/workspace/download-urls", dataEnvelope(workspaceDownloadUrlsResponseSchema), {
+                method: "POST",
+                body: { paths }
+            })
+        ).data;
+    }
+
+    public async prepareWorkspaceUploads(input: {
+        readonly departmentSlug?: DepartmentSlug;
+        readonly shotId?: string | null;
+        readonly uploadRequestId?: string | null;
+        readonly files: readonly WorkspaceManifestFileDto[];
+    }): Promise<WorkspacePrepareResponseDto> {
+        return (
+            await request("/workspace/uploads/prepare", dataEnvelope(workspacePrepareResponseSchema), {
+                method: "POST",
+                body: input
+            })
+        ).data;
+    }
+
+    public async completeWorkspaceMultipart(input: {
+        readonly key: string;
+        readonly uploadId: string;
+        readonly sha256: string;
+        readonly parts: readonly { readonly partNumber: number; readonly eTag: string }[];
+    }): Promise<void> {
+        await request("/workspace/uploads/multipart/complete", dataEnvelope(z.object({ ok: z.literal(true) })), {
+            method: "POST",
+            body: input
+        });
+    }
+
+    public async abortWorkspaceMultipart(input: { readonly key: string; readonly uploadId: string }): Promise<void> {
+        await request("/workspace/uploads/multipart/abort", dataEnvelope(z.object({ ok: z.literal(true) })), {
+            method: "POST",
+            body: input
+        });
+    }
+
+    public async createWorkspaceUploadRequest(input: {
+        readonly departmentSlug: DepartmentSlug;
+        readonly shotId?: string | null;
+        readonly note?: string | null;
+        readonly files: readonly WorkspaceManifestFileDto[];
+    }): Promise<WorkspaceUploadRequestDto> {
+        return (
+            await request("/workspace/upload-requests", dataEnvelope(workspaceUploadRequestSchema), {
+                method: "POST",
+                body: input
+            })
+        ).data;
+    }
+
+    public async workspaceUploadRequest(requestId: string): Promise<WorkspaceUploadRequestDto> {
+        return (await request(`/workspace/upload-requests/${segment(requestId)}`, dataEnvelope(workspaceUploadRequestSchema))).data;
+    }
+
+    public async decideWorkspaceUploadRequest(
+        requestId: string,
+        decision: "approved" | "denied",
+        note: string | null = null
+    ): Promise<WorkspaceUploadRequestDto> {
+        return (
+            await request(`/workspace/upload-requests/${segment(requestId)}/decision`, dataEnvelope(workspaceUploadRequestSchema), {
+                method: "POST",
+                body: { decision, note }
+            })
+        ).data;
+    }
+
+    public async commitWorkspaceCheckpoint(input: {
+        readonly departmentSlug?: DepartmentSlug;
+        readonly shotId?: string | null;
+        readonly message: string;
+        readonly uploadRequestId?: string | null;
+        readonly warnings?: readonly string[];
+        readonly files: readonly WorkspaceManifestFileDto[];
+        readonly deletedPaths?: readonly string[];
+    }): Promise<WorkspaceCheckpointDto> {
+        return (
+            await request("/workspace/checkpoints", dataEnvelope(workspaceCheckpointSchema), {
+                method: "POST",
+                body: input
+            })
+        ).data;
     }
 }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+    DepartmentSlug,
     DifficultyTier,
     DocumentSlug,
     EntryStatus,
@@ -49,7 +50,9 @@ export enum NotificationType {
     TicketActivity = "ticket.activity",
     FeedbackSurveyOpened = "feedback.survey_opened",
     FeedbackSurveyClosed = "feedback.survey_closed",
-    FeedbackOutcomeRecorded = "feedback.outcome_recorded"
+    FeedbackOutcomeRecorded = "feedback.outcome_recorded",
+    WorkspaceUploadRequested = "workspace.upload_requested",
+    WorkspaceUploadDecided = "workspace.upload_decided"
 }
 
 export const notificationPersonSchema = z.object({
@@ -251,7 +254,29 @@ export const platformNotificationSchema = z.discriminatedUnion("type", [
     }),
     notification(NotificationType.FeedbackSurveyOpened, { surveyId: uuidSchema }),
     notification(NotificationType.FeedbackSurveyClosed, { surveyId: uuidSchema }),
-    notification(NotificationType.FeedbackOutcomeRecorded, { surveyId: uuidSchema })
+    notification(NotificationType.FeedbackOutcomeRecorded, { surveyId: uuidSchema }),
+    notification(NotificationType.WorkspaceUploadRequested, {
+        requestId: uuidSchema,
+        requester: notificationPersonSchema,
+        departmentSlug: z.enum(DepartmentSlug),
+        departmentName: z.string(),
+        shot: shotReference.nullable(),
+        totalBytes: z.number().int().nonnegative(),
+        fileCount: z.number().int().positive(),
+        previewPaths: z.array(z.string()),
+        note: z.string().nullable(),
+        approverDiscordIds: z.array(snowflakeSchema)
+    }),
+    notification(NotificationType.WorkspaceUploadDecided, {
+        requestId: uuidSchema,
+        decision: z.enum(["approved", "denied"]),
+        requester: notificationPersonSchema,
+        reviewer: notificationPersonSchema,
+        departmentSlug: z.enum(DepartmentSlug),
+        shot: shotReference.nullable(),
+        totalBytes: z.number().int().nonnegative(),
+        note: z.string().nullable()
+    })
 ]);
 
 export type PlatformNotification = z.infer<typeof platformNotificationSchema>;

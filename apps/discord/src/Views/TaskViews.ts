@@ -153,10 +153,13 @@ export function reviewOutcome(decision: ReviewDecision, reviewerId: string): str
 
 export function deliverableLinks(shot: ShotDetailDto, submissionId: string): V2Message {
     const submission = shot.submissions.find((item) => item.id === submissionId);
-    if (submission?.videoUrl === undefined || submission.videoUrl === null) {
+    if (submission === undefined || (submission.videoUrl === null && submission.blendUrl === null)) {
         return ephemeral(panel(null, "Those files aren't available to you."));
     }
-    const links = [linkButton("Video", submission.videoUrl)];
+    const links = [];
+    if (submission.videoUrl !== null) {
+        links.push(linkButton("Video", submission.videoUrl));
+    }
     if (submission.blendUrl !== null) {
         links.push(linkButton("Blend file", submission.blendUrl));
     }

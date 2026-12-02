@@ -7,6 +7,7 @@ import { DiscordOAuthError, type DiscordOAuthClient, type DiscordProfile } from 
 import { PresenceStatus, type PresenceProvider } from "../../src/Infrastructure/Discord/PresenceProvider.js";
 import {
     StorageBucket,
+    type MultipartUploadSession,
     type ObjectStorage,
     type PresignedUpload,
     type StoredObjectMetadata
@@ -98,8 +99,41 @@ export class FakeObjectStorage implements ObjectStorage {
         return Promise.resolve();
     }
 
-    public createDownloadUrl(bucket: StorageBucket, key: string): Promise<string> {
-        return Promise.resolve(`https://storage.test/${bucket}/${key}?download=1`);
+    public createDownloadUrl(bucket: StorageBucket, key: string, downloadFilename?: string): Promise<string> {
+        const suffix = downloadFilename ? `&filename=${encodeURIComponent(downloadFilename)}` : "";
+        return Promise.resolve(`https://storage.test/${bucket}/${key}?download=1${suffix}`);
+    }
+
+    public createMultipartUpload(
+        bucket: StorageBucket,
+        key: string,
+        _contentType: string,
+        totalSizeBytes: number,
+        partSizeBytes: number
+    ): Promise<MultipartUploadSession> {
+        const count = Math.max(1, Math.ceil(totalSizeBytes / partSizeBytes));
+        const parts = Array.from({ length: count }, (_, idx) => ({
+            partNumber: idx + 1,
+            url: `https://storage.test/${bucket}/${key}?partNumber=${idx + 1}&uploadId=mp-1`,
+            sizeBytes: Math.min(partSizeBytes, totalSizeBytes - idx * partSizeBytes)
+        }));
+        return Promise.resolve({
+            uploadId: "mp-1",
+            key,
+            expiresAt: new Date(Date.now() + 1_800_000),
+            parts
+        });
+    }
+
+    public completeMultipartUpload(bucket: StorageBucket, key: string): Promise<void> {
+        if (!this.objects.has(`${bucket}:${key}`)) {
+            this.store(bucket, key, 1024, "application/octet-stream");
+        }
+        return Promise.resolve();
+    }
+
+    public abortMultipartUpload(): Promise<void> {
+        return Promise.resolve();
     }
 
     public getPublicUrl(bucket: StorageBucket, key: string): string | null {

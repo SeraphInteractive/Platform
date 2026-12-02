@@ -13,7 +13,7 @@ import {
 } from "@platform/contracts";
 import type { MediaGalleryBuilder } from "discord.js";
 import { ChannelPurpose } from "../State/SettingsStore.js";
-import { Accent, capitalize, image, message, panel, person, plain, quote, when, type V2Message } from "../Discord/Ui.js";
+import { Accent, capitalize, image, message, panel, person, plain, pluralize, quote, when, type V2Message } from "../Discord/Ui.js";
 
 export interface RenderedNotification {
     readonly purpose: ChannelPurpose;
@@ -511,6 +511,34 @@ export function renderNotification(notification: PlatformNotification, context: 
                     `**Announcement published: ${plain(notification.title)}**`,
                     `Target: ${dest}`,
                     `-# Published by ${person(notification.author, isMember)}`
+                )
+            ];
+        }
+        case NotificationType.WorkspaceUploadRequested: {
+            const sizeMb = (notification.totalBytes / (1024 * 1024)).toFixed(1);
+            const shotPart = notification.shot ? ` for ${taskLink(notification.shot.code, context.webAppUrl)}` : "";
+            const filesPreview = notification.previewPaths.map((p) => `\`${plain(p, 90)}\``).join(", ");
+            return [
+                post(
+                    taskLogs,
+                    Accent.Warning,
+                    `**Workspace Upload Approval Needed (${sizeMb} MB)**`,
+                    `${person(notification.requester, isMember)} requested permission to upload **${pluralize(notification.fileCount, "file")}** to **${plain(notification.departmentName)}**${shotPart}.`,
+                    filesPreview.length > 0 ? `Files: ${filesPreview}` : null,
+                    notification.note ? quote(notification.note, 200) : null
+                )
+            ];
+        }
+        case NotificationType.WorkspaceUploadDecided: {
+            const approved = notification.decision === "approved";
+            const sizeMb = (notification.totalBytes / (1024 * 1024)).toFixed(1);
+            return [
+                post(
+                    taskLogs,
+                    approved ? Accent.Success : Accent.Danger,
+                    `**Workspace Upload ${approved ? "Approved" : "Denied"} (${sizeMb} MB)**`,
+                    `${person(notification.requester, isMember)} upload request in \`${notification.departmentSlug}\` was **${notification.decision}** by ${person(notification.reviewer, isMember)}.`,
+                    notification.note ? quote(notification.note, 200) : null
                 )
             ];
         }
