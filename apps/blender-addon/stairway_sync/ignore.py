@@ -1,3 +1,4 @@
+import fnmatch
 import os
 import posixpath
 
@@ -22,8 +23,26 @@ IGNORED_SUFFIXES = (
 )
 
 
-def is_ignored_path(rel_posix_path: str) -> bool:
-    parts = [part for part in rel_posix_path.split("/") if part]
+def load_ignore_patterns(workspace_root: str) -> tuple[str, ...]:
+    ignore_file = os.path.join(workspace_root, ".stairwayignore")
+    if not os.path.isfile(ignore_file):
+        return ()
+    patterns: list[str] = []
+    try:
+        with open(ignore_file, "r", encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                patterns.append(line.replace("\\", "/").lstrip("/"))
+    except OSError:
+        return ()
+    return tuple(patterns)
+
+
+def is_ignored_path(rel_posix_path: str, extra_patterns: tuple[str, ...] = ()) -> bool:
+    clean = rel_posix_path.replace("\\", "/").lstrip("/")
+    parts = [part for part in clean.split("/") if part]
     for part in parts:
         lower = part.lower()
         if lower in IGNORED_NAMES or lower.startswith(".stairway"):
@@ -31,6 +50,15 @@ def is_ignored_path(rel_posix_path: str) -> bool:
     if parts:
         tail = parts[-1].lower()
         if any(tail.endswith(suffix) for suffix in IGNORED_SUFFIXES):
+            return True
+    for pat in extra_patterns:
+        trimmed = pat.rstrip("/")
+        if not trimmed:
+            continue
+        if pat.endswith("/"):
+            if clean == trimmed or clean.startswith(trimmed + "/") or any(fnmatch.fnmatch(p, trimmed) for p in parts):
+                return True
+        elif fnmatch.fnmatch(clean, trimmed) or (parts and fnmatch.fnmatch(parts[-1], trimmed)):
             return True
     return False
 

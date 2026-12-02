@@ -84,6 +84,38 @@ function rateLimitKey(request: FastifyRequest): string {
     return principal.kind === "service" ? "service" : `user:${principal.user.id}`;
 }
 
+function isWorkspaceTokenAllowed(method: string, urlPath: string): boolean {
+    if (!urlPath.startsWith(apiPrefix)) {
+        return true;
+    }
+    const clean = urlPath.slice(apiPrefix.length).replace(/\/+$/u, "") || "/";
+    if (method === "GET" && (clean === "/auth/me" || clean === "/health/live" || clean === "/health/ready")) {
+        return true;
+    }
+    if (method === "DELETE" && clean === "/auth/session") {
+        return true;
+    }
+    if (
+        clean === "/workspace/addon-token" ||
+        clean === "/workspace/addon-code" ||
+        clean === "/workspace/policy" ||
+        clean.startsWith("/workspace/departments/") ||
+        clean.startsWith("/workspace/users/")
+    ) {
+        return false;
+    }
+    if (clean.startsWith("/workspace/") || clean === "/workspace") {
+        return true;
+    }
+    if (method === "GET" && (clean === "/shots" || /^\/shots\/[^/]+$/u.test(clean))) {
+        return true;
+    }
+    if (method === "POST" && /^\/shots\/[^/]+\/(?:uploads|submissions)$/u.test(clean)) {
+        return true;
+    }
+    return false;
+}
+
 async function resolveDelegation(request: FastifyRequest, principal: Principal, tokens: TokenService): Promise<Principal> {
     const header = request.headers[actingUserHeader];
     if (header === undefined) {
@@ -216,7 +248,14 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             await services.keyValueStore.incrementWithin(failureKey, failedAuthenticationWindowSeconds);
             throw new UnauthorizedError("The bearer token is invalid or expired.");
         }
-        request.principal = await resolveDelegation(request, principal, services.tokenService);
+        const resolved = await resolveDelegation(request, principal, services.tokenService);
+        request.principal = resolved;
+        if (resolved.kind === "user" && resolved.tokenScope === "workspace") {
+            const urlPath = request.url.split("?")[0] ?? "";
+            if (!isWorkspaceTokenAllowed(request.method.toUpperCase(), urlPath)) {
+                throw new ForbiddenError("Add-on tokens are scoped to workspace sync endpoints.");
+            }
+        }
     });
 
     await application.register(swagger, {

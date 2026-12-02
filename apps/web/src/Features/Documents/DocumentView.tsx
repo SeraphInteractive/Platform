@@ -166,7 +166,7 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
         <>
             {isGuidelines ? (
                 <div className="relative mb-6 flex flex-col items-center justify-center pt-2">
-                    {hasAtLeast(user, Role.SuperAdmin) && (
+                    {hasAtLeast(user, Role.Admin) && (
                         <div className="absolute right-0 top-0">
                             <Button asChild size="sm" variant="outline">
                                 <Link href={editorPath(slug)}>
@@ -188,7 +188,7 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
                     title={data.title}
                     description={data.updatedAt === null ? undefined : `Updated ${formatDate(data.updatedAt)}`}
                     actions={
-                        hasAtLeast(user, Role.SuperAdmin) ? (
+                        hasAtLeast(user, Role.Admin) ? (
                             <Button asChild size="sm" variant="outline">
                                 <Link href={editorPath(slug)}>
                                     <Pencil />

@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, inArray, lt, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { StorageConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import {
+    ApplicationError,
     ConflictError,
     ErrorCode,
     ForbiddenError,
@@ -37,6 +38,7 @@ import {
     seniorPriorityTiers,
     tierDaysOf
 } from "./DeliverablePolicy.js";
+import { findUnsupportedVideoCodec } from "../Uploads/MagicBytes.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
 import type { WorkspaceService } from "../Workspace/WorkspaceService.js";
 
@@ -520,6 +522,18 @@ export class ShotsService {
             throw new NotFoundError("Shot");
         }
         this.assertActiveClaim(shot, user);
+        const hardMaxBytes =
+            this.workspaceService !== undefined
+                ? await this.workspaceService.getEffectiveHardMaxFileBytes(user, shot)
+                : this.storageConfiguration.deliverableMaxBytes;
+        if (input.sizeBytes > hardMaxBytes) {
+            const maxMb = Math.round(hardMaxBytes / (1024 * 1024));
+            throw new ApplicationError(
+                413,
+                ErrorCode.PayloadTooLarge,
+                `Deliverable upload exceeds your maximum allowed file size (${maxMb} MB).`
+            );
+        }
         return this.storage.createUpload(
             StorageBucket.Deliverables,
             createDeliverableKey(shot.shotCode, fileName),
@@ -536,7 +550,11 @@ export class ShotsService {
         if (shotRecord === undefined) {
             throw new NotFoundError("Shot");
         }
-        const maxBytes = this.storageConfiguration.deliverableMaxBytes;
+        const policyMaxBytes =
+            this.workspaceService !== undefined
+                ? await this.workspaceService.getEffectiveHardMaxFileBytes(user, shotRecord)
+                : this.storageConfiguration.deliverableMaxBytes;
+        const maxBytes = Math.min(this.storageConfiguration.deliverableMaxBytes, policyMaxBytes);
         if (input.videoKey !== null) {
             await assertDeliverable(
                 this.storage,
@@ -586,10 +604,20 @@ export class ShotsService {
             );
         }
 
+        const videoHeader =
+            input.videoKey !== null ? await this.storage.getObject(StorageBucket.Deliverables, input.videoKey, 524288) : null;
+        if (videoHeader !== null) {
+            const badCodec = findUnsupportedVideoCodec(videoHeader);
+            if (badCodec !== null) {
+                throw new UnprocessableError(
+                    `Unsupported video codec (${badCodec.trim()}). Render with H.264 (.mp4) or VP9/AV1 (.webm) for browser playback.`,
+                    ErrorCode.UnsupportedMediaType,
+                    [{ path: "body.videoKey", message: "unsupported video codec" }]
+                );
+            }
+        }
         const detection =
-            input.videoKey !== null
-                ? inspectMediaAiSignatures(await this.storage.getObject(StorageBucket.Deliverables, input.videoKey, 524288))
-                : { flagged: false, flags: [] as string[], snippet: null };
+            videoHeader !== null ? inspectMediaAiSignatures(videoHeader) : { flagged: false, flags: [] as string[], snippet: null };
         const aiFlags = detection.flagged ? [...detection.flags] : [];
 
         const { submission, shot, promotedUser } = await this.database.transaction(async (transaction) => {

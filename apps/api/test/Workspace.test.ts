@@ -406,4 +406,442 @@ describe("workspace sync and blender addon", () => {
         });
         expect(approve.statusCode).toBe(200);
     });
+
+    it("enforces one-time code exchange, scoped workspace tokens, read isolation, Assets routing, conflicts, and 24h rolling quota", async () => {
+        // 1. one-time exchange code -> scoped workspace bearer token
+        const codeRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-code",
+            headers: contributor.headers
+        });
+        expect(codeRes.statusCode).toBe(200);
+        const code = json<Envelope<{ code: string }>>(codeRes).data.code;
+
+        const exRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code }
+        });
+        expect(exRes.statusCode).toBe(200);
+        const scopedToken = json<Envelope<{ token: string }>>(exRes).data.token;
+
+        // code replay fails
+        const replayRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code }
+        });
+        expect(replayRes.statusCode).toBe(401);
+
+        // scoped token allowed on workspace/me but denied on general account/minting routes
+        const allowedMe = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/auth/me",
+            headers: { authorization: `Bearer ${scopedToken}` }
+        });
+        expect(allowedMe.statusCode).toBe(200);
+
+        const deniedMint = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token",
+            headers: { authorization: `Bearer ${scopedToken}` }
+        });
+        expect(deniedMint.statusCode).toBe(403);
+
+        const deniedRounds = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/rounds",
+            headers: { authorization: `Bearer ${scopedToken}` }
+        });
+        expect(deniedRounds.statusCode).toBe(403);
+
+        // scoped token can request a shot deliverable upload URL
+        const uploadShotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: animSupervisor.headers,
+            payload: {
+                sceneNumber: 9,
+                shotCode: "SC09-010",
+                title: "Scoped deliverable check",
+                difficultyTier: "easy",
+                seniorPriorityHours: 0
+            }
+        });
+        expect(uploadShotRes.statusCode).toBe(201);
+        const uploadShotId = json<Envelope<{ id: string }>>(uploadShotRes).data.id;
+        const claimedRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${uploadShotId}/claim`,
+            headers: contributor.headers
+        });
+        expect(claimedRes.statusCode).toBe(200);
+        const deliverableReq = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${uploadShotId}/uploads`,
+            headers: { authorization: `Bearer ${scopedToken}` },
+            payload: {
+                kind: "video",
+                fileName: "playblast.mp4",
+                contentType: "video/mp4",
+                sizeBytes: 1024
+            }
+        });
+        expect(deliverableReq.statusCode).toBe(201);
+        await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${uploadShotId}/release`,
+            headers: contributor.headers
+        });
+
+        // scoped token can revoke itself cleanly via DELETE /auth/session
+        const revokeTokenRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-code",
+            headers: contributor.headers
+        });
+        const tempCode = json<Envelope<{ code: string }>>(revokeTokenRes).data.code;
+        const tempEx = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code: tempCode }
+        });
+        const tempToken = json<Envelope<{ token: string }>>(tempEx).data.token;
+        const delSession = await context.application.inject({
+            method: "DELETE",
+            url: "/api/v1/auth/session",
+            headers: { authorization: `Bearer ${tempToken}` }
+        });
+        expect(delSession.statusCode).toBe(204);
+
+        // 2. read isolation + senior contributor write + Assets approval routing lock
+        const peerWip = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        await context.signCla(peerWip);
+        const wipShotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: animSupervisor.headers,
+            payload: { sceneNumber: 3, shotCode: "SC03-010", title: "Private WIP shot", difficultyTier: "easy", seniorPriorityHours: 0 }
+        });
+        const wipShotId = json<Envelope<{ id: string }>>(wipShotRes).data.id;
+        await context.application.inject({ method: "POST", url: `/api/v1/shots/${wipShotId}/claim`, headers: peerWip.headers });
+
+        const wipSha = sha256Of("wip-secret-scene");
+        const wipPath = "Shots/animation/SC03-010/sc03.blend";
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(wipSha), 512, "application/octet-stream");
+        const wipCommit = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: peerWip.headers,
+            payload: { shotId: wipShotId, message: "wip scene", files: [{ path: wipPath, sha256: wipSha, sizeBytes: 512 }] }
+        });
+        expect(wipCommit.statusCode).toBe(201);
+
+        // contributor cannot read or sign download URLs for peer's unapproved shot
+        const outsiderManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: contributor.headers
+        });
+        const outsiderPaths = json<Envelope<{ entries: { path: string }[] }>>(outsiderManifest).data.entries.map((e) => e.path);
+        expect(outsiderPaths).not.toContain(wipPath);
+        expect(outsiderPaths).toContain("Assets/Characters/rig.blend");
+
+        const outsiderDownload = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/download-urls",
+            headers: contributor.headers,
+            payload: { paths: [wipPath] }
+        });
+        expect(outsiderDownload.statusCode).toBe(403);
+
+        // senior asset contributor can write Assets/, and large upload routes to Assets supervisor even if animation is sent
+        const seniorModeler = await context.createUser(Role.SeniorContributor, { specialties: [Specialty.Modeler3d] });
+        await context.signCla(seniorModeler);
+        const seniorAssetSha = sha256Of("senior-asset-30mb");
+        const seniorSize = 30 * 1024 * 1024;
+        const seniorReq = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/upload-requests",
+            headers: seniorModeler.headers,
+            payload: {
+                departmentSlug: DepartmentSlug.Animation,
+                note: "route hijack check",
+                files: [{ path: "Assets/Props/stair.blend", sha256: seniorAssetSha, sizeBytes: seniorSize }]
+            }
+        });
+        expect(seniorReq.statusCode).toBe(201);
+        const seniorReqData = json<Envelope<{ id: string; departmentSlug: string }>>(seniorReq).data;
+        expect(seniorReqData.departmentSlug).toBe(DepartmentSlug.Assets);
+
+        // 3. optimistic concurrency conflict (409) when baseVersion mismatches
+        const v2Sha = sha256Of("wip-v2");
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(v2Sha), 512, "application/octet-stream");
+        const v2Ok = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: peerWip.headers,
+            payload: {
+                shotId: wipShotId,
+                message: "v2",
+                files: [{ path: wipPath, sha256: v2Sha, sizeBytes: 512, baseVersion: 1 }]
+            }
+        });
+        expect(v2Ok.statusCode).toBe(201);
+
+        const stalePrep = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/uploads/prepare",
+            headers: peerWip.headers,
+            payload: {
+                shotId: wipShotId,
+                files: [{ path: wipPath, sha256: sha256Of("stale-v3"), sizeBytes: 512, baseVersion: 1 }]
+            }
+        });
+        expect(stalePrep.statusCode).toBe(409);
+
+        // 4. 24h rolling quota blocks split pushes summing > 25 MB
+        const splitSha1 = sha256Of("split-15mb-a");
+        const splitSha2 = sha256Of("split-15mb-b");
+        const chunkBytes = 15 * 1024 * 1024;
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(splitSha1), chunkBytes, "application/octet-stream");
+        const firstSplit = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: peerWip.headers,
+            payload: {
+                shotId: wipShotId,
+                message: "split 1",
+                files: [{ path: "Shots/animation/SC03-010/part1.bin", sha256: splitSha1, sizeBytes: chunkBytes }]
+            }
+        });
+        expect(firstSplit.statusCode).toBe(201);
+
+        const secondSplitPrep = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/uploads/prepare",
+            headers: peerWip.headers,
+            payload: {
+                shotId: wipShotId,
+                files: [{ path: "Shots/animation/SC03-010/part2.bin", sha256: splitSha2, sizeBytes: chunkBytes }]
+            }
+        });
+        expect(secondSplitPrep.statusCode).toBe(200);
+        expect(json<Envelope<{ status: string }>>(secondSplitPrep).data.status).toBe("approval_required");
+    });
+
+    it("enforces configurable studio, department, and per-user workspace permissions, limits, freeze, and large object verification", async () => {
+        const lightingSupervisor = await context.createUser(Role.Supervisor, { specialties: [Specialty.LightingCompositingSupervisor] });
+        const targetContrib = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        const peerViewer = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        await context.signCla(lightingSupervisor);
+        await context.signCla(targetContrib);
+        await context.signCla(peerViewer);
+
+        // 1. studio policy: only admins can edit studio defaults
+        const supStudioFail = await context.application.inject({
+            method: "PUT",
+            url: "/api/v1/workspace/policy",
+            headers: animSupervisor.headers,
+            payload: { directUploadLimitBytes: 50 * 1024 * 1024 }
+        });
+        expect(supStudioFail.statusCode).toBe(403);
+
+        const adminStudioOk = await context.application.inject({
+            method: "PUT",
+            url: "/api/v1/workspace/policy",
+            headers: admin.headers,
+            payload: {
+                directUploadLimitBytes: 30 * 1024 * 1024,
+                hardMaxFileBytes: 100 * 1024 * 1024,
+                requiredBlenderVersion: "5.3",
+                enforceLinkChecks: true
+            }
+        });
+        expect(adminStudioOk.statusCode).toBe(200);
+
+        const policyRes = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/policy",
+            headers: animSupervisor.headers
+        });
+        expect(policyRes.statusCode).toBe(200);
+        const overview = json<
+            Envelope<{
+                studio: {
+                    directUploadLimitBytes: number;
+                    hardMaxFileBytes: number;
+                    requiredBlenderVersion: string | null;
+                    enforceLinkChecks: boolean;
+                };
+                departments: { departmentId: string; slug: DepartmentSlug }[];
+            }>
+        >(policyRes).data;
+        expect(overview.studio.requiredBlenderVersion).toBe("5.3");
+        expect(overview.studio.enforceLinkChecks).toBe(true);
+
+        const animDept = overview.departments.find((d) => d.slug === DepartmentSlug.Animation);
+        const lightingDept = overview.departments.find((d) => d.slug === DepartmentSlug.LightingAndVfx);
+        expect(animDept).toBeDefined();
+        expect(lightingDept).toBeDefined();
+
+        // 2. department policy: anim supervisor cannot edit lighting dept or exceed studio hard ceiling
+        const wrongDept = await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/departments/${lightingDept!.departmentId}/policy`,
+            headers: animSupervisor.headers,
+            payload: { directUploadLimitBytes: 10 * 1024 * 1024 }
+        });
+        expect(wrongDept.statusCode).toBe(403);
+
+        const overCeilingDept = await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/departments/${animDept!.departmentId}/policy`,
+            headers: animSupervisor.headers,
+            payload: { directUploadLimitBytes: 150 * 1024 * 1024 }
+        });
+        expect(overCeilingDept.statusCode).toBe(403);
+
+        const animDeptOk = await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/departments/${animDept!.departmentId}/policy`,
+            headers: animSupervisor.headers,
+            payload: {
+                directUploadLimitBytes: 40 * 1024 * 1024,
+                hardMaxFileBytes: 60 * 1024 * 1024,
+                contributorsCanReadPeerWip: true
+            }
+        });
+        expect(animDeptOk.statusCode).toBe(200);
+
+        // peer WIP becomes visible in manifest when contributorsCanReadPeerWip is true
+        const peerManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: peerViewer.headers
+        });
+        expect(peerManifest.statusCode).toBe(200);
+        const peerManifestData =
+            json<Envelope<{ requiredBlenderVersion: string | null; enforceLinkChecks: boolean; entries: { path: string }[] }>>(
+                peerManifest
+            ).data;
+        expect(peerManifestData.requiredBlenderVersion).toBe("5.3");
+        expect(peerManifestData.enforceLinkChecks).toBe(true);
+        expect(peerManifestData.entries.some((e) => e.path === "Shots/animation/SC03-010/sc03.blend")).toBe(true);
+
+        // 3. per-user overrides + precedence + hard cap on deliverable uploads + writeAssets grant
+        const supCrossOverrideDenied = await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/users/${targetContrib.record.id}/policy`,
+            headers: animSupervisor.headers,
+            payload: { writeAssetsAccess: "allow" }
+        });
+        expect(supCrossOverrideDenied.statusCode).toBe(403);
+
+        const targetShotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: animSupervisor.headers,
+            payload: { sceneNumber: 12, shotCode: "SC12-010", title: "Policy shot", difficultyTier: "easy", seniorPriorityHours: 0 }
+        });
+        const targetShotId = json<Envelope<{ id: string }>>(targetShotRes).data.id;
+        await context.application.inject({ method: "POST", url: `/api/v1/shots/${targetShotId}/claim`, headers: targetContrib.headers });
+
+        const userOverrideOk = await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/users/${targetContrib.record.id}/policy`,
+            headers: admin.headers,
+            payload: {
+                writeAssetsAccess: "allow",
+                bypassApprovalAccess: "allow",
+                directUploadLimitBytes: 5 * 1024 * 1024,
+                hardMaxFileBytes: 4 * 1024 * 1024
+            }
+        });
+        expect(userOverrideOk.statusCode).toBe(200);
+
+        // user hard limit (4 MB) blocks 6 MB workspace file AND 6 MB Grab-box deliverable upload with 413
+        const tooBigWs = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/uploads/prepare",
+            headers: targetContrib.headers,
+            payload: {
+                shotId: targetShotId,
+                files: [{ path: "Shots/animation/SC12-010/heavy.blend", sha256: sha256Of("too-big-6mb"), sizeBytes: 6 * 1024 * 1024 }]
+            }
+        });
+        expect(tooBigWs.statusCode).toBe(413);
+
+        const tooBigDeliverable = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${targetShotId}/uploads`,
+            headers: targetContrib.headers,
+            payload: { kind: "video", fileName: "too_big.mp4", contentType: "video/mp4", sizeBytes: 6 * 1024 * 1024 }
+        });
+        expect(tooBigDeliverable.statusCode).toBe(413);
+
+        // writeAssetsAccess: allow lets base contributor push Assets/ without Assets specialty or claim
+        const assetSha = sha256Of("permitted-asset-2mb");
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(assetSha), 2 * 1024 * 1024, "application/octet-stream");
+        const assetCommit = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: targetContrib.headers,
+            payload: {
+                departmentSlug: DepartmentSlug.Assets,
+                message: "permitted assets push",
+                files: [{ path: "Assets/Props/granted.blend", sha256: assetSha, sizeBytes: 2 * 1024 * 1024 }]
+            }
+        });
+        expect(assetCommit.statusCode).toBe(201);
+
+        // 4. workspace freeze blocks sync & add-on token routes while leaving Grab-box API operational
+        const freezeRes = await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/users/${targetContrib.record.id}/policy`,
+            headers: animSupervisor.headers,
+            payload: { isFrozen: true }
+        });
+        expect(freezeRes.statusCode).toBe(200);
+
+        const frozenManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: targetContrib.headers
+        });
+        expect(frozenManifest.statusCode).toBe(403);
+
+        const frozenCode = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-code",
+            headers: targetContrib.headers
+        });
+        expect(frozenCode.statusCode).toBe(403);
+
+        const shotsWhileFrozen = await context.application.inject({
+            method: "GET",
+            url: `/api/v1/shots/${targetShotId}`,
+            headers: targetContrib.headers
+        });
+        expect(shotsWhileFrozen.statusCode).toBe(200);
+
+        // restore clean defaults
+        await context.application.inject({
+            method: "PUT",
+            url: `/api/v1/workspace/departments/${animDept!.departmentId}/policy`,
+            headers: admin.headers,
+            payload: { directUploadLimitBytes: null, hardMaxFileBytes: null, contributorsCanReadPeerWip: false }
+        });
+        await context.application.inject({
+            method: "PUT",
+            url: "/api/v1/workspace/policy",
+            headers: admin.headers,
+            payload: {
+                directUploadLimitBytes: workspaceDirectUploadLimitBytes,
+                hardMaxFileBytes: 2 * 1024 * 1024 * 1024,
+                requiredBlenderVersion: null,
+                enforceLinkChecks: false
+            }
+        });
+    });
 });

@@ -534,7 +534,7 @@ function EditorLoader({ slug }: { readonly slug: DocumentSlug }): ReactNode {
 
 export function DocumentEditor({ slug }: { readonly slug: DocumentSlug }): ReactNode {
     return (
-        <RequireRole role={Role.SuperAdmin}>
+        <RequireRole role={Role.Admin}>
             <EditorLoader slug={slug} />
         </RequireRole>
     );

@@ -148,17 +148,26 @@ import {
     type UpdateTicketSettingsDto,
     type UpdateTicketTypeDto,
     type DepartmentSlug,
+    type WorkspaceAccessOverride,
     type WorkspaceCheckpointDto,
+    type WorkspaceDepartmentPolicyDto,
     type WorkspaceManifestFileDto,
     type WorkspaceManifestResponseDto,
+    type WorkspacePolicyOverviewDto,
     type WorkspacePrepareResponseDto,
     type WorkspaceRootKind,
+    type WorkspaceStudioPolicyDto,
     type WorkspaceUploadRequestDto,
+    type WorkspaceUserPolicyDto,
     workspaceCheckpointSchema,
+    workspaceDepartmentPolicySchema,
     workspaceDownloadUrlsResponseSchema,
     workspaceManifestResponseSchema,
+    workspacePolicyOverviewSchema,
     workspacePrepareResponseSchema,
-    workspaceUploadRequestSchema
+    workspaceStudioPolicySchema,
+    workspaceUploadRequestSchema,
+    workspaceUserPolicySchema
 } from "@platform/contracts";
 
 import { z } from "zod";
@@ -261,7 +270,13 @@ const addonTokenResponseSchema = z.object({
     role: z.enum(Role)
 });
 
+const addonCodeResponseSchema = z.object({
+    code: z.string(),
+    expiresAt: z.string()
+});
+
 export type AddonTokenResponseDto = z.infer<typeof addonTokenResponseSchema>;
+export type AddonCodeResponseDto = z.infer<typeof addonCodeResponseSchema>;
 export type WorkspaceDownloadUrlsResponseDto = z.infer<typeof workspaceDownloadUrlsResponseSchema>;
 
 export interface DeliverableUploadInput {
@@ -777,6 +792,10 @@ export class PlatformApi {
         return (await request("/workspace/addon-token", dataEnvelope(addonTokenResponseSchema), { method: "POST" })).data;
     }
 
+    public async issueAddonCode(): Promise<AddonCodeResponseDto> {
+        return (await request("/workspace/addon-code", dataEnvelope(addonCodeResponseSchema), { method: "POST" })).data;
+    }
+
     public async workspaceManifest(query: WorkspaceManifestQuery = {}): Promise<WorkspaceManifestResponseDto> {
         return (
             await request("/workspace/manifest", dataEnvelope(workspaceManifestResponseSchema), {
@@ -875,6 +894,63 @@ export class PlatformApi {
         return (
             await request("/workspace/checkpoints", dataEnvelope(workspaceCheckpointSchema), {
                 method: "POST",
+                body: input
+            })
+        ).data;
+    }
+
+    public async workspacePolicy(): Promise<WorkspacePolicyOverviewDto> {
+        return (await request("/workspace/policy", dataEnvelope(workspacePolicyOverviewSchema))).data;
+    }
+
+    public async updateWorkspaceStudioPolicy(input: {
+        readonly directUploadLimitBytes?: number;
+        readonly hardMaxFileBytes?: number;
+        readonly requiredBlenderVersion?: string | null;
+        readonly enforceLinkChecks?: boolean;
+    }): Promise<WorkspaceStudioPolicyDto> {
+        return (
+            await request("/workspace/policy", dataEnvelope(workspaceStudioPolicySchema), {
+                method: "PUT",
+                body: input
+            })
+        ).data;
+    }
+
+    public async updateWorkspaceDepartmentPolicy(
+        departmentId: string,
+        input: {
+            readonly directUploadLimitBytes?: number | null;
+            readonly hardMaxFileBytes?: number | null;
+            readonly contributorsCanReadPeerWip?: boolean;
+        }
+    ): Promise<WorkspaceDepartmentPolicyDto> {
+        return (
+            await request(`/workspace/departments/${segment(departmentId)}/policy`, dataEnvelope(workspaceDepartmentPolicySchema), {
+                method: "PUT",
+                body: input
+            })
+        ).data;
+    }
+
+    public async workspaceUserPolicies(): Promise<WorkspaceUserPolicyDto[]> {
+        return (await request("/workspace/users/policies", dataEnvelope(z.array(workspaceUserPolicySchema)))).data;
+    }
+
+    public async updateWorkspaceUserPolicy(
+        userId: string,
+        input: {
+            readonly isFrozen?: boolean;
+            readonly writeAssetsAccess?: WorkspaceAccessOverride;
+            readonly bypassApprovalAccess?: WorkspaceAccessOverride;
+            readonly readAllDeptsAccess?: WorkspaceAccessOverride;
+            readonly directUploadLimitBytes?: number | null;
+            readonly hardMaxFileBytes?: number | null;
+        }
+    ): Promise<WorkspaceUserPolicyDto> {
+        return (
+            await request(`/workspace/users/${segment(userId)}/policy`, dataEnvelope(workspaceUserPolicySchema), {
+                method: "PUT",
                 body: input
             })
         ).data;

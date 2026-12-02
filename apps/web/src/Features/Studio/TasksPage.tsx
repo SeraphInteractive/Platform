@@ -45,9 +45,11 @@ import { Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
 import { useSession } from "@/Hooks/UseSession";
 import { difficultyLabels, shotStatusLabels, shotTypeLabels } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
+import { WorkspacePolicyPanel } from "./WorkspacePolicy";
 
 const anyValue = "any";
 const acceptedImageTypes: readonly string[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -920,6 +922,23 @@ function ReclaimButton(): ReactNode {
     );
 }
 
+function PendingUploadApprovalsLink(): ReactNode {
+    const policy = useQuery({
+        queryKey: queryKeys.workspacePolicy,
+        queryFn: () => platformApi.workspacePolicy(),
+        staleTime: 30_000
+    });
+    const pending = policy.data?.pendingUploadRequestCount ?? 0;
+    if (pending <= 0) {
+        return null;
+    }
+    return (
+        <Button asChild size="sm" variant="outline">
+            <Link href={"/studio/reviews?tab=uploads" as Route}>Upload approvals ({pending})</Link>
+        </Button>
+    );
+}
+
 export function TasksPage(): ReactNode {
     return (
         <RequireRole role={Role.Supervisor}>
@@ -927,6 +946,7 @@ export function TasksPage(): ReactNode {
                 title="Tasks"
                 actions={
                     <>
+                        <PendingUploadApprovalsLink />
                         <ReclaimButton />
                         <TaskFormDialog
                             trigger={
@@ -939,7 +959,18 @@ export function TasksPage(): ReactNode {
                     </>
                 }
             />
-            <TasksTable />
+            <Tabs defaultValue="tasks" className="space-y-6">
+                <TabsList>
+                    <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                    <TabsTrigger value="policy">Workspace Policy</TabsTrigger>
+                </TabsList>
+                <TabsContent value="tasks">
+                    <TasksTable />
+                </TabsContent>
+                <TabsContent value="policy">
+                    <WorkspacePolicyPanel />
+                </TabsContent>
+            </Tabs>
         </RequireRole>
     );
 }

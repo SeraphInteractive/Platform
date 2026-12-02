@@ -151,7 +151,7 @@ export const navigationGroups: readonly NavigationGroup[] = [
                 label: "Content",
                 description: "Edit the guidelines and legal pages",
                 icon: FileText,
-                minimumRole: Role.SuperAdmin
+                minimumRole: Role.Admin
             }
         ]
     }

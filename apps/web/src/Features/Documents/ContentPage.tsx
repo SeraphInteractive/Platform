@@ -56,7 +56,7 @@ function ContentList(): ReactNode {
 
 export function ContentPage(): ReactNode {
     return (
-        <RequireRole role={Role.SuperAdmin}>
+        <RequireRole role={Role.Admin}>
             <PageHeader title="Content" />
             <ContentList />
         </RequireRole>

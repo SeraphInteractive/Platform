@@ -77,6 +77,96 @@ export function matchesContentType(buffer: Buffer | null, contentType: string): 
     }
 }
 
+const containerBoxes = new Set(["moov", "trak", "mdia", "minf", "stbl"]);
+
+// pro-intermediate and poorly supported codecs that fail in standard browser <video> players
+const unplayableVideoCodecs = new Set([
+    "apch",
+    "apcn",
+    "apcs",
+    "apco",
+    "ap4h",
+    "ap4x",
+    "hev1",
+    "hvc1",
+    "dvh1",
+    "dvhe",
+    "AVdn",
+    "AVdh",
+    "raw ",
+    "yuv2",
+    "v210",
+    "v410",
+    "r408",
+    "CFHD",
+    "mjp2",
+    "Hap1",
+    "Hap5",
+    "HapY"
+]);
+
+function scanIsoBmffVideoCodecs(buffer: Buffer, start: number, end: number, depth: number): string | null {
+    if (depth > 8) {
+        return null;
+    }
+    let offset = start;
+    while (offset + 8 <= end) {
+        const boxSizeRaw = buffer.readUInt32BE(offset);
+        const fourcc = buffer.toString("ascii", offset + 4, offset + 8);
+        let headerSize = 8;
+        let boxSize = boxSizeRaw;
+        if (boxSizeRaw === 1) {
+            if (offset + 16 > end) {
+                break;
+            }
+            const hi = buffer.readUInt32BE(offset + 8);
+            const lo = buffer.readUInt32BE(offset + 12);
+            boxSize = hi === 0 ? lo : end - offset;
+            headerSize = 16;
+        } else if (boxSizeRaw === 0) {
+            boxSize = end - offset;
+        }
+        if (boxSize < headerSize) {
+            break;
+        }
+        const boxEnd = Math.min(end, offset + boxSize);
+        if (fourcc === "stsd") {
+            if (offset + headerSize + 8 <= boxEnd) {
+                const entryCount = Math.min(16, buffer.readUInt32BE(offset + headerSize + 4));
+                let entryPos = offset + headerSize + 8;
+                for (let idx = 0; idx < entryCount && entryPos + 8 <= boxEnd; idx += 1) {
+                    const entrySize = buffer.readUInt32BE(entryPos);
+                    const entryFourcc = buffer.toString("ascii", entryPos + 4, entryPos + 8);
+                    if (unplayableVideoCodecs.has(entryFourcc)) {
+                        return entryFourcc;
+                    }
+                    if (entrySize < 8) {
+                        break;
+                    }
+                    entryPos += entrySize;
+                }
+            }
+        } else if (containerBoxes.has(fourcc)) {
+            const nested = scanIsoBmffVideoCodecs(buffer, offset + headerSize, boxEnd, depth + 1);
+            if (nested !== null) {
+                return nested;
+            }
+        }
+        if (boxEnd <= offset) {
+            break;
+        }
+        offset = boxEnd;
+    }
+    return null;
+}
+
+export function findUnsupportedVideoCodec(buffer: Buffer | null): string | null {
+    if (buffer === null || buffer.length < 16 || (!isIsoBmff(buffer) && !isQuickTime(buffer))) {
+        return null;
+    }
+    return scanIsoBmffVideoCodecs(buffer, 0, buffer.length, 0);
+}
+
 export function matchesDeliverableKind(buffer: Buffer | null, kind: "video" | "blend"): boolean {
     if (buffer === null || buffer.length === 0) {
         return false;

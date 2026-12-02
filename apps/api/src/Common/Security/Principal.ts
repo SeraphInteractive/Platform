@@ -1,5 +1,7 @@
 import { Role, type Specialty } from "../../Domain/Roles.js";
 
+export type TokenScope = "full" | "workspace";
+
 export interface AuthenticatedUser {
     readonly id: string;
     readonly discordId: string;
@@ -15,6 +17,7 @@ export interface UserPrincipal {
     readonly kind: "user";
     readonly user: AuthenticatedUser;
     readonly tokenId: string | null;
+    readonly tokenScope: TokenScope;
     readonly isDelegated: boolean;
 }
 

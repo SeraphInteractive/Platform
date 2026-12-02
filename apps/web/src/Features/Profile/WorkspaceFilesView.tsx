@@ -35,6 +35,7 @@ import { Progress } from "@/Components/Ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { useSession } from "@/Hooks/UseSession";
 import { hasAtLeast } from "@/Lib/Roles";
+import { sha256File } from "@/Lib/Sha256";
 
 function formatBytes(bytes: number): string {
     if (bytes < 1024) {
@@ -47,14 +48,6 @@ function formatBytes(bytes: number): string {
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     }
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-async function sha256Hex(file: File): Promise<string> {
-    const buffer = await file.arrayBuffer();
-    const digest = await crypto.subtle.digest("SHA-256", buffer);
-    return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
 }
 
 const requestStatusTone: Readonly<Record<WorkspaceUploadRequestStatus, Tone>> = {
@@ -91,17 +84,26 @@ function defaultTargetPrefix(
 }
 
 function UploadPanel({
-    user,
     activeClaims,
+    entries,
+    directLimitBytes,
+    hardMaxFileBytes,
+    canBypassApproval,
+    canWriteAssetsFromServer,
     onCommitted
 }: {
-    readonly user: UserDto;
     readonly activeClaims: readonly ShotDto[];
+    readonly entries: readonly WorkspaceEntryDto[];
+    readonly directLimitBytes: number;
+    readonly hardMaxFileBytes: number;
+    readonly canBypassApproval: boolean;
+    readonly canWriteAssetsFromServer: boolean;
     readonly onCommitted: () => void;
 }): ReactNode {
     const hasAssetsClaim = activeClaims.some((s) => shotTypeToDepartment[s.shotType] === DepartmentSlug.Assets);
-    const canWriteAssets = hasAtLeast(user, Role.Supervisor) || hasAssetsClaim;
-    const isSupervisor = hasAtLeast(user, Role.Supervisor);
+    const canWriteAssets = canWriteAssetsFromServer || hasAssetsClaim;
+    const directLimitMb = Math.max(1, Math.round(directLimitBytes / (1024 * 1024)));
+    const hardMaxMb = Math.max(1, Math.round(hardMaxFileBytes / (1024 * 1024)));
     const initial = useMemo(() => defaultTargetPrefix(activeClaims, canWriteAssets), [activeClaims, canWriteAssets]);
 
     const [targetOption, setTargetOption] = useState<string>(initial.shotId ?? (canWriteAssets ? "assets" : ""));
@@ -241,16 +243,18 @@ function UploadPanel({
             setUploadProgress("Computing SHA-256 checksums...");
             setProgressFraction(0);
             const cleanSub = subFolder.replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "");
+            const entryVersionByPath = new Map(entries.filter((e) => !e.isDeleted).map((e) => [e.path, e.version]));
             const manifestFiles: WorkspaceManifestFileDto[] = [];
             for (const file of selectedFiles) {
-                const sha256 = await sha256Hex(file);
+                const sha256 = await sha256File(file);
                 const relPath =
                     cleanSub.length > 0 ? `${resolvedTarget.prefix}/${cleanSub}/${file.name}` : `${resolvedTarget.prefix}/${file.name}`;
                 manifestFiles.push({
                     path: relPath,
                     sha256,
                     sizeBytes: file.size,
-                    contentType: file.type || "application/octet-stream"
+                    contentType: file.type || "application/octet-stream",
+                    baseVersion: entryVersionByPath.get(relPath) ?? 0
                 });
             }
             return uploadFiles(selectedFiles, manifestFiles, resolvedTarget.departmentSlug, resolvedTarget.shotId, null);
@@ -307,8 +311,8 @@ function UploadPanel({
             <CardHeader>
                 <CardTitle className="text-base">Upload files</CardTitle>
                 <CardDescription>
-                    Upload directly into your active shot folder{canWriteAssets ? " or shared Assets/" : ""}.
-                    {!isSupervisor && " New uploads over 25 MB require Department Supervisor approval via Discord DM."}
+                    Upload directly into your active shot folder{canWriteAssets ? " or shared Assets/" : ""}. Max file size: {hardMaxMb} MB.
+                    {!canBypassApproval && ` New uploads over ${directLimitMb} MB require Department Supervisor approval.`}
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -467,7 +471,7 @@ function UploadRequestsList({
     }
 
     return (
-        <Section title="Large upload requests (> 25 MB)">
+        <Section title="Large upload requests">
             <div className="bg-card divide-y rounded-md border">
                 {requests.map((req) => (
                     <div key={req.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -726,7 +730,15 @@ function WorkspaceFilesContent({ user }: { readonly user: UserDto }): ReactNode 
                 </CardContent>
             </Card>
 
-            <UploadPanel user={user} activeClaims={data.activeClaims} onCommitted={invalidateAll} />
+            <UploadPanel
+                activeClaims={data.activeClaims}
+                entries={data.entries}
+                directLimitBytes={data.directUploadLimitBytes}
+                hardMaxFileBytes={data.hardMaxFileBytes}
+                canBypassApproval={data.canBypassApproval}
+                canWriteAssetsFromServer={data.canWriteAssets}
+                onCommitted={invalidateAll}
+            />
 
             <UploadRequestsList requests={data.uploadRequests} user={user} onChanged={invalidateAll} />
 

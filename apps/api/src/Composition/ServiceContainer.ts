@@ -91,7 +91,7 @@ export function createServiceContainer(
     const tokenService = new TokenService(database, configuration.security, logger);
     const documentsService = new DocumentsService(database, notifier);
     const ticketConfigService = new TicketConfigService(database, notifier);
-    const workspaceService = new WorkspaceService(database, objectStorage, notifier);
+    const workspaceService = new WorkspaceService(database, objectStorage, notifier, configuration.storage.deliverableMaxBytes);
     const raidMonitor = new RaidMonitor(database, keyValueStore, eventBus, notifier, leaderboardCache, logger, options.raidMonitor);
 
     return {

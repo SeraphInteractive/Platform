@@ -15,8 +15,10 @@ import {
     supervisorSpecialties,
     teamSpecialties,
     textLimits,
-    type UserDto
+    type UserDto,
+    type WorkspaceUserPolicyDto
 } from "@platform/contracts";
+import { canManageUserWorkspace, WorkspaceUserPolicyDialog } from "./WorkspacePolicy";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, UserPlus } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -278,9 +280,10 @@ interface UserRowProps {
     readonly actor: UserDto;
     readonly target: ModeratedUserDto;
     readonly specialtyHolders: Record<Specialty, SpecialtyHolderDto | null>;
+    readonly workspacePolicy: WorkspaceUserPolicyDto | null;
 }
 
-function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
+function UserRow({ actor, target, specialtyHolders, workspacePolicy }: UserRowProps): ReactNode {
     const queryClient = useQueryClient();
     const [tierDialogOpen, setTierDialogOpen] = useState(false);
     const [pendingTransfer, setPendingTransfer] = useState<{ specialty: Specialty; holder: SpecialtyHolderDto } | null>(null);
@@ -602,9 +605,12 @@ function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
                 )}
             </TableCell>
             <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{formatDate(target.createdAt)}</TableCell>
-            <TableCell>
+            <TableCell className="whitespace-nowrap">
                 {manageable && (
-                    <div className="flex flex-wrap justify-end gap-1.5">
+                    <div className="flex items-center justify-end gap-1.5">
+                        {canManageUserWorkspace(actor, target) && (
+                            <WorkspaceUserPolicyDialog actor={actor} target={target} existing={workspacePolicy} />
+                        )}
                         {target.role === Role.Contributor && (
                             <ConfirmButton
                                 title={`Promote ${target.username}?`}
@@ -672,6 +678,11 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
         queryFn: () => platformApi.specialtyHolders()
     });
     const specialtyHolders = specialtyHoldersQuery.data ?? ({} as Record<Specialty, SpecialtyHolderDto | null>);
+    const userPoliciesQuery = useQuery({
+        queryKey: queryKeys.workspaceUserPolicies,
+        queryFn: () => platformApi.workspaceUserPolicies()
+    });
+    const policyByUser = new Map((userPoliciesQuery.data ?? []).map((item) => [item.userId, item]));
 
     return (
         <>
@@ -776,12 +787,18 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
                                     <TableHead className="w-48">Secondary Role</TableHead>
                                     <TableHead className="w-32">Voting</TableHead>
                                     <TableHead className="w-32">Joined</TableHead>
-                                    <TableHead className="w-40" />
+                                    <TableHead className="w-px whitespace-nowrap" />
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {users.data.data.map((target) => (
-                                    <UserRow key={target.id} actor={actor} target={target} specialtyHolders={specialtyHolders} />
+                                    <UserRow
+                                        key={target.id}
+                                        actor={actor}
+                                        target={target}
+                                        specialtyHolders={specialtyHolders}
+                                        workspacePolicy={policyByUser.get(target.id) ?? null}
+                                    />
                                 ))}
                             </TableBody>
                         </Table>

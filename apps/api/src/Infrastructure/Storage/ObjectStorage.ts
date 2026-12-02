@@ -52,6 +52,7 @@ export interface ObjectStorage {
     completeMultipartUpload?(bucket: StorageBucket, key: string, uploadId: string, parts: readonly CompletedMultipartPart[]): Promise<void>;
     abortMultipartUpload?(bucket: StorageBucket, key: string, uploadId: string): Promise<void>;
     getMetadata(bucket: StorageBucket, key: string): Promise<StoredObjectMetadata | null>;
+    verifyObjectSha256?(bucket: StorageBucket, key: string, expectedSha256: string, expectedSizeBytes: number): Promise<boolean>;
     getObject(bucket: StorageBucket, key: string, maxBytes?: number): Promise<Buffer | null>;
     putObject(bucket: StorageBucket, key: string, data: Buffer, contentType: string): Promise<void>;
     createDownloadUrl(bucket: StorageBucket, key: string, downloadFilename?: string): Promise<string>;

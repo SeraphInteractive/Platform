@@ -197,7 +197,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                             }}
                         />
                         <p className="text-muted-foreground text-xs">
-                            Accepted formats: MP4, WebM, MOV. Optional when submitting a .blend file.
+                            Accepted formats: H.264 MP4/MOV or VP9/AV1 WebM. Optional when submitting a .blend file.
                         </p>
                     </div>
                     <div className="space-y-2">

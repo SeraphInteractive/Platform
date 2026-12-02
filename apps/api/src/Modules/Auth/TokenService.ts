@@ -1,7 +1,7 @@
 import { and, eq, gt, lt } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { SecurityConfiguration } from "../../Configuration/ApplicationConfiguration.js";
-import type { Principal, UserPrincipal } from "../../Common/Security/Principal.js";
+import type { Principal, TokenScope, UserPrincipal } from "../../Common/Security/Principal.js";
 import { constantTimeEquals, generateSecret, sha256Hex } from "../../Common/Security/Secrets.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
 import { accessTokens, users } from "../../Infrastructure/Database/Schema.js";
@@ -22,10 +22,10 @@ export class TokenService {
         private readonly logger: FastifyBaseLogger
     ) {}
 
-    public async issue(userId: string): Promise<IssuedToken> {
+    public async issue(userId: string, scope: TokenScope = "full"): Promise<IssuedToken> {
         const token = generateSecret(tokenPrefix);
         const expiresAt = new Date(Date.now() + this.configuration.sessionTtlDays * 24 * 60 * 60 * 1000);
-        await this.database.insert(accessTokens).values({ userId, tokenHash: sha256Hex(token), expiresAt });
+        await this.database.insert(accessTokens).values({ userId, tokenHash: sha256Hex(token), scope, expiresAt });
         return { token, expiresAt };
     }
 
@@ -42,6 +42,7 @@ export class TokenService {
         const [row] = await this.database
             .select({
                 tokenId: accessTokens.id,
+                tokenScope: accessTokens.scope,
                 lastUsedAt: accessTokens.lastUsedAt,
                 id: users.id,
                 discordId: users.discordId,
@@ -74,6 +75,7 @@ export class TokenService {
         return {
             kind: "user",
             tokenId: row.tokenId,
+            tokenScope: row.tokenScope === "workspace" ? "workspace" : "full",
             isDelegated: false,
             user: {
                 id: row.id,
@@ -108,6 +110,7 @@ export class TokenService {
             : {
                   kind: "user",
                   tokenId: null,
+                  tokenScope: "full",
                   isDelegated: true,
                   user: {
                       id: user.id,

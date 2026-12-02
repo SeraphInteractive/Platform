@@ -83,10 +83,18 @@ export const workspaceManifestFileSchema = z.object({
     path: z.string().min(1).max(512),
     sha256: workspaceSha256Schema,
     sizeBytes: z.number().int().min(1),
-    contentType: z.string().min(1).max(255).default("application/octet-stream")
+    contentType: z.string().min(1).max(255).default("application/octet-stream"),
+    baseVersion: z.number().int().nonnegative().optional()
 });
 
 export type WorkspaceManifestFileDto = z.infer<typeof workspaceManifestFileSchema>;
+
+export const workspaceDeletedFileSchema = z.object({
+    path: z.string().min(1).max(512),
+    baseVersion: z.number().int().positive().optional()
+});
+
+export type WorkspaceDeletedFileDto = z.infer<typeof workspaceDeletedFileSchema>;
 
 export const workspaceUploadRequestSchema = z
     .object({
@@ -108,12 +116,21 @@ export const workspaceUploadRequestSchema = z
 
 export type WorkspaceUploadRequestDto = z.infer<typeof workspaceUploadRequestSchema>;
 
+export const workspaceAccessOverrideSchema = z.enum(["inherit", "allow", "deny"]).meta({ id: "WorkspaceAccessOverride" });
+export type WorkspaceAccessOverride = z.infer<typeof workspaceAccessOverrideSchema>;
+
 export const workspaceManifestResponseSchema = z
     .object({
         actorId: uuidSchema,
         actorRole: z.enum(Role),
         directUploadLimitBytes: z.number().int().positive(),
+        hardMaxFileBytes: z.number().int().positive(),
+        requiredBlenderVersion: z.string().nullable(),
+        enforceLinkChecks: z.boolean(),
         canBypassApproval: z.boolean(),
+        canWriteAssets: z.boolean(),
+        canReadAllDepts: z.boolean(),
+        isFrozen: z.boolean(),
         entries: z.array(workspaceEntrySchema),
         checkpoints: z.array(workspaceCheckpointSchema),
         uploadRequests: z.array(workspaceUploadRequestSchema),
@@ -200,3 +217,94 @@ export const workspaceUploadDecisionSchema = z.object({
     decision: z.enum([ReviewDecision.Approved, ReviewDecision.RevisionRequested]).or(z.enum(["approved", "denied"])),
     note: z.string().max(500).nullable().default(null)
 });
+
+const workspaceLimitBytesSchema = z
+    .number()
+    .int()
+    .min(1024 * 1024);
+const blenderVersionPinSchema = z
+    .string()
+    .trim()
+    .regex(/^\d+\.\d+(?:\.\d+)?$/u, "Must be a major.minor Blender version like 5.2 or 5.3");
+
+export const workspaceStudioPolicySchema = z
+    .object({
+        directUploadLimitBytes: workspaceLimitBytesSchema,
+        hardMaxFileBytes: workspaceLimitBytesSchema,
+        requiredBlenderVersion: blenderVersionPinSchema.nullable(),
+        enforceLinkChecks: z.boolean(),
+        updatedAt: timestampSchema
+    })
+    .meta({ id: "WorkspaceStudioPolicy" });
+
+export type WorkspaceStudioPolicyDto = z.infer<typeof workspaceStudioPolicySchema>;
+
+export const updateWorkspaceStudioPolicySchema = z
+    .object({
+        directUploadLimitBytes: workspaceLimitBytesSchema.optional(),
+        hardMaxFileBytes: workspaceLimitBytesSchema.optional(),
+        requiredBlenderVersion: blenderVersionPinSchema.nullable().optional(),
+        enforceLinkChecks: z.boolean().optional()
+    })
+    .refine((value) => Object.keys(value).length > 0, "at least one policy field is required");
+
+export const workspaceDepartmentPolicySchema = z
+    .object({
+        departmentId: uuidSchema,
+        slug: z.enum(DepartmentSlug),
+        name: z.string(),
+        directUploadLimitBytes: workspaceLimitBytesSchema.nullable(),
+        hardMaxFileBytes: workspaceLimitBytesSchema.nullable(),
+        effectiveDirectUploadLimitBytes: workspaceLimitBytesSchema,
+        effectiveHardMaxFileBytes: workspaceLimitBytesSchema,
+        contributorsCanReadPeerWip: z.boolean(),
+        updatedAt: timestampSchema
+    })
+    .meta({ id: "WorkspaceDepartmentPolicy" });
+
+export type WorkspaceDepartmentPolicyDto = z.infer<typeof workspaceDepartmentPolicySchema>;
+
+export const updateWorkspaceDepartmentPolicySchema = z
+    .object({
+        directUploadLimitBytes: workspaceLimitBytesSchema.nullable().optional(),
+        hardMaxFileBytes: workspaceLimitBytesSchema.nullable().optional(),
+        contributorsCanReadPeerWip: z.boolean().optional()
+    })
+    .refine((value) => Object.keys(value).length > 0, "at least one policy field is required");
+
+export const workspaceUserPolicySchema = z
+    .object({
+        userId: uuidSchema,
+        isFrozen: z.boolean(),
+        writeAssetsAccess: workspaceAccessOverrideSchema,
+        bypassApprovalAccess: workspaceAccessOverrideSchema,
+        readAllDeptsAccess: workspaceAccessOverrideSchema,
+        directUploadLimitBytes: workspaceLimitBytesSchema.nullable(),
+        hardMaxFileBytes: workspaceLimitBytesSchema.nullable(),
+        updatedAt: timestampSchema
+    })
+    .meta({ id: "WorkspaceUserPolicy" });
+
+export type WorkspaceUserPolicyDto = z.infer<typeof workspaceUserPolicySchema>;
+
+export const updateWorkspaceUserPolicySchema = z
+    .object({
+        isFrozen: z.boolean().optional(),
+        writeAssetsAccess: workspaceAccessOverrideSchema.optional(),
+        bypassApprovalAccess: workspaceAccessOverrideSchema.optional(),
+        readAllDeptsAccess: workspaceAccessOverrideSchema.optional(),
+        directUploadLimitBytes: workspaceLimitBytesSchema.nullable().optional(),
+        hardMaxFileBytes: workspaceLimitBytesSchema.nullable().optional()
+    })
+    .refine((value) => Object.keys(value).length > 0, "at least one override field is required");
+
+export const workspacePolicyOverviewSchema = z
+    .object({
+        serverHardMaxBytes: workspaceLimitBytesSchema,
+        pendingUploadRequestCount: z.number().int().nonnegative(),
+        studio: workspaceStudioPolicySchema,
+        departments: z.array(workspaceDepartmentPolicySchema)
+    })
+    .meta({ id: "WorkspacePolicyOverview" });
+
+export type WorkspacePolicyOverviewDto = z.infer<typeof workspacePolicyOverviewSchema>;

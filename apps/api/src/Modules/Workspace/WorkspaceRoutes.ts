@@ -1,14 +1,22 @@
 import {
     DepartmentSlug,
+    updateWorkspaceDepartmentPolicySchema,
+    updateWorkspaceStudioPolicySchema,
+    updateWorkspaceUserPolicySchema,
     workspaceCheckpointSchema,
+    workspaceDeletedFileSchema,
+    workspaceDepartmentPolicySchema,
     workspaceDownloadUrlsResponseSchema,
     workspaceManifestFileSchema,
     workspaceManifestResponseSchema,
+    workspacePolicyOverviewSchema,
     workspacePrepareResponseSchema,
     WorkspaceRootKind,
     workspaceSha256Schema,
+    workspaceStudioPolicySchema,
     workspaceUploadDecisionSchema,
-    workspaceUploadRequestSchema
+    workspaceUploadRequestSchema,
+    workspaceUserPolicySchema
 } from "@platform/contracts";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
@@ -22,7 +30,8 @@ import {
     requireUser
 } from "../../Common/Security/Authorization.js";
 import type { ServiceContainer } from "../../Composition/ServiceContainer.js";
-import { ForbiddenError } from "../../Common/Errors/ApplicationError.js";
+import { ErrorCode, ForbiddenError, UnauthorizedError } from "../../Common/Errors/ApplicationError.js";
+import { generateSecret, sha256Hex } from "../../Common/Security/Secrets.js";
 import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import { buildAddonZipBuffer } from "./AddonArchive.js";
 
@@ -31,9 +40,11 @@ const multipartPartSchema = z.object({
     eTag: z.string().min(1).max(256)
 });
 
+const addonCodeTtlSeconds = 120;
+
 export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> = async (application, { services }) => {
-    const { workspaceService, tokenService } = services;
-    const contributor = requireSignedCla(services.claService);
+    const { workspaceService, tokenService, keyValueStore, usersService, claService } = services;
+    const contributor = requireSignedCla(claService);
     const supervisor = requireRole(Role.Supervisor);
     const supervisorOrService = requireRoleOrService(Role.Supervisor);
     const security = [{ bearer: [] }];
@@ -87,7 +98,8 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
         async (request, reply) => {
             const user = currentUser(request);
             assertContributor(user.role, user.isBlacklisted);
-            const issued = await tokenService.issue(user.id);
+            await workspaceService.assertNotFrozen(user);
+            const issued = await tokenService.issue(user.id, "workspace");
             void reply.header("Cache-Control", "private, no-store");
             return {
                 data: {
@@ -96,6 +108,176 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                     username: user.discordUsername,
                     role: user.role
                 }
+            };
+        }
+    );
+
+    application.post(
+        "/workspace/addon-code",
+        {
+            preHandler: [requireUser(), contributor],
+            config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Workspace"],
+                summary: "Issue a short-lived one-time code for loopback exchange into a scoped add-on token.",
+                security,
+                response: {
+                    200: dataEnvelope(z.object({ code: z.string(), expiresAt: z.iso.datetime() })),
+                    ...errorResponses
+                }
+            }
+        },
+        async (request, reply) => {
+            const user = currentUser(request);
+            assertContributor(user.role, user.isBlacklisted);
+            await workspaceService.assertNotFrozen(user);
+            const code = generateSecret("adc_");
+            const expiresAt = new Date(Date.now() + addonCodeTtlSeconds * 1000);
+            await keyValueStore.set(`addon-code:${sha256Hex(code)}`, JSON.stringify({ userId: user.id }), addonCodeTtlSeconds);
+            void reply.header("Cache-Control", "private, no-store");
+            return { data: { code, expiresAt: expiresAt.toISOString() } };
+        }
+    );
+
+    application.post(
+        "/workspace/addon-token/exchange",
+        {
+            config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Workspace"],
+                summary: "Exchange a single-use add-on code for a scoped workspace bearer token.",
+                body: z.object({ code: z.string().min(8).max(200) }),
+                response: {
+                    200: dataEnvelope(
+                        z.object({
+                            token: z.string(),
+                            expiresAt: z.iso.datetime(),
+                            username: z.string(),
+                            role: z.enum(Role)
+                        })
+                    ),
+                    ...errorResponses
+                }
+            }
+        },
+        async (request, reply) => {
+            const raw = await keyValueStore.take(`addon-code:${sha256Hex(request.body.code.trim())}`);
+            if (raw === null) {
+                throw new UnauthorizedError("Add-on authorization code is invalid or expired.");
+            }
+            const parsed = JSON.parse(raw) as { userId?: string };
+            if (!parsed.userId) {
+                throw new UnauthorizedError("Add-on authorization code is malformed.");
+            }
+            const user = await usersService.findById(parsed.userId);
+            if (user === null) {
+                throw new UnauthorizedError("Account no longer exists.");
+            }
+            assertContributor(user.role, user.isBlacklisted);
+            await workspaceService.assertNotFrozen(user);
+            if (!(await claService.hasActiveAgreement(user.id))) {
+                throw new ForbiddenError("Sign the contributor license agreement first.", ErrorCode.ClaRequired);
+            }
+            const issued = await tokenService.issue(user.id, "workspace");
+            void reply.header("Cache-Control", "private, no-store");
+            return {
+                data: {
+                    token: issued.token,
+                    expiresAt: issued.expiresAt.toISOString(),
+                    username: user.discordUsername,
+                    role: user.role
+                }
+            };
+        }
+    );
+
+    application.get(
+        "/workspace/policy",
+        {
+            preHandler: supervisor,
+            schema: {
+                tags: ["Workspace"],
+                summary: "Read studio default and per-department workspace upload limits and permissions.",
+                security,
+                response: { 200: dataEnvelope(workspacePolicyOverviewSchema), ...errorResponses }
+            }
+        },
+        async (_request, reply) => {
+            void reply.header("Cache-Control", "private, no-store");
+            return { data: await workspaceService.getPolicyOverview() };
+        }
+    );
+
+    application.put(
+        "/workspace/policy",
+        {
+            preHandler: requireRole(Role.Admin),
+            schema: {
+                tags: ["Workspace"],
+                summary: "Update studio-wide workspace upload defaults, Blender version pin, and link strictness.",
+                security,
+                body: updateWorkspaceStudioPolicySchema,
+                response: { 200: dataEnvelope(workspaceStudioPolicySchema), ...errorResponses }
+            }
+        },
+        async (request) => {
+            return { data: await workspaceService.updateStudioPolicy(currentUser(request), request.body) };
+        }
+    );
+
+    application.put(
+        "/workspace/departments/:departmentId/policy",
+        {
+            preHandler: supervisor,
+            schema: {
+                tags: ["Workspace"],
+                summary: "Update per-department upload limits and peer WIP read rules.",
+                security,
+                params: z.object({ departmentId: uuidSchema }),
+                body: updateWorkspaceDepartmentPolicySchema,
+                response: { 200: dataEnvelope(workspaceDepartmentPolicySchema), ...errorResponses }
+            }
+        },
+        async (request) => {
+            return {
+                data: await workspaceService.updateDepartmentPolicy(currentUser(request), request.params.departmentId, request.body)
+            };
+        }
+    );
+
+    application.get(
+        "/workspace/users/policies",
+        {
+            preHandler: supervisor,
+            schema: {
+                tags: ["Workspace"],
+                summary: "List per-user workspace permission and quota overrides.",
+                security,
+                response: { 200: dataEnvelope(z.array(workspaceUserPolicySchema)), ...errorResponses }
+            }
+        },
+        async (_request, reply) => {
+            void reply.header("Cache-Control", "private, no-store");
+            return { data: await workspaceService.listUserPolicies() };
+        }
+    );
+
+    application.put(
+        "/workspace/users/:userId/policy",
+        {
+            preHandler: supervisor,
+            schema: {
+                tags: ["Workspace"],
+                summary: "Update per-user workspace access freeze, permissions, and quota overrides.",
+                security,
+                params: z.object({ userId: uuidSchema }),
+                body: updateWorkspaceUserPolicySchema,
+                response: { 200: dataEnvelope(workspaceUserPolicySchema), ...errorResponses }
+            }
+        },
+        async (request) => {
+            return {
+                data: await workspaceService.updateUserPolicy(currentUser(request), request.params.userId, request.body)
             };
         }
     );
@@ -133,7 +315,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                 tags: ["Workspace"],
                 summary: "Create short-lived Cloudflare R2 download URLs for workspace files.",
                 security,
-                body: z.object({ paths: z.array(z.string().min(1).max(512)).min(1).max(200) }),
+                body: z.object({ paths: z.array(z.string().min(1).max(512)).min(1).max(2000) }),
                 response: { 200: dataEnvelope(workspaceDownloadUrlsResponseSchema), ...errorResponses }
             }
         },
@@ -158,7 +340,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                     departmentSlug: z.enum(DepartmentSlug).optional(),
                     shotId: uuidSchema.nullable().optional(),
                     uploadRequestId: uuidSchema.nullable().optional(),
-                    files: z.array(workspaceManifestFileSchema).min(1).max(200)
+                    files: z.array(workspaceManifestFileSchema).min(1).max(2000)
                 }),
                 response: { 200: dataEnvelope(workspacePrepareResponseSchema), ...errorResponses }
             }
@@ -183,7 +365,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                     key: z.string().min(1).max(512),
                     uploadId: z.string().min(1).max(256),
                     sha256: workspaceSha256Schema,
-                    parts: z.array(multipartPartSchema).min(1).max(1000)
+                    parts: z.array(multipartPartSchema).min(1).max(10000)
                 }),
                 response: { 200: dataEnvelope(z.object({ ok: z.literal(true) })), ...errorResponses }
             }
@@ -228,7 +410,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                     departmentSlug: z.enum(DepartmentSlug),
                     shotId: uuidSchema.nullable().optional(),
                     note: z.string().max(500).nullable().optional(),
-                    files: z.array(workspaceManifestFileSchema).min(1).max(200)
+                    files: z.array(workspaceManifestFileSchema).min(1).max(2000)
                 }),
                 response: { 201: dataEnvelope(workspaceUploadRequestSchema), ...errorResponses }
             }
@@ -312,8 +494,9 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                     message: z.string().min(1).max(500),
                     uploadRequestId: uuidSchema.nullable().optional(),
                     warnings: z.array(z.string().max(300)).max(30).optional(),
-                    files: z.array(workspaceManifestFileSchema).max(200),
-                    deletedPaths: z.array(z.string().min(1).max(512)).max(200).optional()
+                    files: z.array(workspaceManifestFileSchema).max(2000),
+                    deletedPaths: z.array(z.string().min(1).max(512)).max(2000).optional(),
+                    deletedFiles: z.array(workspaceDeletedFileSchema).max(2000).optional()
                 }),
                 response: { 201: dataEnvelope(workspaceCheckpointSchema), ...errorResponses }
             }

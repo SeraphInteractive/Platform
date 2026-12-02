@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
     AbortMultipartUploadCommand,
     CompleteMultipartUploadCommand,
@@ -81,6 +82,36 @@ export class S3ObjectStorage implements ObjectStorage {
         } catch (error: unknown) {
             if (error instanceof NotFound || (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404)) {
                 return null;
+            }
+            throw error;
+        }
+    }
+
+    public async verifyObjectSha256(
+        bucket: StorageBucket,
+        key: string,
+        expectedSha256: string,
+        expectedSizeBytes: number
+    ): Promise<boolean> {
+        const { client, name } = this.resolve(bucket);
+        try {
+            const result = await client.send(new GetObjectCommand({ Bucket: name, Key: key }));
+            if (result.Body === undefined) {
+                return false;
+            }
+            const hasher = createHash("sha256");
+            let totalBytes = 0;
+            for await (const chunk of result.Body as AsyncIterable<Uint8Array>) {
+                totalBytes += chunk.byteLength;
+                if (totalBytes > expectedSizeBytes) {
+                    return false;
+                }
+                hasher.update(chunk);
+            }
+            return totalBytes === expectedSizeBytes && hasher.digest("hex") === expectedSha256;
+        } catch (error: unknown) {
+            if (error instanceof NotFound || (error instanceof S3ServiceException && error.$metadata.httpStatusCode === 404)) {
+                return false;
             }
             throw error;
         }

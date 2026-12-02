@@ -59,5 +59,7 @@ export const queryKeys = {
     workspaceAll: ["workspace"] as const,
     workspaceManifest: (filter?: { readonly departmentSlug?: string; readonly shotId?: string; readonly rootKind?: string }) =>
         ["workspace", "manifest", filter ?? {}] as const,
+    workspacePolicy: ["workspace", "policy"] as const,
+    workspaceUserPolicies: ["workspace", "users", "policies"] as const,
     workspaceUploadRequest: (requestId: string) => ["workspace", "upload-request", requestId] as const
 };

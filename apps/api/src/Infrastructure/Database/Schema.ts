@@ -23,6 +23,7 @@ import {
     ClaStatus,
     type DepartmentSlug,
     StudioInviteStatus,
+    type WorkspaceAccessOverride,
     type WorkspaceRootKind,
     WorkspaceUploadRequestStatus,
     type WorkspaceManifestFileDto
@@ -123,6 +124,7 @@ export const accessTokens = pgTable(
             .notNull()
             .references(() => users.id, { onDelete: "cascade" }),
         tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+        scope: varchar("scope", { length: 24 }).notNull().default("full"),
         expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
         lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
@@ -259,6 +261,9 @@ export const departments = pgTable("departments", {
         .array()
         .notNull()
         .default(sql`'{}'::shot_type[]`),
+    workspaceDirectUploadLimitBytes: bigint("workspace_direct_upload_limit_bytes", { mode: "number" }),
+    workspaceHardMaxFileBytes: bigint("workspace_hard_max_file_bytes", { mode: "number" }),
+    contributorsCanReadPeerWip: boolean("contributors_can_read_peer_wip").notNull().default(false),
     ...timestamps
 });
 
@@ -324,9 +329,58 @@ export const workspaceObjects = pgTable("workspace_objects", {
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     contentType: varchar("content_type", { length: 255 }).notNull(),
     storageKey: varchar("storage_key", { length: 512 }).notNull().unique(),
+    shaVerified: boolean("sha_verified").notNull().default(true),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
+
+export const workspaceSettings = pgTable(
+    "workspace_settings",
+    {
+        id: integer("id").primaryKey().default(1),
+        directUploadLimitBytes: bigint("direct_upload_limit_bytes", { mode: "number" })
+            .notNull()
+            .default(25 * 1024 * 1024),
+        hardMaxFileBytes: bigint("hard_max_file_bytes", { mode: "number" })
+            .notNull()
+            .default(2 * 1024 * 1024 * 1024),
+        requiredBlenderVersion: varchar("required_blender_version", { length: 16 }),
+        enforceLinkChecks: boolean("enforce_link_checks").notNull().default(false),
+        ...timestamps
+    },
+    (table) => [
+        check("workspace_settings_singleton", sql`${table.id} = 1`),
+        check("workspace_settings_direct_limit_min", sql`${table.directUploadLimitBytes} >= 1048576`),
+        check("workspace_settings_hard_limit_min", sql`${table.hardMaxFileBytes} >= 1048576`)
+    ]
+);
+
+export const workspaceUserPolicies = pgTable(
+    "workspace_user_policies",
+    {
+        userId: uuid("user_id")
+            .primaryKey()
+            .references(() => users.id, { onDelete: "cascade" }),
+        isFrozen: boolean("is_frozen").notNull().default(false),
+        writeAssetsAccess: varchar("write_assets_access", { length: 16 }).$type<WorkspaceAccessOverride>().notNull().default("inherit"),
+        bypassApprovalAccess: varchar("bypass_approval_access", { length: 16 })
+            .$type<WorkspaceAccessOverride>()
+            .notNull()
+            .default("inherit"),
+        readAllDeptsAccess: varchar("read_all_depts_access", { length: 16 }).$type<WorkspaceAccessOverride>().notNull().default("inherit"),
+        directUploadLimitBytes: bigint("direct_upload_limit_bytes", { mode: "number" }),
+        hardMaxFileBytes: bigint("hard_max_file_bytes", { mode: "number" }),
+        updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+        ...timestamps
+    },
+    (table) => [
+        check(
+            "workspace_user_policies_direct_limit_min",
+            sql`${table.directUploadLimitBytes} IS NULL OR ${table.directUploadLimitBytes} >= 1048576`
+        ),
+        check("workspace_user_policies_hard_limit_min", sql`${table.hardMaxFileBytes} IS NULL OR ${table.hardMaxFileBytes} >= 1048576`)
+    ]
+);
 
 export const workspaceEntries = pgTable(
     "workspace_entries",
@@ -358,6 +412,8 @@ export const workspaceCheckpoints = pgTable(
         authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
         departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>(),
         shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
+        uploadRequestId: uuid("upload_request_id").references(() => workspaceUploadRequests.id, { onDelete: "set null" }),
+        newBytes: bigint("new_bytes", { mode: "number" }).notNull().default(0),
         message: varchar("message", { length: 500 }).notNull(),
         files: jsonb("files")
             .$type<{ path: string; sha256: string; sizeBytes: number; version: number; action: "upsert" | "delete" }[]>()
@@ -367,6 +423,7 @@ export const workspaceCheckpoints = pgTable(
     },
     (table) => [
         index("workspace_checkpoints_shot_idx").on(table.shotId, table.createdAt.desc()),
+        index("workspace_checkpoints_author_idx").on(table.authorId, table.createdAt.desc()),
         index("workspace_checkpoints_created_idx").on(table.createdAt.desc())
     ]
 );
@@ -1118,3 +1175,5 @@ export type WorkspaceObjectRecord = typeof workspaceObjects.$inferSelect;
 export type WorkspaceEntryRecord = typeof workspaceEntries.$inferSelect;
 export type WorkspaceCheckpointRecord = typeof workspaceCheckpoints.$inferSelect;
 export type WorkspaceUploadRequestRecord = typeof workspaceUploadRequests.$inferSelect;
+export type WorkspaceSettingsRecord = typeof workspaceSettings.$inferSelect;
+export type WorkspaceUserPolicyRecord = typeof workspaceUserPolicies.$inferSelect;

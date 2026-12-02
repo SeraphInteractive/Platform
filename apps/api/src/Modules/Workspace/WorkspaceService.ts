@@ -7,18 +7,25 @@ import {
     workspaceDirectUploadLimitBytes,
     workspaceMultipartPartSizeBytes,
     workspaceMultipartThresholdBytes,
-    type WorkspaceRootKind,
+    WorkspaceRootKind,
     WorkspaceUploadRequestStatus,
     type ShotDto,
+    type WorkspaceAccessOverride,
     type WorkspaceCheckpointDto,
+    type WorkspaceDeletedFileDto,
+    type WorkspaceDepartmentPolicyDto,
     type WorkspaceEntryDto,
     type WorkspaceManifestFileDto,
     type WorkspaceManifestResponseDto,
+    type WorkspacePolicyOverviewDto,
     type WorkspacePrepareResponseDto,
-    type WorkspaceUploadRequestDto
+    type WorkspaceStudioPolicyDto,
+    type WorkspaceUploadRequestDto,
+    type WorkspaceUserPolicyDto
 } from "@platform/contracts";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import {
+    ApplicationError,
     ConflictError,
     ErrorCode,
     ForbiddenError,
@@ -28,21 +35,28 @@ import {
 } from "../../Common/Errors/ApplicationError.js";
 import type { Actor, AuthenticatedUser } from "../../Common/Security/Principal.js";
 import { ShotStatus } from "../../Domain/Enums.js";
-import { hasAtLeast, Role } from "../../Domain/Roles.js";
+import { hasAtLeast, isHigherThan, Role } from "../../Domain/Roles.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
 import {
+    deletedStorageObjects,
     departments,
     shots,
+    submissions,
     users,
     workspaceCheckpoints,
     workspaceEntries,
     workspaceObjects,
+    workspaceSettings,
     workspaceUploadRequests,
+    workspaceUserPolicies,
+    type DepartmentRecord,
     type ShotRecord,
     type UserRecord,
     type WorkspaceCheckpointRecord,
     type WorkspaceEntryRecord,
-    type WorkspaceUploadRequestRecord
+    type WorkspaceSettingsRecord,
+    type WorkspaceUploadRequestRecord,
+    type WorkspaceUserPolicyRecord
 } from "../../Infrastructure/Database/Schema.js";
 import {
     NotificationType as ApiNotificationType,
@@ -57,15 +71,21 @@ import { tierDaysOf } from "../Shots/DeliverablePolicy.js";
 import {
     assertCanReadWorkspace,
     assertCanWriteClassifiedPath,
+    canReadWorkspaceEntry,
     classifyWorkspacePath,
     normalizeWorkspacePath,
+    resolveEffectiveWorkspacePolicy,
+    stagingStorageKeyForSha,
     supervisedDepartmentSlugsOf,
     syncStorageKeyForSha,
     type ClassifiedWorkspacePath,
+    type EffectiveWorkspacePolicy,
     type WorkspaceShotContext
 } from "./WorkspacePolicy.js";
 
 const requestLifetimeMs = 24 * 60 * 60 * 1000;
+const serverVerifyShaMaxBytes = 256 * 1024 * 1024;
+const orphanGraceMs = 48 * 60 * 60 * 1000;
 const deptDefBySlug = new Map(departmentDefinitions.map((d) => [d.slug, d]));
 
 type UserSummaryRow = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
@@ -92,6 +112,7 @@ export interface CommitCheckpointInput {
     readonly warnings?: readonly string[];
     readonly files: readonly WorkspaceManifestFileDto[];
     readonly deletedPaths?: readonly string[];
+    readonly deletedFiles?: readonly WorkspaceDeletedFileDto[];
 }
 
 export interface CompleteMultipartInput {
@@ -99,6 +120,37 @@ export interface CompleteMultipartInput {
     readonly uploadId: string;
     readonly sha256: string;
     readonly parts: readonly CompletedMultipartPart[];
+}
+
+export interface UpdateStudioPolicyInput {
+    readonly directUploadLimitBytes?: number;
+    readonly hardMaxFileBytes?: number;
+    readonly requiredBlenderVersion?: string | null;
+    readonly enforceLinkChecks?: boolean;
+}
+
+export interface UpdateDepartmentPolicyInput {
+    readonly directUploadLimitBytes?: number | null;
+    readonly hardMaxFileBytes?: number | null;
+    readonly contributorsCanReadPeerWip?: boolean;
+}
+
+export interface UpdateUserPolicyInput {
+    readonly isFrozen?: boolean;
+    readonly writeAssetsAccess?: WorkspaceAccessOverride;
+    readonly bypassApprovalAccess?: WorkspaceAccessOverride;
+    readonly readAllDeptsAccess?: WorkspaceAccessOverride;
+    readonly directUploadLimitBytes?: number | null;
+    readonly hardMaxFileBytes?: number | null;
+}
+
+interface PolicySnapshot {
+    readonly studio: WorkspaceSettingsRecord;
+    readonly userPolicy: WorkspaceUserPolicyRecord | null;
+    readonly deptRows: readonly DepartmentRecord[];
+    readonly deptBySlug: ReadonlyMap<DepartmentSlug, DepartmentRecord>;
+    readonly deptById: ReadonlyMap<string, DepartmentRecord>;
+    readonly readablePeerWipDepts: ReadonlySet<DepartmentSlug>;
 }
 
 export interface AbortMultipartInput {
@@ -150,14 +202,17 @@ export class WorkspaceService {
     public constructor(
         private readonly database: Database,
         private readonly storage: ObjectStorage,
-        private readonly notifier: Notifier
+        private readonly notifier: Notifier,
+        private readonly serverHardMaxBytes: number = 2 * 1024 * 1024 * 1024
     ) {}
 
     public async getManifest(
         user: AuthenticatedUser,
         filter: { departmentSlug?: DepartmentSlug; shotId?: string; rootKind?: WorkspaceRootKind; includeDeleted?: boolean } = {}
     ): Promise<WorkspaceManifestResponseDto> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        const defaultPolicy = this.resolvePolicyForDepartment(user, policyCtx, undefined);
+        assertCanReadWorkspace(user, defaultPolicy.isFrozen);
 
         const entryConditions = [];
         if (filter.departmentSlug !== undefined) {
@@ -173,7 +228,8 @@ export class WorkspaceService {
             entryConditions.push(eq(workspaceEntries.isDeleted, false));
         }
 
-        const [entryRows, checkpointRows, requestRows, claimRows] = await Promise.all([
+        const isSupervisor = hasAtLeast(user.role, Role.Supervisor);
+        const [entryRows, checkpointRows, requestRows, claimRows, shotMetaRows] = await Promise.all([
             this.database
                 .select({
                     entry: workspaceEntries,
@@ -216,16 +272,56 @@ export class WorkspaceService {
                 })
                 .from(shots)
                 .leftJoin(users, eq(users.id, shots.claimedBy))
-                .where(and(eq(shots.claimedBy, user.id), inArray(shots.status, [ShotStatus.Claimed, ShotStatus.Submitted])))
+                .where(and(eq(shots.claimedBy, user.id), inArray(shots.status, [ShotStatus.Claimed, ShotStatus.Submitted]))),
+            defaultPolicy.canReadAllDepts
+                ? Promise.resolve([])
+                : this.database.select({ id: shots.id, claimedBy: shots.claimedBy, status: shots.status }).from(shots)
         ]);
+
+        const primaryClaim = claimRows[0]?.shot;
+        const primaryDeptSlug = primaryClaim
+            ? primaryClaim.departmentId !== null
+                ? policyCtx.deptById.get(primaryClaim.departmentId)?.slug
+                : shotTypeToDepartment[primaryClaim.shotType]
+            : undefined;
+        const manifestPolicy = this.resolvePolicyForDepartment(
+            user,
+            policyCtx,
+            (primaryDeptSlug as DepartmentSlug | undefined) ?? filter.departmentSlug
+        );
+
+        const shotsById = new Map(shotMetaRows.map((row) => [row.id, { claimedBy: row.claimedBy, status: row.status }]));
+        const visibleEntries = defaultPolicy.canReadAllDepts
+            ? entryRows
+            : entryRows.filter((row) => canReadWorkspaceEntry(user, row.entry, shotsById, defaultPolicy));
+        const visibleCheckpoints = defaultPolicy.canReadAllDepts
+            ? checkpointRows
+            : checkpointRows.filter((row) => {
+                  const cp = row.checkpoint;
+                  if (cp.shotId === null) {
+                      return cp.authorId === user.id || cp.files.every((file) => file.path.startsWith("Assets/"));
+                  }
+                  return canReadWorkspaceEntry(
+                      user,
+                      { rootKind: WorkspaceRootKind.Shots, departmentSlug: cp.departmentSlug, shotId: cp.shotId },
+                      shotsById,
+                      defaultPolicy
+                  );
+              });
 
         return {
             actorId: user.id,
             actorRole: user.role,
-            directUploadLimitBytes: workspaceDirectUploadLimitBytes,
-            canBypassApproval: hasAtLeast(user.role, Role.Supervisor),
-            entries: entryRows.map((row) => this.toEntryDto(row.entry, row.updatedBy)),
-            checkpoints: checkpointRows.map((row) => this.toCheckpointDto(row.checkpoint, row.author)),
+            directUploadLimitBytes: manifestPolicy.directUploadLimitBytes,
+            hardMaxFileBytes: manifestPolicy.hardMaxFileBytes,
+            requiredBlenderVersion: policyCtx.studio.requiredBlenderVersion ?? null,
+            enforceLinkChecks: policyCtx.studio.enforceLinkChecks,
+            canBypassApproval: manifestPolicy.canBypassApproval,
+            canWriteAssets: manifestPolicy.canWriteAssets || (isSupervisor && manifestPolicy.writeAssetsOverride !== "deny"),
+            canReadAllDepts: manifestPolicy.canReadAllDepts,
+            isFrozen: manifestPolicy.isFrozen,
+            entries: visibleEntries.map((row) => this.toEntryDto(row.entry, row.updatedBy)),
+            checkpoints: visibleCheckpoints.map((row) => this.toCheckpointDto(row.checkpoint, row.author)),
             uploadRequests: requestRows,
             activeClaims: claimRows.map((row) => toShotDto(row.shot, row.claimer, this.storage))
         };
@@ -235,7 +331,9 @@ export class WorkspaceService {
         user: AuthenticatedUser,
         paths: readonly string[]
     ): Promise<{ path: string; sha256: string; sizeBytes: number; url: string }[]> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        const policy = this.resolvePolicyForDepartment(user, policyCtx, undefined);
+        assertCanReadWorkspace(user, policy.isFrozen);
         this.assertStorageEnabled();
 
         const normalized = [...new Set(paths.map((item) => normalizeWorkspacePath(item)))];
@@ -243,10 +341,16 @@ export class WorkspaceService {
             return [];
         }
 
-        const rows = await this.database
-            .select()
-            .from(workspaceEntries)
-            .where(and(inArray(workspaceEntries.path, normalized), eq(workspaceEntries.isDeleted, false)));
+        const [rows, shotMetaRows] = await Promise.all([
+            this.database
+                .select()
+                .from(workspaceEntries)
+                .where(and(inArray(workspaceEntries.path, normalized), eq(workspaceEntries.isDeleted, false))),
+            policy.canReadAllDepts
+                ? Promise.resolve([])
+                : this.database.select({ id: shots.id, claimedBy: shots.claimedBy, status: shots.status }).from(shots)
+        ]);
+        const shotsById = new Map(shotMetaRows.map((row) => [row.id, { claimedBy: row.claimedBy, status: row.status }]));
 
         const byPath = new Map(rows.map((row) => [row.path, row]));
         const items: { path: string; sha256: string; sizeBytes: number; url: string }[] = [];
@@ -254,6 +358,9 @@ export class WorkspaceService {
             const entry = byPath.get(entryPath);
             if (entry === undefined) {
                 throw new NotFoundError(`Workspace file ${entryPath}`);
+            }
+            if (!policy.canReadAllDepts && !canReadWorkspaceEntry(user, entry, shotsById, policy)) {
+                throw new ForbiddenError(`You cannot download unapproved shot files outside your active claims (${entryPath}).`);
             }
             const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
             const url = await this.storage.createDownloadUrl(
@@ -267,41 +374,51 @@ export class WorkspaceService {
     }
 
     public async prepareUploads(user: AuthenticatedUser, input: PrepareUploadsInput): Promise<WorkspacePrepareResponseDto> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        assertCanReadWorkspace(user, this.resolvePolicyForDepartment(user, policyCtx, input.departmentSlug).isFrozen);
         this.assertStorageEnabled();
 
-        const { normalizedFiles, classifiedByPath, existingHashes, totalNewBytes, inferredDept, inferredShotId } =
-            await this.validateAndMeasureFiles(user, input.files);
+        const { normalizedFiles, classifiedByPath, existingHashes, totalNewBytes, effectiveDept, inferredShotId } =
+            await this.validateAndMeasureFiles(user, input.files, input.departmentSlug, policyCtx);
 
-        const canBypass = hasAtLeast(user.role, Role.Supervisor);
-        if (!canBypass && totalNewBytes > workspaceDirectUploadLimitBytes) {
-            const approved =
-                input.uploadRequestId !== undefined && input.uploadRequestId !== null
-                    ? await this.findReusableApproval(user.id, input.uploadRequestId, normalizedFiles)
-                    : null;
-            if (approved === null) {
-                return {
-                    status: "approval_required",
-                    totalNewBytes,
-                    limitBytes: workspaceDirectUploadLimitBytes,
-                    departmentSlug: input.departmentSlug ?? inferredDept ?? DepartmentSlug.Assets,
-                    shotId: input.shotId ?? inferredShotId ?? null
-                };
+        await this.assertNoEntryConflicts(normalizedFiles, []);
+
+        const deptPolicy = this.resolvePolicyForDepartment(user, policyCtx, effectiveDept);
+        if (!deptPolicy.canBypassApproval && totalNewBytes > 0) {
+            const rollingUsed = await this.measureRollingUnapprovedBytes(user.id);
+            if (rollingUsed + totalNewBytes > deptPolicy.directUploadLimitBytes) {
+                const approved =
+                    input.uploadRequestId !== undefined && input.uploadRequestId !== null
+                        ? await this.findReusableApproval(user.id, input.uploadRequestId, normalizedFiles)
+                        : null;
+                if (approved === null) {
+                    return {
+                        status: "approval_required",
+                        totalNewBytes: rollingUsed + totalNewBytes,
+                        limitBytes: deptPolicy.directUploadLimitBytes,
+                        departmentSlug: effectiveDept,
+                        shotId: input.shotId ?? inferredShotId ?? null
+                    };
+                }
             }
         }
 
         const items: Extract<WorkspacePrepareResponseDto, { status: "ready" }>["items"][number][] = [];
+        const stagingKeysToSchedule: string[] = [];
         for (const file of normalizedFiles) {
             const cleanPath = classifiedByPath.get(file.path)!.path;
-            const key = syncStorageKeyForSha(file.sha256);
+            const canonicalKey = syncStorageKeyForSha(file.sha256);
             if (existingHashes.has(file.sha256)) {
-                items.push({ mode: "existing", path: cleanPath, sha256: file.sha256, key, alreadyExists: true });
+                items.push({ mode: "existing", path: cleanPath, sha256: file.sha256, key: canonicalKey, alreadyExists: true });
                 continue;
             }
+            // isolate in-flight user uploads under per-user staging keys before promotion
+            const stagingKey = stagingStorageKeyForSha(user.id, file.sha256);
+            stagingKeysToSchedule.push(stagingKey);
             if (file.sizeBytes >= workspaceMultipartThresholdBytes && typeof this.storage.createMultipartUpload === "function") {
                 const session = await this.storage.createMultipartUpload(
                     StorageBucket.Deliverables,
-                    key,
+                    stagingKey,
                     file.contentType,
                     file.sizeBytes,
                     workspaceMultipartPartSizeBytes
@@ -318,7 +435,7 @@ export class WorkspaceService {
                     expiresAt: session.expiresAt.toISOString()
                 });
             } else {
-                const upload = await this.storage.createUpload(StorageBucket.Deliverables, key, file.contentType, file.sizeBytes);
+                const upload = await this.storage.createUpload(StorageBucket.Deliverables, stagingKey, file.contentType, file.sizeBytes);
                 items.push({
                     mode: "single",
                     path: cleanPath,
@@ -335,31 +452,46 @@ export class WorkspaceService {
             }
         }
 
+        if (stagingKeysToSchedule.length > 0) {
+            // expire orphaned staging objects after 24h if client crashes before commit
+            const deleteAt = new Date(Date.now() + requestLifetimeMs);
+            await this.database.insert(deletedStorageObjects).values(
+                [...new Set(stagingKeysToSchedule)].map((objectKey) => ({
+                    bucket: StorageBucket.Deliverables,
+                    objectKey,
+                    scheduledDeleteAt: deleteAt
+                }))
+            );
+        }
+
         return {
             status: "ready",
             totalNewBytes,
-            limitBytes: workspaceDirectUploadLimitBytes,
+            limitBytes: deptPolicy.directUploadLimitBytes,
             items
         };
     }
 
     public async completeMultipartUpload(user: AuthenticatedUser, input: CompleteMultipartInput): Promise<void> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        assertCanReadWorkspace(user, this.resolvePolicyForDepartment(user, policyCtx, undefined).isFrozen);
         this.assertStorageEnabled();
         if (typeof this.storage.completeMultipartUpload !== "function") {
             throw new ServiceUnavailableError("Multipart storage uploads are not supported on this server.");
         }
-        const expectedKey = syncStorageKeyForSha(input.sha256);
-        if (input.key !== expectedKey) {
+        const canonicalKey = syncStorageKeyForSha(input.sha256);
+        const stagingKey = stagingStorageKeyForSha(user.id, input.sha256);
+        if (input.key !== stagingKey && input.key !== canonicalKey) {
             throw new UnprocessableError("Multipart key does not match expected content SHA-256.", ErrorCode.ValidationFailed);
         }
         await this.storage.completeMultipartUpload(StorageBucket.Deliverables, input.key, input.uploadId, input.parts);
     }
 
     public async abortMultipartUpload(user: AuthenticatedUser, input: AbortMultipartInput): Promise<void> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        assertCanReadWorkspace(user, this.resolvePolicyForDepartment(user, policyCtx, undefined).isFrozen);
         this.assertStorageEnabled();
-        if (!input.key.startsWith("sync/objects/")) {
+        if (!input.key.startsWith(`sync/staging/${user.id}/`) && !input.key.startsWith("sync/objects/")) {
             throw new UnprocessableError("Invalid sync object key.", ErrorCode.ValidationFailed);
         }
         if (typeof this.storage.abortMultipartUpload === "function") {
@@ -368,13 +500,16 @@ export class WorkspaceService {
     }
 
     public async createUploadRequest(user: AuthenticatedUser, input: CreateUploadRequestInput): Promise<WorkspaceUploadRequestDto> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        assertCanReadWorkspace(user, this.resolvePolicyForDepartment(user, policyCtx, input.departmentSlug).isFrozen);
 
-        const { normalizedFiles, totalNewBytes, inferredDept, inferredShotId, shotRecordsById } = await this.validateAndMeasureFiles(
+        const { normalizedFiles, totalNewBytes, effectiveDept, inferredShotId, shotRecordsById } = await this.validateAndMeasureFiles(
             user,
-            input.files
+            input.files,
+            input.departmentSlug,
+            policyCtx
         );
-        const deptSlug = input.departmentSlug ?? inferredDept ?? DepartmentSlug.Assets;
+        const deptSlug = effectiveDept;
         const shotId = input.shotId ?? inferredShotId ?? null;
         const totalBytes = totalNewBytes > 0 ? totalNewBytes : normalizedFiles.reduce((sum, item) => sum + item.sizeBytes, 0);
         const expiresAt = new Date(Date.now() + requestLifetimeMs);
@@ -421,7 +556,9 @@ export class WorkspaceService {
     }
 
     public async getUploadRequest(user: AuthenticatedUser, requestId: string): Promise<WorkspaceUploadRequestDto> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        const policy = this.resolvePolicyForDepartment(user, policyCtx, undefined);
+        assertCanReadWorkspace(user, policy.isFrozen);
         const [row] = await this.database.select().from(workspaceUploadRequests).where(eq(workspaceUploadRequests.id, requestId)).limit(1);
         if (row === undefined) {
             throw new NotFoundError("Upload request");
@@ -535,7 +672,9 @@ export class WorkspaceService {
     }
 
     public async commitCheckpoint(user: AuthenticatedUser, input: CommitCheckpointInput): Promise<WorkspaceCheckpointDto> {
-        assertCanReadWorkspace(user);
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        const defaultPolicy = this.resolvePolicyForDepartment(user, policyCtx, input.departmentSlug);
+        assertCanReadWorkspace(user, defaultPolicy.isFrozen);
         this.assertStorageEnabled();
 
         const {
@@ -543,51 +682,136 @@ export class WorkspaceService {
             classifiedByPath,
             existingHashes,
             totalNewBytes,
-            inferredDept,
+            effectiveDept,
             inferredShotId,
             hasActiveAssetsClaim,
             shotsByCode
-        } = await this.validateAndMeasureFiles(user, input.files);
+        } = await this.validateAndMeasureFiles(user, input.files, input.departmentSlug, policyCtx);
 
-        const cleanDeleted: { classified: ClassifiedWorkspacePath }[] = [];
+        const cleanDeleted: { classified: ClassifiedWorkspacePath; baseVersion: number | undefined }[] = [];
+        const seenDeletePaths = new Set<string>();
+        for (const item of input.deletedFiles ?? []) {
+            const classified = classifyWorkspacePath(item.path, shotsByCode);
+            const delPolicy = this.resolvePolicyForDepartment(user, policyCtx, classified.departmentSlug ?? undefined);
+            assertCanWriteClassifiedPath(user, classified, hasActiveAssetsClaim, delPolicy);
+            if (!seenDeletePaths.has(classified.path)) {
+                seenDeletePaths.add(classified.path);
+                cleanDeleted.push({ classified, baseVersion: item.baseVersion });
+            }
+        }
         for (const rawDel of input.deletedPaths ?? []) {
             const classified = classifyWorkspacePath(rawDel, shotsByCode);
-            assertCanWriteClassifiedPath(user, classified, hasActiveAssetsClaim);
-            cleanDeleted.push({ classified });
+            const delPolicy = this.resolvePolicyForDepartment(user, policyCtx, classified.departmentSlug ?? undefined);
+            assertCanWriteClassifiedPath(user, classified, hasActiveAssetsClaim, delPolicy);
+            if (!seenDeletePaths.has(classified.path)) {
+                seenDeletePaths.add(classified.path);
+                cleanDeleted.push({ classified, baseVersion: undefined });
+            }
         }
 
         if (normalizedFiles.length === 0 && cleanDeleted.length === 0) {
             throw new UnprocessableError("Checkpoint must contain at least one file change or deletion.", ErrorCode.ValidationFailed);
         }
 
-        const canBypass = hasAtLeast(user.role, Role.Supervisor);
+        const effectivePolicy = this.resolvePolicyForDepartment(user, policyCtx, effectiveDept);
         let consumedRequestId: string | null = null;
-        if (!canBypass && totalNewBytes > workspaceDirectUploadLimitBytes) {
-            const approved =
-                input.uploadRequestId !== undefined && input.uploadRequestId !== null
-                    ? await this.findReusableApproval(user.id, input.uploadRequestId, normalizedFiles)
-                    : null;
-            if (approved === null) {
-                throw new ForbiddenError("Uploads larger than 25 MB require Department Supervisor approval first.");
+        if (!effectivePolicy.canBypassApproval && totalNewBytes > 0) {
+            const rollingUsed = await this.measureRollingUnapprovedBytes(user.id);
+            if (rollingUsed + totalNewBytes > effectivePolicy.directUploadLimitBytes) {
+                const approved =
+                    input.uploadRequestId !== undefined && input.uploadRequestId !== null
+                        ? await this.findReusableApproval(user.id, input.uploadRequestId, normalizedFiles)
+                        : null;
+                if (approved === null) {
+                    const limitMb = Math.round(effectivePolicy.directUploadLimitBytes / (1024 * 1024));
+                    throw new ForbiddenError(
+                        `Uploads larger than ${limitMb} MB (or 24h rolling quota) require Department Supervisor approval first.`
+                    );
+                }
+                consumedRequestId = approved.id;
             }
-            consumedRequestId = approved.id;
         }
 
-        // confirm every newly uploaded sha256 exists in R2 with the declared byte size
+        const promotedStagingKeys: string[] = [];
+        // verify uploaded bytes & sha256 in staging (or canonical for test storage), then promote into content-addressed store
         for (const file of normalizedFiles) {
             if (existingHashes.has(file.sha256)) {
                 continue;
             }
-            const meta = await this.storage.getMetadata(StorageBucket.Deliverables, syncStorageKeyForSha(file.sha256));
+            const canonicalKey = syncStorageKeyForSha(file.sha256);
+            const stagingKey = stagingStorageKeyForSha(user.id, file.sha256);
+            const stagingMeta = await this.storage.getMetadata(StorageBucket.Deliverables, stagingKey);
+            if (stagingMeta !== null) {
+                if (stagingMeta.sizeBytes !== file.sizeBytes) {
+                    await this.storage.deleteObject(StorageBucket.Deliverables, stagingKey).catch(() => undefined);
+                    throw new UnprocessableError(
+                        `Uploaded object for ${file.path} is size-mismatched in storage.`,
+                        ErrorCode.UploadMissing
+                    );
+                }
+                if (typeof this.storage.verifyObjectSha256 === "function" && file.sizeBytes <= serverVerifyShaMaxBytes) {
+                    const validHash = await this.storage.verifyObjectSha256(
+                        StorageBucket.Deliverables,
+                        stagingKey,
+                        file.sha256,
+                        file.sizeBytes
+                    );
+                    if (!validHash) {
+                        await this.storage.deleteObject(StorageBucket.Deliverables, stagingKey).catch(() => undefined);
+                        throw new UnprocessableError(`Uploaded content checksum mismatch for ${file.path}.`, ErrorCode.ValidationFailed);
+                    }
+                }
+                const canonicalExists = await this.storage.getMetadata(StorageBucket.Deliverables, canonicalKey);
+                if (canonicalExists !== null && canonicalExists.sizeBytes === file.sizeBytes) {
+                    await this.storage.deleteObject(StorageBucket.Deliverables, stagingKey).catch(() => undefined);
+                } else if (typeof this.storage.moveObject === "function") {
+                    await this.storage.moveObject(StorageBucket.Deliverables, stagingKey, canonicalKey);
+                } else {
+                    const bytes = await this.storage.getObject(StorageBucket.Deliverables, stagingKey);
+                    if (bytes === null) {
+                        throw new UnprocessableError(
+                            `Uploaded object for ${file.path} could not be read from staging.`,
+                            ErrorCode.UploadMissing
+                        );
+                    }
+                    await this.storage.putObject(StorageBucket.Deliverables, canonicalKey, bytes, file.contentType);
+                    await this.storage.deleteObject(StorageBucket.Deliverables, stagingKey).catch(() => undefined);
+                }
+                promotedStagingKeys.push(stagingKey);
+                continue;
+            }
+
+            const meta = await this.storage.getMetadata(StorageBucket.Deliverables, canonicalKey);
             if (meta === null || meta.sizeBytes !== file.sizeBytes) {
                 throw new UnprocessableError(
                     `Uploaded object for ${file.path} is missing or size-mismatched in storage.`,
                     ErrorCode.UploadMissing
                 );
             }
+            if (typeof this.storage.verifyObjectSha256 === "function" && file.sizeBytes <= serverVerifyShaMaxBytes) {
+                const validHash = await this.storage.verifyObjectSha256(
+                    StorageBucket.Deliverables,
+                    canonicalKey,
+                    file.sha256,
+                    file.sizeBytes
+                );
+                if (!validHash) {
+                    throw new UnprocessableError(`Uploaded content checksum mismatch for ${file.path}.`, ErrorCode.ValidationFailed);
+                }
+            }
         }
 
         const checkpointId = await this.database.transaction(async (transaction) => {
+            if (promotedStagingKeys.length > 0) {
+                await transaction
+                    .delete(deletedStorageObjects)
+                    .where(
+                        and(
+                            eq(deletedStorageObjects.bucket, StorageBucket.Deliverables),
+                            inArray(deletedStorageObjects.objectKey, promotedStagingKeys)
+                        )
+                    );
+            }
             if (consumedRequestId !== null) {
                 await transaction
                     .update(workspaceUploadRequests)
@@ -605,6 +829,7 @@ export class WorkspaceService {
                         sizeBytes: file.sizeBytes,
                         contentType: file.contentType,
                         storageKey: syncStorageKeyForSha(file.sha256),
+                        shaVerified: file.sizeBytes <= serverVerifyShaMaxBytes,
                         createdBy: user.id
                     })
                     .onConflictDoNothing();
@@ -613,7 +838,10 @@ export class WorkspaceService {
                     .select()
                     .from(workspaceEntries)
                     .where(eq(workspaceEntries.path, info.path))
-                    .limit(1);
+                    .limit(1)
+                    .for("update");
+                this.assertSingleEntryVersion(info.path, file.baseVersion, file.sha256, existingEntry, false);
+
                 const nextVersion = existingEntry !== undefined ? existingEntry.version + 1 : 1;
 
                 await transaction
@@ -658,10 +886,12 @@ export class WorkspaceService {
                     .select()
                     .from(workspaceEntries)
                     .where(eq(workspaceEntries.path, item.classified.path))
-                    .limit(1);
+                    .limit(1)
+                    .for("update");
                 if (existingEntry === undefined || existingEntry.isDeleted) {
                     continue;
                 }
+                this.assertSingleEntryVersion(item.classified.path, item.baseVersion, null, existingEntry, true);
                 const nextVersion = existingEntry.version + 1;
                 await transaction
                     .update(workspaceEntries)
@@ -680,8 +910,10 @@ export class WorkspaceService {
                 .insert(workspaceCheckpoints)
                 .values({
                     authorId: user.id,
-                    departmentSlug: input.departmentSlug ?? inferredDept ?? null,
+                    departmentSlug: normalizedFiles.length > 0 ? effectiveDept : (input.departmentSlug ?? null),
                     shotId: input.shotId ?? inferredShotId ?? null,
+                    uploadRequestId: consumedRequestId,
+                    newBytes: totalNewBytes,
                     message: input.message.trim() || "Workspace update",
                     files: checkpointFiles,
                     warnings: (input.warnings ?? []).slice(0, 30)
@@ -767,21 +999,448 @@ export class WorkspaceService {
         return { path: blendFile.path, url };
     }
 
+    public async pruneOrphanedObjects(): Promise<number> {
+        const cutoff = new Date(Date.now() - orphanGraceMs);
+        const [candidates, entryRows, submissionRows, openRequests] = await Promise.all([
+            this.database.select().from(workspaceObjects).where(lt(workspaceObjects.createdAt, cutoff)).limit(500),
+            this.database.select({ sha256: workspaceEntries.objectSha256 }).from(workspaceEntries),
+            this.database
+                .select({ files: workspaceCheckpoints.files })
+                .from(submissions)
+                .innerJoin(workspaceCheckpoints, eq(workspaceCheckpoints.id, submissions.checkpointId)),
+            this.database
+                .select({ manifest: workspaceUploadRequests.manifest })
+                .from(workspaceUploadRequests)
+                .where(
+                    inArray(workspaceUploadRequests.status, [WorkspaceUploadRequestStatus.Pending, WorkspaceUploadRequestStatus.Approved])
+                )
+        ]);
+
+        if (candidates.length === 0) {
+            return 0;
+        }
+
+        const keep = new Set<string>();
+        for (const row of entryRows) {
+            keep.add(row.sha256);
+        }
+        for (const row of submissionRows) {
+            for (const file of row.files) {
+                keep.add(file.sha256);
+            }
+        }
+        for (const req of openRequests) {
+            for (const file of req.manifest) {
+                keep.add(file.sha256);
+            }
+        }
+
+        const orphans = candidates.filter((obj) => !keep.has(obj.sha256));
+        if (orphans.length === 0) {
+            return 0;
+        }
+
+        const deleteAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const orphanShas = orphans.map((o) => o.sha256);
+        await this.database.transaction(async (transaction) => {
+            await transaction.delete(workspaceObjects).where(inArray(workspaceObjects.sha256, orphanShas));
+            await transaction.insert(deletedStorageObjects).values(
+                orphans.map((o) => ({
+                    bucket: StorageBucket.Deliverables,
+                    objectKey: o.storageKey,
+                    scheduledDeleteAt: deleteAt
+                }))
+            );
+        });
+        return orphans.length;
+    }
+
+    public async sweepDeletedStorageObjects(limit = 200): Promise<number> {
+        const now = new Date();
+        const due = await this.database
+            .select()
+            .from(deletedStorageObjects)
+            .where(lt(deletedStorageObjects.scheduledDeleteAt, now))
+            .limit(limit);
+        if (due.length === 0) {
+            return 0;
+        }
+        const purgedIds: string[] = [];
+        const mediaBucket: string = StorageBucket.Media;
+        for (const item of due) {
+            const bucket = item.bucket === mediaBucket ? StorageBucket.Media : StorageBucket.Deliverables;
+            if (!this.storage.isEnabled(bucket)) {
+                continue;
+            }
+            await this.storage.deleteObject(bucket, item.objectKey);
+            purgedIds.push(item.id);
+        }
+        if (purgedIds.length > 0) {
+            await this.database.delete(deletedStorageObjects).where(inArray(deletedStorageObjects.id, purgedIds));
+        }
+        return purgedIds.length;
+    }
+
+    public async verifyPendingLargeObjects(limit = 10): Promise<{ verified: number; quarantined: number }> {
+        if (!this.storage.isEnabled(StorageBucket.Deliverables) || typeof this.storage.verifyObjectSha256 !== "function") {
+            return { verified: 0, quarantined: 0 };
+        }
+        const pending = await this.database.select().from(workspaceObjects).where(eq(workspaceObjects.shaVerified, false)).limit(limit);
+        let verified = 0;
+        let quarantined = 0;
+        for (const obj of pending) {
+            const ok = await this.storage
+                .verifyObjectSha256(StorageBucket.Deliverables, obj.storageKey, obj.sha256, obj.sizeBytes)
+                .catch(() => false);
+            if (ok) {
+                await this.database.update(workspaceObjects).set({ shaVerified: true }).where(eq(workspaceObjects.sha256, obj.sha256));
+                verified += 1;
+                continue;
+            }
+            await this.storage.deleteObject(StorageBucket.Deliverables, obj.storageKey).catch(() => undefined);
+            await this.database.transaction(async (transaction) => {
+                await transaction
+                    .update(workspaceEntries)
+                    .set({ isDeleted: true, updatedAt: new Date() })
+                    .where(eq(workspaceEntries.objectSha256, obj.sha256));
+                await transaction.update(workspaceObjects).set({ shaVerified: true }).where(eq(workspaceObjects.sha256, obj.sha256));
+            });
+            quarantined += 1;
+        }
+        return { verified, quarantined };
+    }
+
+    public async getEffectiveHardMaxFileBytes(
+        user: AuthenticatedUser,
+        shot: Pick<ShotRecord, "departmentId" | "shotType">
+    ): Promise<number> {
+        const policyCtx = await this.loadPolicySnapshot(user.id);
+        const deptSlug =
+            shot.departmentId !== null
+                ? ((policyCtx.deptById.get(shot.departmentId)?.slug as DepartmentSlug | undefined) ?? shotTypeToDepartment[shot.shotType])
+                : shotTypeToDepartment[shot.shotType];
+        return this.resolvePolicyForDepartment(user, policyCtx, deptSlug).hardMaxFileBytes;
+    }
+
+    public async getPolicyOverview(): Promise<WorkspacePolicyOverviewDto> {
+        const studio = await this.ensureStudioSettings();
+        const [deptRows, pendingCountRows] = await Promise.all([
+            this.database.select().from(departments).orderBy(asc(departments.name)),
+            this.database
+                .select({ total: count() })
+                .from(workspaceUploadRequests)
+                .where(eq(workspaceUploadRequests.status, WorkspaceUploadRequestStatus.Pending))
+        ]);
+        const minBytes = 1024 * 1024;
+        const effectiveStudioHard = Math.max(minBytes, Math.min(this.serverHardMaxBytes, studio.hardMaxFileBytes));
+        const effectiveStudioDirect = Math.max(minBytes, Math.min(this.serverHardMaxBytes, studio.directUploadLimitBytes));
+        return {
+            serverHardMaxBytes: this.serverHardMaxBytes,
+            pendingUploadRequestCount: pendingCountRows[0]?.total ?? 0,
+            studio: {
+                directUploadLimitBytes: effectiveStudioDirect,
+                hardMaxFileBytes: effectiveStudioHard,
+                requiredBlenderVersion: studio.requiredBlenderVersion ?? null,
+                enforceLinkChecks: studio.enforceLinkChecks,
+                updatedAt: studio.updatedAt.toISOString()
+            },
+            departments: deptRows.map((dept) => this.toDepartmentPolicyDto(dept, effectiveStudioDirect, effectiveStudioHard))
+        };
+    }
+
+    public async updateStudioPolicy(actor: AuthenticatedUser, input: UpdateStudioPolicyInput): Promise<WorkspaceStudioPolicyDto> {
+        if (!hasAtLeast(actor.role, Role.Admin)) {
+            throw new ForbiddenError("Only studio admins may update global workspace limits and defaults.");
+        }
+        const current = await this.ensureStudioSettings();
+        if (input.directUploadLimitBytes !== undefined && input.directUploadLimitBytes > this.serverHardMaxBytes) {
+            throw new UnprocessableError(
+                `Direct upload limit cannot exceed server max (${Math.round(this.serverHardMaxBytes / (1024 * 1024))} MB).`,
+                ErrorCode.ValidationFailed
+            );
+        }
+        if (input.hardMaxFileBytes !== undefined && input.hardMaxFileBytes > this.serverHardMaxBytes) {
+            throw new UnprocessableError(
+                `Hard max file limit cannot exceed server ceiling (${Math.round(this.serverHardMaxBytes / (1024 * 1024))} MB).`,
+                ErrorCode.ValidationFailed
+            );
+        }
+        const nextDirect = input.directUploadLimitBytes ?? current.directUploadLimitBytes;
+        const nextHard = input.hardMaxFileBytes ?? current.hardMaxFileBytes;
+        const nextVersion = input.requiredBlenderVersion === undefined ? current.requiredBlenderVersion : input.requiredBlenderVersion;
+        const nextEnforce = input.enforceLinkChecks ?? current.enforceLinkChecks;
+
+        const [updated] = await this.database
+            .update(workspaceSettings)
+            .set({
+                directUploadLimitBytes: nextDirect,
+                hardMaxFileBytes: nextHard,
+                requiredBlenderVersion: nextVersion,
+                enforceLinkChecks: nextEnforce,
+                updatedAt: new Date()
+            })
+            .where(eq(workspaceSettings.id, 1))
+            .returning();
+        const saved = updated!;
+        return {
+            directUploadLimitBytes: saved.directUploadLimitBytes,
+            hardMaxFileBytes: saved.hardMaxFileBytes,
+            requiredBlenderVersion: saved.requiredBlenderVersion ?? null,
+            enforceLinkChecks: saved.enforceLinkChecks,
+            updatedAt: saved.updatedAt.toISOString()
+        };
+    }
+
+    public async updateDepartmentPolicy(
+        actor: AuthenticatedUser,
+        departmentId: string,
+        input: UpdateDepartmentPolicyInput
+    ): Promise<WorkspaceDepartmentPolicyDto> {
+        const [dept] = await this.database.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
+        if (dept === undefined) {
+            throw new NotFoundError("Department");
+        }
+        const studio = await this.ensureStudioSettings();
+        const isAdmin = hasAtLeast(actor.role, Role.Admin);
+        const deptSlug = dept.slug as DepartmentSlug;
+        if (!isAdmin) {
+            if (!hasAtLeast(actor.role, Role.Supervisor) || !supervisedDepartmentSlugsOf(actor).has(deptSlug)) {
+                throw new ForbiddenError("You can only update workspace policies for departments you supervise.");
+            }
+            const supervisorCap = Math.min(this.serverHardMaxBytes, studio.hardMaxFileBytes);
+            if (
+                input.directUploadLimitBytes !== undefined &&
+                input.directUploadLimitBytes !== null &&
+                input.directUploadLimitBytes > supervisorCap
+            ) {
+                throw new ForbiddenError("Only admins may set limits above the studio hard max ceiling.");
+            }
+            if (input.hardMaxFileBytes !== undefined && input.hardMaxFileBytes !== null && input.hardMaxFileBytes > supervisorCap) {
+                throw new ForbiddenError("Only admins may raise department hard limits above the studio hard max ceiling.");
+            }
+        }
+        if (
+            input.directUploadLimitBytes !== undefined &&
+            input.directUploadLimitBytes !== null &&
+            input.directUploadLimitBytes > this.serverHardMaxBytes
+        ) {
+            throw new UnprocessableError("Limit exceeds server ceiling.", ErrorCode.ValidationFailed);
+        }
+        if (input.hardMaxFileBytes !== undefined && input.hardMaxFileBytes !== null && input.hardMaxFileBytes > this.serverHardMaxBytes) {
+            throw new UnprocessableError("Hard max exceeds server ceiling.", ErrorCode.ValidationFailed);
+        }
+
+        const [updated] = await this.database
+            .update(departments)
+            .set({
+                ...(input.directUploadLimitBytes !== undefined ? { workspaceDirectUploadLimitBytes: input.directUploadLimitBytes } : {}),
+                ...(input.hardMaxFileBytes !== undefined ? { workspaceHardMaxFileBytes: input.hardMaxFileBytes } : {}),
+                ...(input.contributorsCanReadPeerWip !== undefined ? { contributorsCanReadPeerWip: input.contributorsCanReadPeerWip } : {}),
+                updatedAt: new Date()
+            })
+            .where(eq(departments.id, departmentId))
+            .returning();
+
+        const effectiveStudioHard = Math.max(1024 * 1024, Math.min(this.serverHardMaxBytes, studio.hardMaxFileBytes));
+        const effectiveStudioDirect = Math.max(1024 * 1024, Math.min(this.serverHardMaxBytes, studio.directUploadLimitBytes));
+        return this.toDepartmentPolicyDto(updated!, effectiveStudioDirect, effectiveStudioHard);
+    }
+
+    public async listUserPolicies(): Promise<WorkspaceUserPolicyDto[]> {
+        const rows = await this.database.select().from(workspaceUserPolicies);
+        return rows.map((row) => this.toUserPolicyDto(row));
+    }
+
+    public async updateUserPolicy(
+        actor: AuthenticatedUser,
+        targetUserId: string,
+        input: UpdateUserPolicyInput
+    ): Promise<WorkspaceUserPolicyDto> {
+        const [target] = await this.database.select().from(users).where(eq(users.id, targetUserId)).limit(1);
+        if (target === undefined) {
+            throw new NotFoundError("User");
+        }
+        if (actor.id === targetUserId && !hasAtLeast(actor.role, Role.Admin)) {
+            throw new ForbiddenError("You cannot modify your own workspace permissions or upload limits.");
+        }
+        if (target.role === Role.SuperAdmin && actor.role !== Role.SuperAdmin) {
+            throw new ForbiddenError("Only a super admin can change another super admin's workspace overrides.");
+        }
+        const studio = await this.ensureStudioSettings();
+        const isAdmin = hasAtLeast(actor.role, Role.Admin);
+        if (!isAdmin) {
+            if (!hasAtLeast(actor.role, Role.Supervisor) || !isHigherThan(actor.role, target.role)) {
+                throw new ForbiddenError("You can only manage workspace permissions for contributors below your role.");
+            }
+            if (input.writeAssetsAccess !== undefined || input.readAllDeptsAccess !== undefined) {
+                throw new ForbiddenError("Only admins may override Assets/ write or cross-department read permissions.");
+            }
+            const supervised = supervisedDepartmentSlugsOf(actor);
+            const supervisedContributorSpecs = new Set(
+                departmentDefinitions.filter((def) => supervised.has(def.slug)).flatMap((def) => def.contributorSpecialties)
+            );
+            const inSupervisedDept =
+                target.specialties.length === 0 || target.specialties.some((spec) => supervisedContributorSpecs.has(spec));
+            if (!inSupervisedDept) {
+                throw new ForbiddenError("You can only adjust workspace limits for contributors in your supervised department.");
+            }
+            const supervisorCap = Math.min(this.serverHardMaxBytes, studio.hardMaxFileBytes);
+            if (
+                input.directUploadLimitBytes !== undefined &&
+                input.directUploadLimitBytes !== null &&
+                input.directUploadLimitBytes > supervisorCap
+            ) {
+                throw new ForbiddenError("Only admins may set user limits above the studio hard max ceiling.");
+            }
+            if (input.hardMaxFileBytes !== undefined && input.hardMaxFileBytes !== null && input.hardMaxFileBytes > supervisorCap) {
+                throw new ForbiddenError("Only admins may set user hard limits above the studio hard max ceiling.");
+            }
+        }
+        if (
+            input.directUploadLimitBytes !== undefined &&
+            input.directUploadLimitBytes !== null &&
+            input.directUploadLimitBytes > this.serverHardMaxBytes
+        ) {
+            throw new UnprocessableError("Limit exceeds server ceiling.", ErrorCode.ValidationFailed);
+        }
+        if (input.hardMaxFileBytes !== undefined && input.hardMaxFileBytes !== null && input.hardMaxFileBytes > this.serverHardMaxBytes) {
+            throw new UnprocessableError("Hard max exceeds server ceiling.", ErrorCode.ValidationFailed);
+        }
+
+        const [existing] = await this.database
+            .select()
+            .from(workspaceUserPolicies)
+            .where(eq(workspaceUserPolicies.userId, targetUserId))
+            .limit(1);
+
+        const nextIsFrozen = input.isFrozen ?? existing?.isFrozen ?? false;
+        const nextWriteAssets = input.writeAssetsAccess ?? existing?.writeAssetsAccess ?? "inherit";
+        const nextBypassApproval = input.bypassApprovalAccess ?? existing?.bypassApprovalAccess ?? "inherit";
+        const nextReadAllDepts = input.readAllDeptsAccess ?? existing?.readAllDeptsAccess ?? "inherit";
+        const nextDirect =
+            input.directUploadLimitBytes === undefined ? (existing?.directUploadLimitBytes ?? null) : input.directUploadLimitBytes;
+        const nextHard = input.hardMaxFileBytes === undefined ? (existing?.hardMaxFileBytes ?? null) : input.hardMaxFileBytes;
+        const now = new Date();
+
+        const [saved] = await this.database
+            .insert(workspaceUserPolicies)
+            .values({
+                userId: targetUserId,
+                isFrozen: nextIsFrozen,
+                writeAssetsAccess: nextWriteAssets,
+                bypassApprovalAccess: nextBypassApproval,
+                readAllDeptsAccess: nextReadAllDepts,
+                directUploadLimitBytes: nextDirect,
+                hardMaxFileBytes: nextHard,
+                updatedBy: actor.id
+            })
+            .onConflictDoUpdate({
+                target: workspaceUserPolicies.userId,
+                set: {
+                    isFrozen: nextIsFrozen,
+                    writeAssetsAccess: nextWriteAssets,
+                    bypassApprovalAccess: nextBypassApproval,
+                    readAllDeptsAccess: nextReadAllDepts,
+                    directUploadLimitBytes: nextDirect,
+                    hardMaxFileBytes: nextHard,
+                    updatedBy: actor.id,
+                    updatedAt: now
+                }
+            })
+            .returning();
+
+        return this.toUserPolicyDto(saved!);
+    }
+
     private assertStorageEnabled(): void {
         if (!this.storage.isEnabled(StorageBucket.Deliverables)) {
             throw new ServiceUnavailableError("Cloudflare R2 deliverable storage is not configured on this server.");
         }
     }
 
+    private assertSingleEntryVersion(
+        filePath: string,
+        expectedBaseVersion: number | undefined,
+        candidateSha256: string | null,
+        existingEntry: WorkspaceEntryRecord | undefined,
+        isDelete: boolean
+    ): void {
+        if (expectedBaseVersion === undefined) {
+            return;
+        }
+        if (isDelete) {
+            if (existingEntry !== undefined && !existingEntry.isDeleted && existingEntry.version !== expectedBaseVersion) {
+                throw new ConflictError(
+                    `Delete conflict on ${filePath}: server is v${existingEntry.version}, local base is v${expectedBaseVersion}. Pull latest first.`
+                );
+            }
+            return;
+        }
+        if (existingEntry !== undefined && !existingEntry.isDeleted) {
+            if (expectedBaseVersion !== existingEntry.version && existingEntry.objectSha256 !== candidateSha256) {
+                throw new ConflictError(
+                    `Conflict on ${filePath}: remote is v${existingEntry.version}, your local base is v${expectedBaseVersion}. Pull latest changes first.`
+                );
+            }
+        } else if (existingEntry !== undefined && existingEntry.isDeleted) {
+            if (expectedBaseVersion !== 0 && expectedBaseVersion !== existingEntry.version) {
+                throw new ConflictError(
+                    `Conflict on ${filePath}: file was deleted remotely at v${existingEntry.version}. Pull latest changes first.`
+                );
+            }
+        }
+    }
+
+    private async assertNoEntryConflicts(
+        files: readonly WorkspaceManifestFileDto[],
+        deletions: readonly { readonly path: string; readonly baseVersion?: number | undefined }[]
+    ): Promise<void> {
+        const checked = [
+            ...files.filter((f) => f.baseVersion !== undefined).map((f) => f.path),
+            ...deletions.filter((d) => d.baseVersion !== undefined).map((d) => d.path)
+        ];
+        if (checked.length === 0) {
+            return;
+        }
+        const existingRows = await this.database
+            .select()
+            .from(workspaceEntries)
+            .where(inArray(workspaceEntries.path, [...new Set(checked)]));
+        const byPath = new Map(existingRows.map((row) => [row.path, row]));
+        for (const file of files) {
+            this.assertSingleEntryVersion(file.path, file.baseVersion, file.sha256, byPath.get(file.path), false);
+        }
+        for (const del of deletions) {
+            this.assertSingleEntryVersion(del.path, del.baseVersion, null, byPath.get(del.path), true);
+        }
+    }
+
+    private async measureRollingUnapprovedBytes(userId: string): Promise<number> {
+        const cutoff = new Date(Date.now() - requestLifetimeMs);
+        const rows = await this.database
+            .select({ newBytes: workspaceCheckpoints.newBytes })
+            .from(workspaceCheckpoints)
+            .where(
+                and(
+                    eq(workspaceCheckpoints.authorId, userId),
+                    isNull(workspaceCheckpoints.uploadRequestId),
+                    gte(workspaceCheckpoints.createdAt, cutoff)
+                )
+            );
+        return rows.reduce((sum, row) => sum + Math.max(0, row.newBytes), 0);
+    }
+
     private async validateAndMeasureFiles(
         user: AuthenticatedUser,
-        files: readonly WorkspaceManifestFileDto[]
+        files: readonly WorkspaceManifestFileDto[],
+        explicitDepartment: DepartmentSlug | undefined,
+        policyCtx: PolicySnapshot
     ): Promise<{
         readonly normalizedFiles: WorkspaceManifestFileDto[];
         readonly classifiedByPath: Map<string, ClassifiedWorkspacePath>;
         readonly existingHashes: Set<string>;
         readonly totalNewBytes: number;
-        readonly inferredDept: DepartmentSlug | null;
+        readonly effectiveDept: DepartmentSlug;
         readonly inferredShotId: string | null;
         readonly hasActiveAssetsClaim: boolean;
         readonly shotsByCode: Map<string, WorkspaceShotContext>;
@@ -817,7 +1476,7 @@ export class WorkspaceService {
 
         const classifiedByPath = new Map<string, ClassifiedWorkspacePath>();
         const normalizedFiles: WorkspaceManifestFileDto[] = [];
-        let inferredDept: DepartmentSlug | null = null;
+        const shotDepts = new Set<DepartmentSlug>();
         let inferredShotId: string | null = null;
 
         for (const rawFile of files) {
@@ -826,20 +1485,35 @@ export class WorkspaceService {
                 throw new UnprocessableError(`Duplicate workspace file in manifest: ${cleanPath}`, ErrorCode.ValidationFailed);
             }
             const classified = classifyWorkspacePath(cleanPath, shotsByCode);
-            assertCanWriteClassifiedPath(user, classified, hasActiveAssetsClaim);
+            const fileDeptSlug = classified.departmentSlug ?? DepartmentSlug.Assets;
+            const filePolicy = this.resolvePolicyForDepartment(user, policyCtx, fileDeptSlug);
+            assertCanWriteClassifiedPath(user, classified, hasActiveAssetsClaim, filePolicy);
+            if (rawFile.sizeBytes > filePolicy.hardMaxFileBytes) {
+                const maxMb = Math.round(filePolicy.hardMaxFileBytes / (1024 * 1024));
+                throw new ApplicationError(413, ErrorCode.PayloadTooLarge, `${cleanPath} exceeds maximum allowed file size (${maxMb} MB).`);
+            }
             classifiedByPath.set(cleanPath, classified);
             normalizedFiles.push({
                 path: cleanPath,
                 sha256: rawFile.sha256,
                 sizeBytes: rawFile.sizeBytes,
-                contentType: rawFile.contentType
+                contentType: rawFile.contentType,
+                ...(rawFile.baseVersion !== undefined ? { baseVersion: rawFile.baseVersion } : {})
             });
-            if (inferredDept === null && classified.departmentSlug !== null) {
-                inferredDept = classified.departmentSlug;
+            if (classified.departmentSlug !== null) {
+                shotDepts.add(classified.departmentSlug);
             }
             if (inferredShotId === null && classified.shot !== null) {
                 inferredShotId = classified.shot.id;
             }
+        }
+
+        // keep Assets/ uploads strictly routed to Assets supervisors even if client selects a shot dept
+        let effectiveDept = DepartmentSlug.Assets;
+        if (shotDepts.size === 1) {
+            effectiveDept = [...shotDepts][0]!;
+        } else if (shotDepts.size > 1) {
+            effectiveDept = explicitDepartment ?? [...shotDepts][0]!;
         }
 
         const uniqueHashes = [...new Set(normalizedFiles.map((item) => item.sha256))];
@@ -863,7 +1537,7 @@ export class WorkspaceService {
             classifiedByPath,
             existingHashes,
             totalNewBytes,
-            inferredDept,
+            effectiveDept,
             inferredShotId,
             hasActiveAssetsClaim,
             shotsByCode,
@@ -963,6 +1637,120 @@ export class WorkspaceService {
             updatedBy: updatedBy === null ? null : toUserSummary(updatedBy),
             createdAt: entry.createdAt.toISOString(),
             updatedAt: entry.updatedAt.toISOString()
+        };
+    }
+
+    public async assertNotFrozen(user: Pick<AuthenticatedUser, "id" | "role">): Promise<void> {
+        if (hasAtLeast(user.role, Role.SuperAdmin)) {
+            return;
+        }
+        const [policy] = await this.database
+            .select({ isFrozen: workspaceUserPolicies.isFrozen })
+            .from(workspaceUserPolicies)
+            .where(eq(workspaceUserPolicies.userId, user.id))
+            .limit(1);
+        if (policy?.isFrozen === true) {
+            throw new ForbiddenError("Your workspace sync access is currently frozen by studio staff.");
+        }
+    }
+
+    private async ensureStudioSettings(): Promise<WorkspaceSettingsRecord> {
+        const [existing] = await this.database.select().from(workspaceSettings).where(eq(workspaceSettings.id, 1)).limit(1);
+        if (existing !== undefined) {
+            return existing;
+        }
+        await this.database
+            .insert(workspaceSettings)
+            .values({
+                id: 1,
+                directUploadLimitBytes: workspaceDirectUploadLimitBytes,
+                hardMaxFileBytes: Math.max(1024 * 1024, this.serverHardMaxBytes),
+                requiredBlenderVersion: null,
+                enforceLinkChecks: false
+            })
+            .onConflictDoNothing();
+        const [created] = await this.database.select().from(workspaceSettings).where(eq(workspaceSettings.id, 1)).limit(1);
+        return created!;
+    }
+
+    private async loadPolicySnapshot(userId: string): Promise<PolicySnapshot> {
+        const [studio, userPolicyRows, deptRows] = await Promise.all([
+            this.ensureStudioSettings(),
+            this.database.select().from(workspaceUserPolicies).where(eq(workspaceUserPolicies.userId, userId)).limit(1),
+            this.database.select().from(departments).orderBy(asc(departments.name))
+        ]);
+        const deptBySlug = new Map<DepartmentSlug, DepartmentRecord>();
+        const deptById = new Map<string, DepartmentRecord>();
+        const readablePeerWipDepts = new Set<DepartmentSlug>();
+        for (const dept of deptRows) {
+            const slug = dept.slug as DepartmentSlug;
+            deptBySlug.set(slug, dept);
+            deptById.set(dept.id, dept);
+            if (dept.contributorsCanReadPeerWip) {
+                readablePeerWipDepts.add(slug);
+            }
+        }
+        return {
+            studio,
+            userPolicy: userPolicyRows[0] ?? null,
+            deptRows,
+            deptBySlug,
+            deptById,
+            readablePeerWipDepts
+        };
+    }
+
+    private resolvePolicyForDepartment(
+        user: Pick<AuthenticatedUser, "role" | "specialties">,
+        snapshot: PolicySnapshot,
+        departmentSlug?: DepartmentSlug
+    ): EffectiveWorkspacePolicy {
+        const dept = departmentSlug !== undefined ? snapshot.deptBySlug.get(departmentSlug) : undefined;
+        return resolveEffectiveWorkspacePolicy(user, {
+            serverHardMaxBytes: this.serverHardMaxBytes,
+            studioDirectLimitBytes: snapshot.studio.directUploadLimitBytes,
+            studioHardMaxBytes: snapshot.studio.hardMaxFileBytes,
+            deptDirectLimitBytes: dept?.workspaceDirectUploadLimitBytes ?? null,
+            deptHardMaxBytes: dept?.workspaceHardMaxFileBytes ?? null,
+            readablePeerWipDepts: snapshot.readablePeerWipDepts,
+            userPolicy: snapshot.userPolicy
+        });
+    }
+
+    private toDepartmentPolicyDto(
+        dept: DepartmentRecord,
+        studioDirectLimitBytes: number,
+        studioHardMaxBytes: number
+    ): WorkspaceDepartmentPolicyDto {
+        const minBytes = 1024 * 1024;
+        const effectiveHard = Math.max(minBytes, Math.min(this.serverHardMaxBytes, dept.workspaceHardMaxFileBytes ?? studioHardMaxBytes));
+        const effectiveDirect = Math.max(
+            minBytes,
+            Math.min(this.serverHardMaxBytes, dept.workspaceDirectUploadLimitBytes ?? studioDirectLimitBytes)
+        );
+        return {
+            departmentId: dept.id,
+            slug: dept.slug as DepartmentSlug,
+            name: dept.name,
+            directUploadLimitBytes: dept.workspaceDirectUploadLimitBytes ?? null,
+            hardMaxFileBytes: dept.workspaceHardMaxFileBytes ?? null,
+            effectiveDirectUploadLimitBytes: effectiveDirect,
+            effectiveHardMaxFileBytes: effectiveHard,
+            contributorsCanReadPeerWip: dept.contributorsCanReadPeerWip,
+            updatedAt: dept.updatedAt.toISOString()
+        };
+    }
+
+    private toUserPolicyDto(row: WorkspaceUserPolicyRecord): WorkspaceUserPolicyDto {
+        return {
+            userId: row.userId,
+            isFrozen: row.isFrozen,
+            writeAssetsAccess: row.writeAssetsAccess,
+            bypassApprovalAccess: row.bypassApprovalAccess,
+            readAllDeptsAccess: row.readAllDeptsAccess,
+            directUploadLimitBytes: row.directUploadLimitBytes ?? null,
+            hardMaxFileBytes: row.hardMaxFileBytes ?? null,
+            updatedAt: row.updatedAt.toISOString()
         };
     }
 

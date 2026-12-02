@@ -1,6 +1,8 @@
 import { Role, Specialty, type UserDto } from "@platform/contracts";
 import { describe, expect, it } from "vitest";
 import { buildQuery } from "@/Api/ApiClient";
+import { isVisible } from "@/Components/Layout/AppSidebar";
+import { navigationGroups } from "@/Components/Layout/Navigation";
 import {
     formatBytes,
     formatDate,
@@ -92,6 +94,14 @@ describe("roles", () => {
     it("compares ranks strictly", () => {
         expect(outranks(Role.Admin, Role.Supervisor)).toBe(true);
         expect(outranks(Role.Supervisor, Role.Supervisor)).toBe(false);
+    });
+
+    it("grants studio content access to all admins", () => {
+        const contentItem = navigationGroups.flatMap((group) => group.items).find((item) => item.href === "/studio/content");
+        expect(contentItem?.minimumRole).toBe(Role.Admin);
+        expect(isVisible(contentItem!, user(Role.Admin), false)).toBe(true);
+        expect(isVisible(contentItem!, user(Role.SuperAdmin), false)).toBe(true);
+        expect(isVisible(contentItem!, user(Role.Supervisor), false)).toBe(false);
     });
 });
 

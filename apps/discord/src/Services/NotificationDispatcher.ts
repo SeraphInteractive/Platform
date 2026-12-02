@@ -618,33 +618,42 @@ export class NotificationDispatcher {
                     notification.previewPaths.length > 0
                         ? `\n\n**Files (${notification.fileCount}):**\n${notification.previewPaths.map((p) => `- \`${plain(p, 110)}\``).join("\n")}`
                         : "";
-                const payload = message(
-                    panel(
-                        Accent.Warning,
-                        `**Large Workspace Upload Request (${sizeMb} MB)**`,
-                        `Requester: ${person(notification.requester, false)}\n` +
-                            `Department: **${plain(notification.departmentName)}**` +
-                            shotLabel +
-                            pathLines +
-                            noteLine,
-                        divider(),
-                        buttons(
-                            actionButton(`ws-upload:approve:${notification.requestId}`, "Approve Upload", ButtonStyle.Success),
-                            actionButton(`ws-upload:deny:${notification.requestId}`, "Deny", ButtonStyle.Danger)
-                        )
+                const container = panel(
+                    Accent.Warning,
+                    `**Large Workspace Upload Request (${sizeMb} MB)**`,
+                    `Requester: ${person(notification.requester, false)}\n` +
+                        `Department: **${plain(notification.departmentName)}**` +
+                        shotLabel +
+                        pathLines +
+                        noteLine +
+                        `\n\nReview online: ${this.webAppUrl}/studio/reviews?tab=uploads`,
+                    divider(),
+                    buttons(
+                        actionButton(`ws-upload:approve:${notification.requestId}`, "Approve Upload", ButtonStyle.Success),
+                        actionButton(`ws-upload:deny:${notification.requestId}`, "Deny", ButtonStyle.Danger)
                     )
                 );
+                const payload = message(container);
 
+                let delivered = 0;
                 for (const approverId of notification.approverDiscordIds) {
                     try {
                         const approver = await this.client.users.fetch(approverId);
                         await approver.send(payload);
+                        delivered += 1;
                     } catch (error: unknown) {
                         this.logger.warn(
                             { err: error, approverId, requestId: notification.requestId },
                             "failed to DM supervisor for large workspace upload request"
                         );
                     }
+                }
+                if (delivered === 0) {
+                    await this.sendDepartmentLogBySlug(
+                        notification.departmentSlug,
+                        container,
+                        "failed to send fallback department log for workspace upload request"
+                    );
                 }
                 return;
             }

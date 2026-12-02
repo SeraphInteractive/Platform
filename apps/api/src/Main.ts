@@ -20,7 +20,8 @@ async function main(): Promise<void> {
         services.claService,
         services.feedbackService,
         services.keyValueStore,
-        logger
+        logger,
+        services.workspaceService
     );
 
     let shuttingDown = false;
