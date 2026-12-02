@@ -72,13 +72,6 @@ export interface VerificationConfiguration {
     readonly turnstileSecretKey: string | undefined;
 }
 
-export interface ClusttaConfiguration {
-    readonly studioUrl: string | undefined;
-    readonly publicUrl: string | undefined;
-    readonly bridgeSecret: string | undefined;
-    readonly projectName: string;
-}
-
 export interface ApplicationConfiguration {
     readonly environment: RuntimeEnvironment;
     readonly server: ServerConfiguration;
@@ -90,7 +83,6 @@ export interface ApplicationConfiguration {
     readonly storage: StorageConfiguration;
     readonly email: EmailConfiguration;
     readonly verification: VerificationConfiguration;
-    readonly clustta: ClusttaConfiguration;
 }
 
 export function createConfiguration(environment: Environment): ApplicationConfiguration {
@@ -156,12 +148,6 @@ export function createConfiguration(environment: Environment): ApplicationConfig
         },
         verification: {
             turnstileSecretKey: environment.TURNSTILE_SECRET_KEY
-        },
-        clustta: {
-            studioUrl: environment.CLUSTTA_STUDIO_URL,
-            publicUrl: environment.CLUSTTA_PUBLIC_URL ?? environment.CLUSTTA_STUDIO_URL,
-            bridgeSecret: environment.CLUSTTA_BRIDGE_SECRET,
-            projectName: environment.CLUSTTA_PROJECT_NAME
         }
     };
 }

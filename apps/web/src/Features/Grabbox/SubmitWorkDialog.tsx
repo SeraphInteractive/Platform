@@ -22,10 +22,12 @@ import { Button } from "@/Components/Ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
-import { ClusttaConnectDialog } from "./ClusttaConnectDialog";
+
+const blendContentType = "application/octet-stream";
 
 interface WorkDraft {
     readonly video: File | null;
+    readonly blend: File | null;
     readonly notes: string;
 }
 
@@ -35,18 +37,28 @@ function videoProblem(video: File | null): string | null {
         : null;
 }
 
+function blendProblem(blend: File | null): string | null {
+    if (blend === null) {
+        return "Attach the .blend project file.";
+    }
+    return !blend.name.toLowerCase().endsWith(".blend") ? "The project file must be a .blend file." : null;
+}
+
 function validate(draft: WorkDraft): string | null {
     if (draft.video === null) {
         return "Attach the rendered video.";
     }
-    return videoProblem(draft.video) ?? problemOf(fieldRules.workNotes, draft.notes);
+    if (draft.blend === null) {
+        return "Attach the .blend project file.";
+    }
+    return videoProblem(draft.video) ?? blendProblem(draft.blend) ?? problemOf(fieldRules.workNotes, draft.notes);
 }
 
 export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
     const formId = useId();
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState<WorkDraft>({ video: null, notes: "" });
+    const [draft, setDraft] = useState<WorkDraft>({ video: null, blend: null, notes: "" });
     const [progress, setProgress] = useState<{ readonly label: string; readonly value: number } | null>(null);
 
     const isRevision = shot.submissions[0]?.status === SubmissionStatus.RevisionRequested;
@@ -65,9 +77,22 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
             await uploadToStorage(videoUpload, input.video, (value) => {
                 setProgress({ label: "Uploading video", value });
             });
+            if (input.blend === null) {
+                throw new Error("Missing project file (.blend).");
+            }
+            const blendUpload = await platformApi.requestDeliverableUpload(shot.id, {
+                kind: DeliverableKind.Blend,
+                fileName: input.blend.name,
+                contentType: blendContentType,
+                sizeBytes: input.blend.size
+            });
+            await uploadToStorage(blendUpload, input.blend, (value) => {
+                setProgress({ label: "Uploading project file", value });
+            });
             const notes = input.notes.trim();
             return platformApi.submitWork(shot.id, {
                 videoKey: videoUpload.key,
+                blendKey: blendUpload.key,
                 notes: notes.length === 0 ? null : notes
             });
         },
@@ -75,7 +100,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
             void queryClient.invalidateQueries({ queryKey: queryKeys.shot(shot.id) });
             void queryClient.invalidateQueries({ queryKey: queryKeys.shotsAll });
             toast.success(`Version ${submission.version} submitted for review.`);
-            setDraft({ video: null, notes: "" });
+            setDraft({ video: null, blend: null, notes: "" });
             setOpen(false);
         },
         onError: (error) => {
@@ -111,17 +136,12 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                 <DialogHeader>
                     <DialogTitle>{isRevision ? `Submit revision: ${shot.shotCode}` : `Submit work: ${shot.shotCode}`}</DialogTitle>
                     <DialogDescription>
-                        Push your .blend checkpoint in Clustta first (using relative-linked assets), then attach a compressed viewport
-                        preview video for supervisor QA.
+                        Attach your rendered video and Blender project file. Your work will be submitted for supervisor review.
                     </DialogDescription>
                 </DialogHeader>
-                <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2 text-xs">
-                    <span className="text-muted-foreground">Need credentials for Clustta Desktop?</span>
-                    <ClusttaConnectDialog size="xs" variant="outline" label="Connect Clustta" />
-                </div>
                 <form onSubmit={onSubmit} className="space-y-4">
                     <div className="space-y-2">
-                        <Label htmlFor={`${formId}-video`}>Rendered preview video</Label>
+                        <Label htmlFor={`${formId}-video`}>Rendered video</Label>
                         <FilePicker
                             id={`${formId}-video`}
                             file={draft.video}
@@ -134,6 +154,21 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                             }}
                         />
                         <p className="text-muted-foreground text-xs">Accepted formats: MP4, WebM, MOV.</p>
+                    </div>
+                    <div className="space-y-2">
+                        <Label htmlFor={`${formId}-blend`}>Project file (.blend)</Label>
+                        <FilePicker
+                            id={`${formId}-blend`}
+                            file={draft.blend}
+                            required
+                            accept=".blend"
+                            disabled={submit.isPending}
+                            invalid={draft.blend !== null && blendProblem(draft.blend) !== null}
+                            onChange={(blend) => {
+                                setDraft((current) => ({ ...current, blend }));
+                            }}
+                        />
+                        <p className="text-muted-foreground text-xs">Ensure all textures and assets are packed inside the .blend file.</p>
                     </div>
                     <RichTextInputField
                         id={`${formId}-notes`}
@@ -152,7 +187,9 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                             <Progress value={progress.value * 100} aria-label={progress.label} />
                         </div>
                     )}
-                    {problem !== null && draft.video !== null && <p className="text-destructive text-xs">{problem}</p>}
+                    {problem !== null && (draft.video !== null || draft.blend !== null) && (
+                        <p className="text-destructive text-xs">{problem}</p>
+                    )}
                     <DialogFooter>
                         <Button
                             type="button"

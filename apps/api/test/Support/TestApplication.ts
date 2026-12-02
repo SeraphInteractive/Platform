@@ -8,7 +8,6 @@ import postgres from "postgres";
 import type { FastifyInstance, LightMyRequestResponse } from "fastify";
 import { pino } from "pino";
 import { buildApplication } from "../../src/App.js";
-import type { ClusttaBridge } from "../../src/Modules/Clustta/ClusttaBridgeClient.js";
 import type { ApplicationConfiguration } from "../../src/Configuration/ApplicationConfiguration.js";
 import { createServiceContainer, type ServiceContainer } from "../../src/Composition/ServiceContainer.js";
 import { ClaStatus, initialTermsVersion, Specialty } from "@platform/contracts";
@@ -65,8 +64,7 @@ export const testConfiguration: ApplicationConfiguration = {
         deliverableMaxBytes: 100 * 1024 * 1024
     },
     email: { resendApiKey: undefined, from: undefined },
-    verification: { turnstileSecretKey: undefined },
-    clustta: { studioUrl: undefined, publicUrl: undefined, bridgeSecret: undefined, projectName: "Project Stairway" }
+    verification: { turnstileSecretKey: undefined }
 };
 
 export interface TestUser {
@@ -131,7 +129,7 @@ async function createTestDatabase(): Promise<TestDatabase> {
     };
 }
 
-export async function createTestContext(options: { readonly clusttaBridge?: ClusttaBridge } = {}): Promise<TestContext> {
+export async function createTestContext(): Promise<TestContext> {
     const testDatabase = await createTestDatabase();
     const database = testDatabase.database;
 
@@ -161,7 +159,7 @@ export async function createTestContext(options: { readonly clusttaBridge?: Clus
             dispose: () => testDatabase.close()
         },
         logger,
-        { raidMonitor: { debounceMs: 60_000, alertCooldownSeconds: 1 }, clusttaBridge: options.clusttaBridge }
+        { raidMonitor: { debounceMs: 60_000, alertCooldownSeconds: 1 } }
     );
     const application = await buildApplication(services, logger);
     await application.ready();

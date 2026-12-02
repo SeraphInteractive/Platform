@@ -118,17 +118,7 @@ const environmentObject = z.object({
         .number()
         .int()
         .min(1024)
-        .default(2 * 1024 * 1024 * 1024),
-    CLUSTTA_STUDIO_URL: z
-        .url({ protocol: /^https?$/u })
-        .optional()
-        .or(z.literal("").transform(() => undefined)),
-    CLUSTTA_PUBLIC_URL: z
-        .url({ protocol: /^https?$/u })
-        .optional()
-        .or(z.literal("").transform(() => undefined)),
-    CLUSTTA_BRIDGE_SECRET: optionalString,
-    CLUSTTA_PROJECT_NAME: z.string().trim().min(1).default("Project Stairway")
+        .default(2 * 1024 * 1024 * 1024)
 });
 
 export const databaseEnvironmentSchema = environmentObject.pick({

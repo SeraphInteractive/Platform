@@ -55,7 +55,5 @@ export const queryKeys = {
     feedbackSubjects: ["feedback", "subjects"] as const,
     feedbackSurveys: (subjectId: string) => ["feedback", "subjects", subjectId, "surveys"] as const,
     feedbackResults: (surveyId: string) => ["feedback", "surveys", surveyId] as const,
-    feedbackAll: ["feedback"] as const,
-    myClusttaPermissions: ["users", "me", "clustta-permissions"] as const,
-    clusttaPermissions: (userId: string) => ["users", userId, "clustta-permissions"] as const
+    feedbackAll: ["feedback"] as const
 };

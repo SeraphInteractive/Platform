@@ -28,13 +28,6 @@ import {
     dataEnvelope,
     departmentSchema,
     type AnnouncementPublishResultDto,
-    clusttaConnectResponseSchema,
-    clusttaPermissionsViewSchema,
-    clusttaRosterResponseSchema,
-    type ClusttaConnectResponseDto,
-    type ClusttaPermissionOverrideDto,
-    type ClusttaPermissionsViewDto,
-    type ClusttaRosterResponseDto,
     type DepartmentDto,
     type PublishAnnouncementDto,
     documentRevisionSchema,
@@ -236,8 +229,7 @@ export interface ShotQuery extends PageQuery {
 
 export interface SubmitWorkInput {
     readonly videoKey: string;
-    readonly blendKey?: string | null;
-    readonly clusttaCheckpointId?: string | null;
+    readonly blendKey: string;
     readonly notes: string | null;
 }
 
@@ -748,48 +740,6 @@ export class PlatformApi {
 
     public async positions(): Promise<PublicPositionsDto> {
         return (await request("/positions", dataEnvelope(publicPositionsSchema))).data;
-    }
-
-    public async issueClusttaConnectKey(includeDesktopToken = false): Promise<ClusttaConnectResponseDto> {
-        return (
-            await request("/users/me/clustta-connect", dataEnvelope(clusttaConnectResponseSchema), {
-                method: "POST",
-                query: includeDesktopToken ? { includeDesktopToken: true } : undefined
-            })
-        ).data;
-    }
-
-    public async clusttaRoster(search?: string): Promise<ClusttaRosterResponseDto> {
-        return (
-            await request("/clustta/roster", dataEnvelope(clusttaRosterResponseSchema), {
-                query: search !== undefined && search.trim().length > 0 ? { search: search.trim() } : undefined
-            })
-        ).data;
-    }
-
-    public async myClusttaPermissions(): Promise<ClusttaPermissionsViewDto> {
-        return (await request("/users/me/clustta-permissions", dataEnvelope(clusttaPermissionsViewSchema))).data;
-    }
-
-    public async getClusttaPermissions(userId: string): Promise<ClusttaPermissionsViewDto> {
-        return (await request(`/users/${segment(userId)}/clustta-permissions`, dataEnvelope(clusttaPermissionsViewSchema))).data;
-    }
-
-    public async updateClusttaPermissions(userId: string, input: ClusttaPermissionOverrideDto): Promise<ClusttaPermissionsViewDto> {
-        return (
-            await request(`/users/${segment(userId)}/clustta-permissions`, dataEnvelope(clusttaPermissionsViewSchema), {
-                method: "PUT",
-                body: input
-            })
-        ).data;
-    }
-
-    public async resetClusttaPermissions(userId: string): Promise<ClusttaPermissionsViewDto> {
-        return (
-            await request(`/users/${segment(userId)}/clustta-permissions`, dataEnvelope(clusttaPermissionsViewSchema), {
-                method: "DELETE"
-            })
-        ).data;
     }
 }
 

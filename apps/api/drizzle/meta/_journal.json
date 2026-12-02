@@ -197,6 +197,13 @@
       "when": 1796113225837,
       "tag": "0027_green_celestials",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796194176508,
+      "tag": "0028_nosy_titania",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { Actor } from "../../Common/Security/Principal.js";
@@ -37,7 +37,6 @@ export interface UserListQuery extends PaginationQuery {
     readonly role?: Role;
     readonly specialty?: Specialty | "none";
     readonly discordId?: string;
-    readonly search?: string;
 }
 
 export class UsersService {
@@ -104,15 +103,6 @@ export class UsersService {
             const trimmed = query.discordId.replace(/[<@!>]/g, "").trim();
             if (trimmed.length > 0) {
                 conditions.push(ilike(users.discordId, `%${trimmed}%`));
-            }
-        }
-        if (query.search !== undefined) {
-            const trimmed = query.search.trim().replace(/^@/u, "");
-            if (trimmed.length > 0) {
-                const match = or(ilike(users.discordUsername, `%${trimmed}%`), ilike(users.discordId, `%${trimmed}%`));
-                if (match !== undefined) {
-                    conditions.push(match);
-                }
             }
         }
         const whereClause = conditions.length === 0 ? undefined : and(...conditions);
