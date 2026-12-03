@@ -1,6 +1,7 @@
 import {
     DepartmentSlug,
     departmentDefinitions,
+    isBlockedWorkspaceExtension,
     type ShotType,
     shotTypeToDepartment,
     type WorkspaceAccessOverride,
@@ -73,6 +74,12 @@ export function normalizeWorkspacePath(rawPath: string): string {
     }
     if (isIgnoredWorkspacePath(normalized)) {
         throw new UnprocessableError(`Ignored file type is not allowed in workspace sync: ${normalized}`, ErrorCode.ValidationFailed);
+    }
+    if (isBlockedWorkspaceExtension(normalized)) {
+        throw new UnprocessableError(
+            `Blocked executable or unsafe file type is not allowed in workspace sync: ${normalized}`,
+            ErrorCode.ValidationFailed
+        );
     }
     return normalized;
 }

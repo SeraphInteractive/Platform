@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import http.server
 import json
 import os
@@ -127,29 +129,34 @@ def start_discord_loopback_login(web_base_url: str, api_base_url: str, on_comple
     global _ACTIVE_SERVER
 
     state = secrets.token_hex(16)
+    code_verifier = secrets.token_urlsafe(48)
+    code_challenge = base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
     result = _CallbackResult(state)
 
-    def _finish_with_code_or_token(code: str, direct_token: str, username: str, role: str) -> None:
-        if code:
-            exchanged = api.exchange_addon_code(api_base_url, code)
-            result.token = str(exchanged.get("token") or "")
-            result.username = str(exchanged.get("username") or username)
-            result.role = str(exchanged.get("role") or role)
-            if not result.token:
-                raise RuntimeError("Token exchange returned no token.")
-            return
-        result.token = direct_token
-        result.username = username
-        result.role = role
+    def _finish_with_code(code: str, username: str = "", role: str = "") -> None:
+        exchanged = api.exchange_addon_code(api_base_url, code, code_verifier)
+        result.token = str(exchanged.get("token") or "")
+        result.username = str(exchanged.get("username") or username)
+        result.role = str(exchanged.get("role") or role)
+        if not result.token:
+            raise RuntimeError("Token exchange returned no token.")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             return
 
+        def _send_html(self, status: int, title: str, body: str, show_steve: bool = False) -> None:
+            payload = _html_page(title, body, show_steve=show_steve)
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
         def do_OPTIONS(self):
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin", web_base_url)
-            self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
 
@@ -159,43 +166,7 @@ def start_discord_loopback_login(web_base_url: str, api_base_url: str, on_comple
                 self.send_response(404)
                 self.end_headers()
                 return
-            query = urllib.parse.parse_qs(parsed.query)
-            req_state = (query.get("state") or [""])[0]
-            code = (query.get("code") or [""])[0]
-            token = (query.get("token") or [""])[0]
-            username = (query.get("username") or [""])[0]
-            role = (query.get("role") or [""])[0]
-            if req_state != result.expected_state or (not code and not token):
-                payload = _html_page("Authorization failed", "Invalid state or missing authorization code. Return to Blender and try again.")
-                self.send_response(400)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-                result.error = "Invalid state or missing authorization code."
-                result.done.set()
-                return
-
-            try:
-                _finish_with_code_or_token(code, token, username, role)
-            except Exception as err:
-                payload = _html_page("Connection failed", str(err))
-                self.send_response(400)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-                result.error = str(err)
-                result.done.set()
-                return
-
-            payload = _html_page("Connected to Project Stairway", "You can close this tab and switch back to Blender.", show_steve=True)
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-            result.done.set()
+            self._send_html(405, "Authorization update required", "Submit authorization from the Project Stairway browser page (POST required).")
 
         def do_POST(self):
             parsed = urllib.parse.urlparse(self.path)
@@ -203,38 +174,65 @@ def start_discord_loopback_login(web_base_url: str, api_base_url: str, on_comple
                 self.send_response(404)
                 self.end_headers()
                 return
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            is_form = ctype == "application/x-www-form-urlencoded"
             try:
                 length = int(self.headers.get("Content-Length") or "0")
-                raw = self.rfile.read(min(length, 16384)).decode("utf-8")
-                body = json.loads(raw)
+                if length <= 0 or length > 16384:
+                    raise ValueError("Invalid request body length.")
+                raw = self.rfile.read(length).decode("utf-8")
+                if is_form:
+                    form = urllib.parse.parse_qs(raw, keep_blank_values=False)
+                    req_state = (form.get("state") or [""])[0]
+                    code = (form.get("code") or [""])[0]
+                    username = (form.get("username") or [""])[0]
+                    role = (form.get("role") or [""])[0]
+                else:
+                    body = json.loads(raw)
+                    req_state = str(body.get("state") or "")
+                    code = str(body.get("code") or "")
+                    username = str(body.get("username") or "")
+                    role = str(body.get("role") or "")
             except Exception:
-                self.send_response(400)
-                self.end_headers()
+                if is_form:
+                    self._send_html(400, "Authorization failed", "Malformed authorization payload. Return to Blender and try again.")
+                else:
+                    self.send_response(400)
+                    self.send_header("Access-Control-Allow-Origin", web_base_url)
+                    self.end_headers()
                 return
 
-            code = str(body.get("code") or "")
-            token = str(body.get("token") or "")
-            if body.get("state") != result.expected_state or (not code and not token):
-                self.send_response(400)
-                self.send_header("Access-Control-Allow-Origin", web_base_url)
-                self.end_headers()
+            if not req_state or not secrets.compare_digest(req_state, result.expected_state) or not code:
+                # keep waiting for the real browser post rather than letting a stray probe abort login
+                if is_form:
+                    self._send_html(400, "Authorization failed", "Invalid state or missing authorization code. Return to Blender and try again.")
+                else:
+                    self.send_response(400)
+                    self.send_header("Access-Control-Allow-Origin", web_base_url)
+                    self.end_headers()
                 return
 
             try:
-                _finish_with_code_or_token(code, token, str(body.get("username") or ""), str(body.get("role") or ""))
+                _finish_with_code(code, username, role)
             except Exception as err:
                 result.error = str(err)
-                self.send_response(400)
-                self.send_header("Access-Control-Allow-Origin", web_base_url)
-                self.end_headers()
+                if is_form:
+                    self._send_html(400, "Connection failed", str(err))
+                else:
+                    self.send_response(400)
+                    self.send_header("Access-Control-Allow-Origin", web_base_url)
+                    self.end_headers()
                 result.done.set()
                 return
 
-            self.send_response(200)
-            self.send_header("Access-Control-Allow-Origin", web_base_url)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(b'{"ok":true}')
+            if is_form:
+                self._send_html(200, "Connected to Project Stairway", "You can close this tab and switch back to Blender.", show_steve=True)
+            else:
+                self.send_response(200)
+                self.send_header("Access-Control-Allow-Origin", web_base_url)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
             result.done.set()
 
     with _ACTIVE_LOCK:
@@ -274,5 +272,8 @@ def start_discord_loopback_login(web_base_url: str, api_base_url: str, on_comple
     threading.Thread(target=serve_loop, daemon=True).start()
     threading.Thread(target=timeout_guard, daemon=True).start()
 
-    auth_url = f"{web_base_url.rstrip('/')}/profile/blender-authorize?port={port}&state={urllib.parse.quote(state)}"
+    auth_url = (
+        f"{web_base_url.rstrip('/')}/profile/blender-authorize"
+        f"?port={port}&state={urllib.parse.quote(state)}&code_challenge={urllib.parse.quote(code_challenge)}"
+    )
     webbrowser.open(auth_url)

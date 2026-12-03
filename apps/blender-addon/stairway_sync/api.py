@@ -61,7 +61,7 @@ def request_json(
 ) -> dict:
     root = normalize_base_url(base_url)
     url = f"{root}{path}"
-    headers = {"Accept": "application/json", "User-Agent": "ProjectStairwayBlenderAddon/0.2.1"}
+    headers = {"Accept": "application/json", "User-Agent": "ProjectStairwayBlenderAddon/0.2.2"}
     data = None
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -182,7 +182,7 @@ def download_presigned_file(url: str, dest_tmp_path: str, progress_cb=None) -> i
         raise ApiError(0, "Refusing non-HTTPS storage download URL.")
 
     def _attempt():
-        req = urllib.request.Request(url, headers={"User-Agent": "ProjectStairwayBlenderAddon/0.2.1"}, method="GET")
+        req = urllib.request.Request(url, headers={"User-Agent": "ProjectStairwayBlenderAddon/0.2.2"}, method="GET")
         total_written = 0
         with urllib.request.urlopen(req, timeout=UPLOAD_TIMEOUT_SECONDS, context=_ssl_context()) as resp:
             total_header = resp.headers.get("Content-Length")
@@ -201,8 +201,13 @@ def download_presigned_file(url: str, dest_tmp_path: str, progress_cb=None) -> i
     return _with_retries(_attempt)
 
 
-def exchange_addon_code(api_base_url: str, code: str) -> dict:
-    return request_json(api_base_url, "POST", "/api/v1/workspace/addon-token/exchange", payload={"code": code}).get("data", {})
+def exchange_addon_code(api_base_url: str, code: str, code_verifier: str) -> dict:
+    return request_json(
+        api_base_url,
+        "POST",
+        "/api/v1/workspace/addon-token/exchange",
+        payload={"code": code, "codeVerifier": code_verifier},
+    ).get("data", {})
 
 
 def get_session_me(api_base_url: str, token: str) -> dict:

@@ -10,7 +10,7 @@ import {
     type UserDto,
     type UserModerationRecordDto
 } from "@platform/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     AlertTriangle,
     ArrowRight,
@@ -19,6 +19,7 @@ import {
     Clock,
     Download,
     FolderOpen,
+    LogOut,
     Mail,
     ShieldAlert,
     ShieldCheck,
@@ -27,6 +28,8 @@ import {
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
+import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { CountdownTimer } from "@/Components/Common/CountdownTimer";
@@ -469,9 +472,31 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
 }
 
 function WorkspaceSection({ user }: { readonly user: UserDto }): ReactNode {
-    if (!hasAtLeast(user, Role.Contributor)) {
+    const queryClient = useQueryClient();
+    const eligible = hasAtLeast(user, Role.Contributor);
+    const sessions = useQuery({
+        queryKey: queryKeys.addonSessions,
+        queryFn: () => platformApi.addonSessions(),
+        enabled: eligible
+    });
+    const revokeAll = useMutation({
+        mutationFn: () => platformApi.revokeAddonSessions(),
+        onSuccess: (res) => {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.addonSessions });
+            toast.success(
+                res.revokedCount > 0 ? `Signed out ${res.revokedCount} Blender session(s).` : "No active Blender sessions to sign out."
+            );
+        },
+        onError: (err) => {
+            toast.error(describeError(err));
+        }
+    });
+
+    if (!eligible) {
         return null;
     }
+    const activeCount = sessions.data?.length ?? 0;
+
     return (
         <Section title="Studio workspace & Blender add-on">
             <Card>
@@ -482,6 +507,9 @@ function WorkspaceSection({ user }: { readonly user: UserDto }): ReactNode {
                             Keep shared Assets and your active shot folder synced under your local ~/Stairway/ directory, or browse and
                             upload files in the web workspace.
                         </p>
+                        {sessions.data !== undefined && (
+                            <p className="text-muted-foreground text-xs">Connected Blender sessions: {activeCount}</p>
+                        )}
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <Button asChild size="sm" variant="outline">
@@ -489,6 +517,15 @@ function WorkspaceSection({ user }: { readonly user: UserDto }): ReactNode {
                                 <Download />
                                 Download add-on (.zip)
                             </a>
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={activeCount === 0 || revokeAll.isPending}
+                            onClick={() => revokeAll.mutate()}
+                        >
+                            <LogOut />
+                            {revokeAll.isPending ? "Signing out..." : "Sign out Blender devices"}
                         </Button>
                         <Button asChild size="sm">
                             <Link href="/profile/files">

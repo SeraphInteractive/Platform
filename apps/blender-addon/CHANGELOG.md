@@ -4,6 +4,12 @@ Release notes for the Project Stairway Blender add-on (`stairway_sync`).
 
 ## Unreleased
 
+## v0.2.2-alpha.1 (2026-12-03)
+
+- Opened synced `.blend` scenes with Python auto-execution disabled (`use_scripts=False`) and added embedded script / scripted-driver warnings so Rigify UI rigs stay inspectable without running unknown scripts automatically.
+- Blocked symlinks and unsafe/executable file extensions (`.exe`, `.dll`, `.bat`, `.sh`, `.lnk`, etc.) from workspace sync and added `.blend` magic-header verification before upload.
+- Switched browser loopback sign-in to PKCE (`S256`) + POST callback handoff, removed legacy direct-token query callbacks, and deferred downloads of >256 MB workspace files until the background fingerprint check finishes.
+
 ## v0.2.1-alpha.1 (2026-12-03)
 
 - Added a `Department Task (Leads)` push target and task selector in `3. Save WIP Checkpoint` so supervisors and admins can upload starter scenes into any open task folder without claiming it first.

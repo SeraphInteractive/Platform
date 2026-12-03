@@ -18,6 +18,70 @@ export const workspaceIgnorePatterns: readonly string[] = [
     "desktop.ini"
 ];
 
+export const workspaceBlockedExtensions: readonly string[] = [
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".psm1",
+    ".psd1",
+    ".vbs",
+    ".vbe",
+    ".js",
+    ".jse",
+    ".mjs",
+    ".cjs",
+    ".wsf",
+    ".wsh",
+    ".msi",
+    ".msix",
+    ".msp",
+    ".scr",
+    ".com",
+    ".pif",
+    ".hta",
+    ".cpl",
+    ".jar",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".ksh",
+    ".csh",
+    ".appimage",
+    ".dmg",
+    ".pkg",
+    ".deb",
+    ".rpm",
+    ".apk",
+    ".run",
+    ".lnk",
+    ".url",
+    ".reg",
+    ".inf"
+];
+
+export function isBlockedWorkspaceExtension(rawPath: string): boolean {
+    const fileName = (rawPath.replace(/\\/gu, "/").split("/").pop() ?? "")
+        .trim()
+        .replace(/[. ]+$/u, "")
+        .toLowerCase();
+    return fileName.length > 0 && workspaceBlockedExtensions.some((ext) => fileName.endsWith(ext));
+}
+
+export const addonSessionSchema = z
+    .object({
+        id: uuidSchema,
+        createdAt: timestampSchema,
+        lastUsedAt: timestampSchema.nullable(),
+        expiresAt: timestampSchema
+    })
+    .meta({ id: "AddonSession" });
+
+export type AddonSessionDto = z.infer<typeof addonSessionSchema>;
+
 export enum WorkspaceRootKind {
     Assets = "assets",
     Shots = "shots"
@@ -46,6 +110,7 @@ export const workspaceEntrySchema = z
         sizeBytes: z.number().int().nonnegative(),
         version: z.number().int().positive(),
         isDeleted: z.boolean(),
+        shaVerified: z.boolean().default(true),
         updatedBy: userSummarySchema.nullable(),
         createdAt: timestampSchema,
         updatedAt: timestampSchema

@@ -632,4 +632,92 @@ describe("shot grab-box", () => {
         expect(validClaim.statusCode).toBe(200);
         expect(json<Envelope<{ status: string }>>(validClaim).data.status).toBe(ShotStatus.Claimed);
     });
+
+    it("prevents submitting another claimant's leftover Pending upload or invalid .blend signature", async () => {
+        const supervisor = await context.createUser(Role.Supervisor, { specialties: [Specialty.AnimationSupervisor] });
+        const artistA = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        const artistB = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        await context.signCla(artistA);
+        await context.signCla(artistB);
+
+        const shotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: supervisor.headers,
+            payload: { sceneNumber: 9, shotCode: "SC09-010", title: "Ownership lock", difficultyTier: "easy", seniorPriorityHours: 0 }
+        });
+        const lockShotId = json<Envelope<{ id: string }>>(shotRes).data.id;
+
+        const claimARes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/claim`,
+            headers: artistA.headers
+        });
+        expect(claimARes.statusCode).toBe(200);
+        const upARes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/uploads`,
+            headers: artistA.headers,
+            payload: { kind: "blend", fileName: "shot.blend", contentType: "application/octet-stream", sizeBytes: 1024 }
+        });
+        expect(upARes.statusCode).toBe(201);
+        const upA = json<Envelope<{ key: string }>>(upARes).data;
+        context.storage.store(StorageBucket.Deliverables, upA.key, 1024, "application/octet-stream");
+        const relARes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/release`,
+            headers: artistA.headers,
+            payload: { reason: "reassigned" }
+        });
+        expect(relARes.statusCode).toBe(200);
+
+        // artistB claims next and tries to hijack artistA's leftover Pending/<shot>/shot.blend
+        const claimBRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/claim`,
+            headers: artistB.headers
+        });
+        expect(claimBRes.statusCode).toBe(200);
+        const hijackAttempt = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/submissions`,
+            headers: artistB.headers,
+            payload: { blendKey: upA.key }
+        });
+        expect(hijackAttempt.statusCode).toBe(422);
+
+        // minting a fresh upload for the same clean Pending path clears artistA's stale file first
+        const upBRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/uploads`,
+            headers: artistB.headers,
+            payload: { kind: "blend", fileName: "shot.blend", contentType: "application/octet-stream", sizeBytes: 1024 }
+        });
+        expect(upBRes.statusCode).toBe(201);
+        const upB = json<Envelope<{ key: string }>>(upBRes).data;
+        expect(upB.key).toBe(upA.key);
+        expect(await context.storage.getMetadata(StorageBucket.Deliverables, upB.key)).toBeNull();
+
+        // invalid .blend signature (e.g. an executable disguised as .blend) is rejected
+        const fakeBlend = Buffer.from("MZ\x90\x00not_blender");
+        context.storage.store(StorageBucket.Deliverables, upB.key, fakeBlend.length, "application/octet-stream", fakeBlend);
+        const badSig = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/submissions`,
+            headers: artistB.headers,
+            payload: { blendKey: upB.key }
+        });
+        expect(badSig.statusCode).toBe(422);
+
+        // uploading a genuine .blend header succeeds cleanly
+        const realBlend = Buffer.from("BLENDER17-01v050_VALID");
+        context.storage.store(StorageBucket.Deliverables, upB.key, realBlend.length, "application/octet-stream", realBlend);
+        const okSub = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lockShotId}/submissions`,
+            headers: artistB.headers,
+            payload: { blendKey: upB.key }
+        });
+        expect(okSub.statusCode).toBe(201);
+    });
 });

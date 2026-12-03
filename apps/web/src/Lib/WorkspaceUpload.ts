@@ -1,4 +1,5 @@
 import {
+    isBlockedWorkspaceExtension,
     shotTypeToDepartment,
     type DepartmentSlug,
     type ShotDto,
@@ -40,6 +41,29 @@ export function normalizeSubfolder(raw: string): string {
     return raw.replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "");
 }
 
+async function assertSafeWorkspaceFile(file: File): Promise<void> {
+    if (isBlockedWorkspaceExtension(file.name)) {
+        throw new Error(`Executable or unsafe file type is blocked from workspace sync: ${file.name}`);
+    }
+    if (file.name.toLowerCase().endsWith(".blend")) {
+        const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+        const isRaw =
+            head.length >= 12 &&
+            head[0] === 0x42 &&
+            head[1] === 0x4c &&
+            head[2] === 0x45 &&
+            head[3] === 0x4e &&
+            head[4] === 0x44 &&
+            head[5] === 0x45 &&
+            head[6] === 0x52;
+        const isGzip = head.length >= 3 && head[0] === 0x1f && head[1] === 0x8b && head[2] === 0x08;
+        const isZstd = head.length >= 4 && head[0] === 0x28 && head[1] === 0xb5 && head[2] === 0x2f && head[3] === 0xfd;
+        if (!isRaw && !isGzip && !isZstd) {
+            throw new Error(`Invalid Blender (.blend) file header: ${file.name}`);
+        }
+    }
+}
+
 export async function buildWorkspaceManifestFiles(
     files: readonly File[],
     targetPrefix: string,
@@ -54,6 +78,7 @@ export async function buildWorkspaceManifestFiles(
 
     for (let i = 0; i < files.length; i++) {
         const file = files[i]!;
+        await assertSafeWorkspaceFile(file);
         onFileHashed?.(i, files.length, file);
         const sha256 = await sha256File(file);
         const relPath = cleanSub.length > 0 ? `${cleanPrefix}/${cleanSub}/${file.name}` : `${cleanPrefix}/${file.name}`;

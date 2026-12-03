@@ -67,6 +67,7 @@ import {
 } from "../../Infrastructure/Notifications/Notification.js";
 import { StorageBucket, type CompletedMultipartPart, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
 import { toUserSummary } from "../Users/UserPresenter.js";
+import { matchesDeliverableKind } from "../Uploads/MagicBytes.js";
 import { tierDaysOf } from "../Shots/DeliverablePolicy.js";
 import {
     assertCanReadWorkspace,
@@ -234,6 +235,7 @@ export class WorkspaceService {
             this.database
                 .select({
                     entry: workspaceEntries,
+                    shaVerified: workspaceObjects.shaVerified,
                     updatedBy: {
                         id: users.id,
                         discordId: users.discordId,
@@ -242,6 +244,7 @@ export class WorkspaceService {
                     }
                 })
                 .from(workspaceEntries)
+                .leftJoin(workspaceObjects, eq(workspaceObjects.sha256, workspaceEntries.objectSha256))
                 .leftJoin(users, eq(users.id, workspaceEntries.updatedBy))
                 .where(entryConditions.length > 0 ? and(...entryConditions) : undefined)
                 .orderBy(workspaceEntries.path),
@@ -321,7 +324,7 @@ export class WorkspaceService {
             canWriteAssets: manifestPolicy.canWriteAssets || (isSupervisor && manifestPolicy.writeAssetsOverride !== "deny"),
             canReadAllDepts: manifestPolicy.canReadAllDepts,
             isFrozen: manifestPolicy.isFrozen,
-            entries: visibleEntries.map((row) => this.toEntryDto(row.entry, row.updatedBy)),
+            entries: visibleEntries.map((row) => this.toEntryDto(row.entry, row.updatedBy, row.shaVerified ?? true)),
             checkpoints: visibleCheckpoints.map((row) => this.toCheckpointDto(row.checkpoint, row.author)),
             uploadRequests: requestRows,
             activeClaims: claimRows.map((row) => toShotDto(row.shot, row.claimer, this.storage))
@@ -344,8 +347,9 @@ export class WorkspaceService {
 
         const [rows, shotMetaRows] = await Promise.all([
             this.database
-                .select()
+                .select({ entry: workspaceEntries, shaVerified: workspaceObjects.shaVerified })
                 .from(workspaceEntries)
+                .leftJoin(workspaceObjects, eq(workspaceObjects.sha256, workspaceEntries.objectSha256))
                 .where(and(inArray(workspaceEntries.path, normalized), eq(workspaceEntries.isDeleted, false))),
             policy.canReadAllDepts
                 ? Promise.resolve([])
@@ -353,15 +357,19 @@ export class WorkspaceService {
         ]);
         const shotsById = new Map(shotMetaRows.map((row) => [row.id, { claimedBy: row.claimedBy, status: row.status }]));
 
-        const byPath = new Map(rows.map((row) => [row.path, row]));
+        const byPath = new Map(rows.map((row) => [row.entry.path, row]));
         const items: { path: string; sha256: string; sizeBytes: number; url: string }[] = [];
         for (const entryPath of normalized) {
-            const entry = byPath.get(entryPath);
-            if (entry === undefined) {
+            const row = byPath.get(entryPath);
+            if (row === undefined) {
                 throw new NotFoundError(`Workspace file ${entryPath}`);
             }
+            const { entry, shaVerified } = row;
             if (!policy.canReadAllDepts && !canReadWorkspaceEntry(user, entry, shotsById, policy)) {
                 throw new ForbiddenError(`You cannot download unapproved shot files outside your active claims (${entryPath}).`);
+            }
+            if (shaVerified === false) {
+                throw new ConflictError(`${entryPath} is still verifying its upload fingerprint. Try downloading again in a moment.`);
             }
             const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
             const url = await this.storage.createDownloadUrl(
@@ -762,6 +770,7 @@ export class WorkspaceService {
                         throw new UnprocessableError(`Uploaded content checksum mismatch for ${file.path}.`, ErrorCode.ValidationFailed);
                     }
                 }
+                await this.assertValidBlendUpload(file.path, stagingKey, file.sizeBytes);
                 const canonicalExists = await this.storage.getMetadata(StorageBucket.Deliverables, canonicalKey);
                 if (canonicalExists !== null && canonicalExists.sizeBytes === file.sizeBytes) {
                     await this.storage.deleteObject(StorageBucket.Deliverables, stagingKey).catch(() => undefined);
@@ -800,6 +809,7 @@ export class WorkspaceService {
                     throw new UnprocessableError(`Uploaded content checksum mismatch for ${file.path}.`, ErrorCode.ValidationFailed);
                 }
             }
+            await this.assertValidBlendUpload(file.path, canonicalKey, file.sizeBytes);
         }
 
         const checkpointId = await this.database.transaction(async (transaction) => {
@@ -941,6 +951,13 @@ export class WorkspaceService {
             .leftJoin(users, eq(users.id, workspaceCheckpoints.authorId))
             .where(eq(workspaceCheckpoints.id, checkpointId))
             .limit(1);
+
+        if (normalizedFiles.some((file) => !existingHashes.has(file.sha256) && file.sizeBytes > serverVerifyShaMaxBytes)) {
+            // kick off checksum verification immediately instead of waiting for the 10-min sweep
+            setImmediate(() => {
+                void this.verifyPendingLargeObjects(10).catch(() => undefined);
+            });
+        }
 
         return this.toCheckpointDto(row!.checkpoint, row!.author);
     }
@@ -1625,7 +1642,7 @@ export class WorkspaceService {
         };
     }
 
-    private toEntryDto(entry: WorkspaceEntryRecord, updatedBy: UserSummaryRow | null): WorkspaceEntryDto {
+    private toEntryDto(entry: WorkspaceEntryRecord, updatedBy: UserSummaryRow | null, shaVerified = true): WorkspaceEntryDto {
         return {
             path: entry.path,
             rootKind: entry.rootKind,
@@ -1635,10 +1652,25 @@ export class WorkspaceService {
             sizeBytes: entry.sizeBytes,
             version: entry.version,
             isDeleted: entry.isDeleted,
+            shaVerified,
             updatedBy: updatedBy === null ? null : toUserSummary(updatedBy),
             createdAt: entry.createdAt.toISOString(),
             updatedAt: entry.updatedAt.toISOString()
         };
+    }
+
+    private async assertValidBlendUpload(filePath: string, storageKey: string, sizeBytes: number): Promise<void> {
+        if (!filePath.toLowerCase().endsWith(".blend") || sizeBytes <= 0 || typeof this.storage.getObject !== "function") {
+            return;
+        }
+        const header = await this.storage.getObject(StorageBucket.Deliverables, storageKey, 65536);
+        if (header === null || !(await matchesDeliverableKind(header, "blend"))) {
+            await this.storage.deleteObject(StorageBucket.Deliverables, storageKey).catch(() => undefined);
+            throw new UnprocessableError(
+                `${filePath} does not match a valid Blender (.blend) file header.`,
+                ErrorCode.UnsupportedMediaType
+            );
+        }
     }
 
     public async assertNotFrozen(user: Pick<AuthenticatedUser, "id" | "role">): Promise<void> {

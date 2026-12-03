@@ -1,3 +1,6 @@
+import type { Transform } from "node:stream";
+import { constants as zlibConstants, createGunzip, createZstdDecompress } from "node:zlib";
+
 function hasPrefix(buffer: Buffer, bytes: readonly number[]): boolean {
     if (buffer.length < bytes.length) {
         return false;
@@ -167,7 +170,58 @@ export function findUnsupportedVideoCodec(buffer: Buffer | null): string | null 
     return scanIsoBmffVideoCodecs(buffer, 0, buffer.length, 0);
 }
 
-export function matchesDeliverableKind(buffer: Buffer | null, kind: "video" | "blend"): boolean {
+function decompressPrefix(buffer: Buffer, factory: () => Transform): Promise<Buffer> {
+    return new Promise((resolve) => {
+        const stream = factory();
+        const chunks: Buffer[] = [];
+        let collected = 0;
+        let done = false;
+        const finish = (): void => {
+            if (done) {
+                return;
+            }
+            done = true;
+            resolve(Buffer.concat(chunks));
+        };
+        stream.on("data", (chunk: Buffer) => {
+            chunks.push(chunk);
+            collected += chunk.length;
+            if (collected >= 64) {
+                finish();
+                // stop early so corrupted/crafted streams cannot blow memory
+                stream.destroy();
+            }
+        });
+        stream.on("error", finish);
+        stream.on("end", finish);
+        stream.on("close", finish);
+        stream.end(buffer);
+    });
+}
+
+function isRawBlendHeader(buffer: Buffer): boolean {
+    return buffer.length >= 12 && buffer.toString("ascii", 0, 7) === "BLENDER";
+}
+
+export async function isValidBlendHeader(buffer: Buffer | null): Promise<boolean> {
+    if (buffer === null || buffer.length < 4) {
+        return false;
+    }
+    if (isRawBlendHeader(buffer)) {
+        return true;
+    }
+    if (hasPrefix(buffer, [0x1f, 0x8b, 0x08])) {
+        const out = await decompressPrefix(buffer, () => createGunzip({ flush: zlibConstants.Z_SYNC_FLUSH }));
+        return isRawBlendHeader(out);
+    }
+    if (hasPrefix(buffer, [0x28, 0xb5, 0x2f, 0xfd])) {
+        const out = await decompressPrefix(buffer, () => createZstdDecompress());
+        return isRawBlendHeader(out);
+    }
+    return false;
+}
+
+export async function matchesDeliverableKind(buffer: Buffer | null, kind: "video" | "blend"): Promise<boolean> {
     if (buffer === null || buffer.length === 0) {
         return false;
     }
@@ -175,8 +229,7 @@ export function matchesDeliverableKind(buffer: Buffer | null, kind: "video" | "b
         return isIsoBmff(buffer) || isWebm(buffer) || isQuickTime(buffer);
     }
     if (kind === "blend") {
-        // blender formats vary across versions and compression methods
-        return true;
+        return isValidBlendHeader(buffer);
     }
     return false;
 }

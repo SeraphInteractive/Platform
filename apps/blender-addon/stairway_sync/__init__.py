@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Project Stairway Sync",
     "author": "Seraph Interactive",
-    "version": (0, 2, 1),
+    "version": (0, 2, 2),
     "blender": (4, 0, 0),
     "location": "View3D > Sidebar > Stairway",
     "description": "Sync shared Assets and Shots under a unified workspace directory with external link guards.",

@@ -91,8 +91,8 @@ export async function assertDeliverable(
         ]);
     }
 
-    const header = await storage.getObject(StorageBucket.Deliverables, key, 512);
-    if (!matchesDeliverableKind(header, kind)) {
+    const header = await storage.getObject(StorageBucket.Deliverables, key, kind === DeliverableKind.Blend ? 65536 : 512);
+    if (!(await matchesDeliverableKind(header, kind))) {
         throw new UnprocessableError(`${field} does not match the required ${kind} format.`, ErrorCode.UploadMissing, [
             { path: `body.${field}`, message: "invalid file signature" }
         ]);

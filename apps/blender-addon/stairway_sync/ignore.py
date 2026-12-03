@@ -22,6 +22,58 @@ IGNORED_SUFFIXES = (
     ".swp",
 )
 
+BLOCKED_EXTENSIONS = frozenset({
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".bat",
+    ".cmd",
+    ".ps1",
+    ".psm1",
+    ".psd1",
+    ".vbs",
+    ".vbe",
+    ".js",
+    ".jse",
+    ".mjs",
+    ".cjs",
+    ".wsf",
+    ".wsh",
+    ".msi",
+    ".msix",
+    ".msp",
+    ".scr",
+    ".com",
+    ".pif",
+    ".hta",
+    ".cpl",
+    ".jar",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".ksh",
+    ".csh",
+    ".appimage",
+    ".dmg",
+    ".pkg",
+    ".deb",
+    ".rpm",
+    ".apk",
+    ".run",
+    ".lnk",
+    ".url",
+    ".reg",
+    ".inf",
+})
+
+
+def is_blocked_extension(rel_posix_path: str) -> bool:
+    name = rel_posix_path.replace("\\", "/").split("/")[-1].strip().rstrip(". ").lower()
+    if not name:
+        return False
+    return any(name.endswith(ext) for ext in BLOCKED_EXTENSIONS)
+
 
 def load_ignore_patterns(workspace_root: str) -> tuple[str, ...]:
     ignore_file = os.path.join(workspace_root, ".stairwayignore")
@@ -74,7 +126,12 @@ def normalize_workspace_relpath(raw_path: str) -> str:
 def safe_local_path(workspace_root: str, rel_posix_path: str) -> str:
     rel = normalize_workspace_relpath(rel_posix_path)
     root_real = os.path.realpath(os.path.abspath(workspace_root))
-    target = os.path.realpath(os.path.join(root_real, *rel.split("/")))
+    probe = root_real
+    for part in rel.split("/"):
+        probe = os.path.join(probe, part)
+        if os.path.islink(probe):
+            raise ValueError(f"Symlinks are blocked in workspace: {rel_posix_path}")
+    target = os.path.realpath(probe)
     if target != root_real and not target.startswith(root_real + os.sep):
         raise ValueError(f"path escapes workspace root: {rel_posix_path}")
     return target

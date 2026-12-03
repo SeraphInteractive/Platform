@@ -1,4 +1,5 @@
 import {
+    addonSessionSchema,
     DepartmentSlug,
     updateWorkspaceDepartmentPolicySchema,
     updateWorkspaceStudioPolicySchema,
@@ -31,7 +32,7 @@ import {
 } from "../../Common/Security/Authorization.js";
 import type { ServiceContainer } from "../../Composition/ServiceContainer.js";
 import { ErrorCode, ForbiddenError, UnauthorizedError } from "../../Common/Errors/ApplicationError.js";
-import { generateSecret, sha256Hex } from "../../Common/Security/Secrets.js";
+import { generateSecret, pkceChallengePattern, pkceVerifierPattern, sha256Hex, verifyPkceS256 } from "../../Common/Security/Secrets.js";
 import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import { buildAddonZipBuffer } from "./AddonArchive.js";
 import { addonArchiveFilename } from "./AddonBundle.js";
@@ -120,8 +121,11 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
             config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Workspace"],
-                summary: "Issue a short-lived one-time code for loopback exchange into a scoped add-on token.",
+                summary: "Issue a short-lived one-time PKCE-bound code for loopback exchange into a scoped add-on token.",
                 security,
+                body: z.object({
+                    codeChallenge: z.string().regex(pkceChallengePattern)
+                }),
                 response: {
                     200: dataEnvelope(z.object({ code: z.string(), expiresAt: z.iso.datetime() })),
                     ...errorResponses
@@ -134,7 +138,11 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
             await workspaceService.assertNotFrozen(user);
             const code = generateSecret("adc_");
             const expiresAt = new Date(Date.now() + addonCodeTtlSeconds * 1000);
-            await keyValueStore.set(`addon-code:${sha256Hex(code)}`, JSON.stringify({ userId: user.id }), addonCodeTtlSeconds);
+            await keyValueStore.set(
+                `addon-code:${sha256Hex(code)}`,
+                JSON.stringify({ userId: user.id, codeChallenge: request.body.codeChallenge }),
+                addonCodeTtlSeconds
+            );
             void reply.header("Cache-Control", "private, no-store");
             return { data: { code, expiresAt: expiresAt.toISOString() } };
         }
@@ -146,8 +154,11 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
             config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Workspace"],
-                summary: "Exchange a single-use add-on code for a scoped workspace bearer token.",
-                body: z.object({ code: z.string().min(8).max(200) }),
+                summary: "Exchange a single-use add-on code + PKCE verifier for a scoped workspace bearer token.",
+                body: z.object({
+                    code: z.string().min(8).max(200),
+                    codeVerifier: z.string().regex(pkceVerifierPattern)
+                }),
                 response: {
                     200: dataEnvelope(
                         z.object({
@@ -166,9 +177,9 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
             if (raw === null) {
                 throw new UnauthorizedError("Add-on authorization code is invalid or expired.");
             }
-            const parsed = JSON.parse(raw) as { userId?: string };
-            if (!parsed.userId) {
-                throw new UnauthorizedError("Add-on authorization code is malformed.");
+            const parsed = JSON.parse(raw) as { userId?: string; codeChallenge?: string };
+            if (!parsed.userId || !parsed.codeChallenge || !verifyPkceS256(request.body.codeVerifier, parsed.codeChallenge)) {
+                throw new UnauthorizedError("Add-on authorization verification failed.");
             }
             const user = await usersService.findById(parsed.userId);
             if (user === null) {
@@ -189,6 +200,83 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
                     role: user.role
                 }
             };
+        }
+    );
+
+    application.get(
+        "/workspace/addon-sessions",
+        {
+            preHandler: requireUser(),
+            schema: {
+                tags: ["Workspace"],
+                summary: "List active Blender add-on bearer sessions for the current user.",
+                security,
+                response: {
+                    200: dataEnvelope(
+                        z.object({
+                            items: z.array(addonSessionSchema)
+                        })
+                    ),
+                    ...errorResponses
+                }
+            }
+        },
+        async (request, reply) => {
+            const rows = await tokenService.listActiveWorkspaceTokens(currentUser(request).id);
+            void reply.header("Cache-Control", "private, no-store");
+            return {
+                data: {
+                    items: rows.map((row) => ({
+                        id: row.id,
+                        createdAt: row.createdAt.toISOString(),
+                        lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+                        expiresAt: row.expiresAt.toISOString()
+                    }))
+                }
+            };
+        }
+    );
+
+    application.delete(
+        "/workspace/addon-sessions",
+        {
+            preHandler: requireUser(),
+            config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Workspace"],
+                summary: "Revoke all active Blender add-on sessions for the current user.",
+                security,
+                response: {
+                    200: dataEnvelope(z.object({ revokedCount: z.number().int().nonnegative() })),
+                    ...errorResponses
+                }
+            }
+        },
+        async (request) => {
+            const revokedCount = await tokenService.revokeWorkspaceTokensForUser(currentUser(request).id);
+            return { data: { revokedCount } };
+        }
+    );
+
+    application.delete(
+        "/workspace/addon-sessions/:tokenId",
+        {
+            preHandler: requireUser(),
+            config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Workspace"],
+                summary: "Revoke a specific active Blender add-on session for the current user.",
+                security,
+                params: z.object({ tokenId: uuidSchema }),
+                response: {
+                    200: dataEnvelope(z.object({ revokedCount: z.number().int().nonnegative() })),
+                    ...errorResponses
+                }
+            }
+        },
+        async (request) => {
+            const revokedCount = await tokenService.revokeWorkspaceTokensForUser(currentUser(request).id, request.params.tokenId);
+            return { data: { revokedCount } };
         }
     );
 
@@ -358,6 +446,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
         "/workspace/uploads/multipart/complete",
         {
             preHandler: [requireUser(), contributor],
+            config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Workspace"],
                 summary: "Complete a multipart R2 upload session.",
@@ -381,6 +470,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
         "/workspace/uploads/multipart/abort",
         {
             preHandler: [requireUser(), contributor],
+            config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Workspace"],
                 summary: "Abort an incomplete multipart R2 upload session.",
@@ -485,6 +575,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
         "/workspace/checkpoints",
         {
             preHandler: [requireUser(), contributor],
+            config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Workspace"],
                 summary: "Commit uploaded workspace objects and create a checkpoint snapshot.",

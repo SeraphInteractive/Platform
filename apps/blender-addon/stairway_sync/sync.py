@@ -6,9 +6,10 @@ import os
 import shutil
 import threading
 import time
+import zlib
 
 from . import api
-from .ignore import is_ignored_path, load_ignore_patterns, normalize_workspace_relpath, safe_local_path
+from .ignore import is_blocked_extension, is_ignored_path, load_ignore_patterns, normalize_workspace_relpath, safe_local_path
 
 HASH_BUFFER_BYTES = 2 * 1024 * 1024
 DEFAULT_DIRECT_LIMIT_BYTES = 25 * 1024 * 1024
@@ -146,7 +147,32 @@ def compute_cached_hash(workspace_root: str, rel_path: str, abs_path: str, cache
     return digest, size
 
 
-def scan_local_scope(workspace_root: str, scope_prefixes: list[str]) -> tuple[list[dict], dict]:
+def _is_valid_blend_file(abs_path: str) -> bool:
+    if not abs_path.lower().endswith(".blend"):
+        return True
+    try:
+        with open(abs_path, "rb") as handle:
+            head = handle.read(4096)
+    except OSError:
+        return False
+    if len(head) >= 12 and head[:7] == b"BLENDER":
+        return True
+    if head.startswith(b"\x1f\x8b\x08"):
+        try:
+            out = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(head, 64)
+            return len(out) >= 7 and out[:7] == b"BLENDER"
+        except zlib.error:
+            return False
+    if head.startswith(b"\x28\xb5\x2f\xfd"):
+        return True
+    return False
+
+
+def scan_local_scope(
+    workspace_root: str,
+    scope_prefixes: list[str],
+    skipped_warnings: list[str] | None = None,
+) -> tuple[list[dict], dict]:
     cache = _load_hash_cache(workspace_root)
     results = []
     if not os.path.isdir(workspace_root):
@@ -154,21 +180,36 @@ def scan_local_scope(workspace_root: str, scope_prefixes: list[str]) -> tuple[li
 
     extra_ignores = load_ignore_patterns(workspace_root)
     clean_prefixes = [normalize_workspace_relpath(p).rstrip("/") for p in scope_prefixes if p]
-    for dirpath, dirnames, filenames in os.walk(workspace_root):
+    for dirpath, dirnames, filenames in os.walk(workspace_root, followlinks=False):
         rel_dir = os.path.relpath(dirpath, workspace_root).replace(os.sep, "/")
         if rel_dir == ".":
             rel_dir = ""
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if not is_ignored_path(f"{rel_dir}/{d}".lstrip("/") + "/", extra_ignores)
-        ]
+        kept_dirs = []
+        for d in dirnames:
+            d_path = os.path.join(dirpath, d)
+            rel_d = f"{rel_dir}/{d}".lstrip("/")
+            if os.path.islink(d_path):
+                if skipped_warnings is not None and (not clean_prefixes or any(rel_d == p or rel_d.startswith(p + "/") for p in clean_prefixes)):
+                    skipped_warnings.append(f"Skipped symlink directory (blocked): {rel_d}")
+                continue
+            if not is_ignored_path(rel_d + "/", extra_ignores):
+                kept_dirs.append(d)
+        dirnames[:] = kept_dirs
         for name in filenames:
             abs_path = os.path.join(dirpath, name)
             rel_path = os.path.relpath(abs_path, workspace_root).replace(os.sep, "/")
+            in_scope = not clean_prefixes or any(rel_path == p or rel_path.startswith(p + "/") for p in clean_prefixes)
+            if os.path.islink(abs_path):
+                if skipped_warnings is not None and in_scope:
+                    skipped_warnings.append(f"Skipped symlink file (blocked): {rel_path}")
+                continue
             if is_ignored_path(rel_path, extra_ignores):
                 continue
-            if clean_prefixes and not any(rel_path == p or rel_path.startswith(p + "/") for p in clean_prefixes):
+            if is_blocked_extension(rel_path):
+                if skipped_warnings is not None and in_scope:
+                    skipped_warnings.append(f"Skipped unsafe/executable file (blocked): {rel_path}")
+                continue
+            if not in_scope:
                 continue
             digest, size = compute_cached_hash(workspace_root, rel_path, abs_path, cache)
             content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
@@ -338,11 +379,12 @@ def pull_workspace_worker(
 
         to_download = []
         conflicts: list[str] = []
+        verifying_files: list[str] = []
         deleted_local = 0
 
         for entry in entries_to_sync:
             rel = entry["path"]
-            if is_ignored_path(rel, extra_ignores):
+            if is_ignored_path(rel, extra_ignores) or is_blocked_extension(rel):
                 continue
             abs_path = safe_local_path(workspace_root, rel)
             idx_rec = cache.get(rel) if isinstance(cache.get(rel), dict) else {}
@@ -360,6 +402,10 @@ def pull_workspace_worker(
                     _trash_file(workspace_root, rel, abs_path)
                     cache.pop(rel, None)
                     deleted_local += 1
+                continue
+
+            if entry.get("shaVerified") is False:
+                verifying_files.append(f"Waiting for server fingerprint check: {rel}")
                 continue
 
             if os.path.exists(abs_path):
@@ -396,9 +442,15 @@ def pull_workspace_worker(
             _save_hash_cache(workspace_root, cache)
             if conflicts:
                 SYNC_STATE.update(
-                    last_warnings=conflicts,
+                    last_warnings=conflicts + verifying_files,
                     error_text=conflicts[0],
                     status_text=f"Pull skipped {len(conflicts)} conflict(s)",
+                    progress=1.0,
+                )
+            elif verifying_files:
+                SYNC_STATE.update(
+                    last_warnings=verifying_files,
+                    status_text=f"Waiting on server fingerprint check for {len(verifying_files)} large file(s)",
                     progress=1.0,
                 )
             elif deleted_local > 0:
@@ -421,6 +473,9 @@ def pull_workspace_worker(
             signed_url = url_by_path.get(rel)
             if not signed_url:
                 raise RuntimeError(f"Missing download URL for {rel}")
+            abs_path = safe_local_path(workspace_root, rel)
+            if os.path.islink(abs_path):
+                raise RuntimeError(f"Refusing to overwrite symlink in workspace: {rel}")
             os.makedirs(os.path.dirname(abs_path), exist_ok=True)
             tmp_path = f"{abs_path}.stairway-part"
             SYNC_STATE.update(
@@ -450,15 +505,17 @@ def pull_workspace_worker(
             summary += f", removed {deleted_local}"
         elif missing_claim_notice:
             summary = f"Pulled {total_files} file(s); no starter files for {missing_claim_notice} yet"
+        if verifying_files:
+            summary += f"; {len(verifying_files)} large file(s) verifying"
         if conflicts:
             SYNC_STATE.update(
-                last_warnings=conflicts,
+                last_warnings=conflicts + verifying_files,
                 error_text=conflicts[0],
                 status_text=f"{summary} ({len(conflicts)} conflict skipped)",
                 progress=1.0,
             )
         else:
-            SYNC_STATE.update(status_text=summary, progress=1.0)
+            SYNC_STATE.update(last_warnings=verifying_files, status_text=summary, progress=1.0)
     except Exception as err:
         handle_worker_error(api_url, err, "Pull failed")
     finally:
@@ -559,7 +616,11 @@ def push_scope_sync(
     )
     fresh_manifest = refresh_manifest_snapshot(api_url, token, user_id)
 
-    local_files, cache = scan_local_scope(workspace_root, scope_prefixes)
+    scan_warnings: list[str] = []
+    local_files, cache = scan_local_scope(workspace_root, scope_prefixes, skipped_warnings=scan_warnings)
+    if scan_warnings:
+        warnings = list(warnings) + scan_warnings
+        SYNC_STATE.update(last_warnings=scan_warnings)
     existing_map = {e["path"]: e for e in fresh_manifest.get("entries", []) if not e.get("isDeleted")}
     clean_prefixes = [normalize_workspace_relpath(p).rstrip("/") for p in scope_prefixes if p]
 
@@ -604,6 +665,8 @@ def push_scope_sync(
         if item["sizeBytes"] > hard_max:
             max_mb = max(1, int(hard_max / (1024 * 1024)))
             raise RuntimeError(f"{item['path']} exceeds max file limit ({max_mb} MB).")
+        if item["path"].lower().endswith(".blend") and not _is_valid_blend_file(item["abs_path"]):
+            raise RuntimeError(f"Invalid Blender (.blend) file header: {item['path']}")
 
     if not changed and not deleted_files:
         _save_hash_cache(workspace_root, cache)

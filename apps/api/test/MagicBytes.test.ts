@@ -1,3 +1,4 @@
+import { gzipSync, zstdCompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { findUnsupportedVideoCodec, matchesContentType, matchesDeliverableKind } from "../src/Modules/Uploads/MagicBytes.js";
 
@@ -20,21 +21,25 @@ function makeMp4WithCodec(fourcc: string): Buffer {
 }
 
 describe("MagicBytes", () => {
-    it("accepts any non-empty buffer for .blend files", () => {
-        expect(matchesDeliverableKind(Buffer.from("BLENDER-v300SUBM"), "blend")).toBe(true);
-        expect(matchesDeliverableKind(Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00]), "blend")).toBe(true);
-        expect(matchesDeliverableKind(Buffer.from([0x1f, 0x8b, 0x08, 0x00]), "blend")).toBe(true);
-        expect(matchesDeliverableKind(Buffer.from([0x01, 0x02, 0x03]), "blend")).toBe(true);
+    it("accepts raw, zstd, and gzip .blend signatures and rejects fake files", async () => {
+        expect(await matchesDeliverableKind(Buffer.from("BLENDER-v300SUBM"), "blend")).toBe(true);
+        expect(await matchesDeliverableKind(Buffer.from("BLENDER17-01v050"), "blend")).toBe(true);
+        expect(await matchesDeliverableKind(zstdCompressSync(Buffer.from("BLENDER17-01v050_TEST")), "blend")).toBe(true);
+        expect(await matchesDeliverableKind(gzipSync(Buffer.from("BLENDER-v300_TEST")), "blend")).toBe(true);
+        expect(await matchesDeliverableKind(zstdCompressSync(Buffer.from("NOT_A_BLEND_PAYLOAD")), "blend")).toBe(false);
+        expect(await matchesDeliverableKind(gzipSync(Buffer.from("NOT_A_BLEND_PAYLOAD")), "blend")).toBe(false);
+        expect(await matchesDeliverableKind(Buffer.from("MZ\x90\x00not-a-blend"), "blend")).toBe(false);
+        expect(await matchesDeliverableKind(Buffer.from([0x01, 0x02, 0x03]), "blend")).toBe(false);
     });
 
-    it("rejects empty or null blend files", () => {
-        expect(matchesDeliverableKind(Buffer.alloc(0), "blend")).toBe(false);
-        expect(matchesDeliverableKind(null, "blend")).toBe(false);
+    it("rejects empty or null blend files", async () => {
+        expect(await matchesDeliverableKind(Buffer.alloc(0), "blend")).toBe(false);
+        expect(await matchesDeliverableKind(null, "blend")).toBe(false);
     });
 
-    it("recognizes valid video formats", () => {
+    it("recognizes valid video formats", async () => {
         const mp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
-        expect(matchesDeliverableKind(mp4, "video")).toBe(true);
+        expect(await matchesDeliverableKind(mp4, "video")).toBe(true);
         expect(matchesContentType(mp4, "video/mp4")).toBe(true);
     });
 

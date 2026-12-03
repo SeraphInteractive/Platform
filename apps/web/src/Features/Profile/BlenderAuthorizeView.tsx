@@ -21,23 +21,26 @@ export function BlenderAuthorizeView(): ReactNode {
     const { user, isLoading } = useSession();
     const portRaw = searchParams.get("port") ?? "";
     const state = searchParams.get("state") ?? "";
+    const codeChallenge = searchParams.get("code_challenge") ?? "";
     const portNum = Number.parseInt(portRaw, 10);
-    const validLoopback = /^\d+$/u.test(portRaw) && portNum >= 1024 && portNum <= 65535 && state.length > 0 && state.length <= 128;
+    const validLoopback =
+        /^\d+$/u.test(portRaw) &&
+        portNum >= 1024 &&
+        portNum <= 65535 &&
+        /^[A-Za-z0-9_-]{1,128}$/u.test(state) &&
+        /^[A-Za-z0-9_-]{43}$/u.test(codeChallenge);
 
     const [tokenResult, setTokenResult] = useState<AddonTokenResponseDto | null>(null);
     const [codeReady, setCodeReady] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const triggeredKeyRef = useRef<string | null>(null);
+    const submittedCodeRef = useRef<string | null>(null);
+    const formRef = useRef<HTMLFormElement | null>(null);
 
     const authorizeCode = useMutation({
-        mutationFn: () => platformApi.issueAddonCode(),
+        mutationFn: (challenge: string) => platformApi.issueAddonCode(challenge),
         onSuccess: (data) => {
             setCodeReady(data.code);
-            if (validLoopback) {
-                const callbackUrl = `http://127.0.0.1:${portNum}/callback?code=${encodeURIComponent(data.code)}&state=${encodeURIComponent(state)}`;
-                // one-time exchange code avoids putting long-lived bearer tokens into browser history
-                window.location.assign(callbackUrl);
-            }
         }
     });
 
@@ -55,13 +58,22 @@ export function BlenderAuthorizeView(): ReactNode {
         if (!canAuthorize || user === null) {
             return;
         }
-        const key = `${user.id}:${portNum}:${state}`;
+        const key = `${user.id}:${portNum}:${state}:${codeChallenge}`;
         if (triggeredKeyRef.current === key) {
             return;
         }
         triggeredKeyRef.current = key;
-        authorizeMutate();
-    }, [canAuthorize, user, portNum, state, authorizeMutate]);
+        authorizeMutate(codeChallenge);
+    }, [canAuthorize, user, portNum, state, codeChallenge, authorizeMutate]);
+
+    useEffect(() => {
+        if (codeReady === null || !validLoopback || submittedCodeRef.current === codeReady) {
+            return;
+        }
+        submittedCodeRef.current = codeReady;
+        // auto-post keeps one-time auth code out of browser url history
+        formRef.current?.submit();
+    }, [codeReady, validLoopback]);
 
     if (isLoading) {
         return <LoadingRows rows={3} />;
@@ -133,10 +145,7 @@ export function BlenderAuthorizeView(): ReactNode {
         );
     }
 
-    const callbackUrl =
-        codeReady !== null
-            ? `http://127.0.0.1:${portNum}/callback?code=${encodeURIComponent(codeReady)}&state=${encodeURIComponent(state)}`
-            : null;
+    const callbackAction = `http://127.0.0.1:${portNum}/callback`;
 
     return (
         <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-4 text-center">
@@ -153,7 +162,7 @@ export function BlenderAuthorizeView(): ReactNode {
                     <AlertDescription className="mt-2 flex flex-col items-start gap-2 text-xs">
                         <span>{describeError(authorizeCode.error)}</span>
                         <div className="flex gap-2">
-                            <Button size="sm" variant="outline" onClick={() => authorizeCode.mutate()}>
+                            <Button size="sm" variant="outline" onClick={() => authorizeCode.mutate(codeChallenge)}>
                                 Retry
                             </Button>
                             <Button asChild size="sm" variant="outline">
@@ -164,19 +173,25 @@ export function BlenderAuthorizeView(): ReactNode {
                 </Alert>
             )}
 
-            {codeReady !== null && callbackUrl !== null && (
+            {codeReady !== null && (
                 <div className="flex flex-col items-center gap-2">
-                    <div className="flex flex-wrap justify-center gap-2">
-                        <Button asChild size="sm">
-                            <a href={callbackUrl}>
-                                <ExternalLink />
-                                Open Blender
-                            </a>
+                    <form ref={formRef} method="POST" action={callbackAction} className="flex flex-wrap justify-center gap-2">
+                        <input type="hidden" name="code" value={codeReady} />
+                        <input type="hidden" name="state" value={state} />
+                        <Button type="submit" size="sm">
+                            <ExternalLink />
+                            Open Blender
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => authorizeToken.mutate()} disabled={authorizeToken.isPending}>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => authorizeToken.mutate()}
+                            disabled={authorizeToken.isPending}
+                        >
                             {authorizeToken.isPending ? "Generating..." : "Manual key"}
                         </Button>
-                    </div>
+                    </form>
                     {tokenResult !== null && (
                         <div className="flex w-full max-w-sm items-center gap-2 pt-2">
                             <Input readOnly value={tokenResult.token} className="font-mono text-xs" />

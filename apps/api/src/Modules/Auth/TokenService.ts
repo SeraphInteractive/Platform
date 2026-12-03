@@ -1,4 +1,4 @@
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, desc, eq, gt, lt } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { SecurityConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import type { Principal, TokenScope, UserPrincipal } from "../../Common/Security/Principal.js";
@@ -59,6 +59,13 @@ export class TokenService {
             .limit(1);
 
         if (row === undefined) {
+            return null;
+        }
+        if (row.isBlacklisted && row.tokenScope === "workspace") {
+            // drop blacklisted blender tokens immediately rather than waiting for revocation
+            this.revoke(row.tokenId).catch((error: unknown) => {
+                this.logger.warn({ err: error }, "failed to prune blacklisted workspace token");
+            });
             return null;
         }
 
@@ -131,6 +138,30 @@ export class TokenService {
 
     public async revokeAllForUser(userId: string): Promise<void> {
         await this.database.delete(accessTokens).where(eq(accessTokens.userId, userId));
+    }
+
+    public async listActiveWorkspaceTokens(
+        userId: string
+    ): Promise<{ id: string; createdAt: Date; lastUsedAt: Date | null; expiresAt: Date }[]> {
+        return this.database
+            .select({
+                id: accessTokens.id,
+                createdAt: accessTokens.createdAt,
+                lastUsedAt: accessTokens.lastUsedAt,
+                expiresAt: accessTokens.expiresAt
+            })
+            .from(accessTokens)
+            .where(and(eq(accessTokens.userId, userId), eq(accessTokens.scope, "workspace"), gt(accessTokens.expiresAt, new Date())))
+            .orderBy(desc(accessTokens.createdAt));
+    }
+
+    public async revokeWorkspaceTokensForUser(userId: string, tokenId?: string): Promise<number> {
+        const condition =
+            tokenId !== undefined
+                ? and(eq(accessTokens.userId, userId), eq(accessTokens.scope, "workspace"), eq(accessTokens.id, tokenId))
+                : and(eq(accessTokens.userId, userId), eq(accessTokens.scope, "workspace"));
+        const removed = await this.database.delete(accessTokens).where(condition).returning({ id: accessTokens.id });
+        return removed.length;
     }
 
     public async purgeExpired(): Promise<number> {

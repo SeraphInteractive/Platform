@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,9 @@ import {
     workspaceDirectUploadLimitBytes,
     workspaceMultipartThresholdBytes
 } from "@platform/contracts";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { users, workspaceObjects } from "../src/Infrastructure/Database/Schema.js";
 import { StorageBucket } from "../src/Infrastructure/Storage/ObjectStorage.js";
 import { addonArchiveFilename, addonBundleFiles, addonVersion } from "../src/Modules/Workspace/AddonBundle.js";
 import { syncStorageKeyForSha } from "../src/Modules/Workspace/WorkspacePolicy.js";
@@ -20,6 +22,14 @@ import { createTestContext, json, serviceToken, type TestContext, type TestUser 
 
 interface Envelope<T> {
     readonly data: T;
+}
+
+const validBlendHeader = Buffer.from("BLENDER17-01v050_TEST_FIXTURE");
+
+function makePkcePair(): { readonly codeVerifier: string; readonly codeChallenge: string } {
+    const codeVerifier = randomBytes(48).toString("base64url");
+    const codeChallenge = createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
+    return { codeVerifier, codeChallenge };
 }
 
 function sha256Of(text: string): string {
@@ -164,7 +174,13 @@ describe("workspace sync and blender addon", () => {
         expect(prepAssetData.status).toBe("ready");
         expect(prepAssetData.items[0]?.mode).toBe("single");
 
-        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(assetSha), 1024, "application/octet-stream");
+        context.storage.store(
+            StorageBucket.Deliverables,
+            syncStorageKeyForSha(assetSha),
+            1024,
+            "application/octet-stream",
+            validBlendHeader
+        );
         const commitAsset = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/checkpoints",
@@ -232,7 +248,13 @@ describe("workspace sync and blender addon", () => {
         expect(json<Envelope<{ status: string }>>(gate).data.status).toBe("approval_required");
 
         // bypass attempt without approved request is rejected
-        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(heavySha), heavySize, "application/octet-stream");
+        context.storage.store(
+            StorageBucket.Deliverables,
+            syncStorageKeyForSha(heavySha),
+            heavySize,
+            "application/octet-stream",
+            validBlendHeader
+        );
         const unapprovedCommit = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/checkpoints",
@@ -411,11 +433,13 @@ describe("workspace sync and blender addon", () => {
     });
 
     it("enforces one-time code exchange, scoped workspace tokens, read isolation, Assets routing, conflicts, and 24h rolling quota", async () => {
-        // 1. one-time exchange code -> scoped workspace bearer token
+        // 1. one-time PKCE exchange code -> scoped workspace bearer token
+        const pkce = makePkcePair();
         const codeRes = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-code",
-            headers: contributor.headers
+            headers: contributor.headers,
+            payload: { codeChallenge: pkce.codeChallenge }
         });
         expect(codeRes.statusCode).toBe(200);
         const code = json<Envelope<{ code: string }>>(codeRes).data.code;
@@ -423,7 +447,7 @@ describe("workspace sync and blender addon", () => {
         const exRes = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-token/exchange",
-            payload: { code }
+            payload: { code, codeVerifier: pkce.codeVerifier }
         });
         expect(exRes.statusCode).toBe(200);
         const scopedToken = json<Envelope<{ token: string }>>(exRes).data.token;
@@ -432,7 +456,7 @@ describe("workspace sync and blender addon", () => {
         const replayRes = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-token/exchange",
-            payload: { code }
+            payload: { code, codeVerifier: pkce.codeVerifier }
         });
         expect(replayRes.statusCode).toBe(401);
 
@@ -498,16 +522,18 @@ describe("workspace sync and blender addon", () => {
         });
 
         // scoped token can revoke itself cleanly via DELETE /auth/session
+        const tempPkce = makePkcePair();
         const revokeTokenRes = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-code",
-            headers: contributor.headers
+            headers: contributor.headers,
+            payload: { codeChallenge: tempPkce.codeChallenge }
         });
         const tempCode = json<Envelope<{ code: string }>>(revokeTokenRes).data.code;
         const tempEx = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-token/exchange",
-            payload: { code: tempCode }
+            payload: { code: tempCode, codeVerifier: tempPkce.codeVerifier }
         });
         const tempToken = json<Envelope<{ token: string }>>(tempEx).data.token;
         const delSession = await context.application.inject({
@@ -531,7 +557,7 @@ describe("workspace sync and blender addon", () => {
 
         const wipSha = sha256Of("wip-secret-scene");
         const wipPath = "Shots/animation/SC03-010/sc03.blend";
-        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(wipSha), 512, "application/octet-stream");
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(wipSha), 512, "application/octet-stream", validBlendHeader);
         const wipCommit = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/checkpoints",
@@ -579,7 +605,7 @@ describe("workspace sync and blender addon", () => {
 
         // 3. optimistic concurrency conflict (409) when baseVersion mismatches
         const v2Sha = sha256Of("wip-v2");
-        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(v2Sha), 512, "application/octet-stream");
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(v2Sha), 512, "application/octet-stream", validBlendHeader);
         const v2Ok = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/checkpoints",
@@ -785,7 +811,13 @@ describe("workspace sync and blender addon", () => {
 
         // writeAssetsAccess: allow lets base contributor push Assets/ without Assets specialty or claim
         const assetSha = sha256Of("permitted-asset-2mb");
-        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(assetSha), 2 * 1024 * 1024, "application/octet-stream");
+        context.storage.store(
+            StorageBucket.Deliverables,
+            syncStorageKeyForSha(assetSha),
+            2 * 1024 * 1024,
+            "application/octet-stream",
+            validBlendHeader
+        );
         const assetCommit = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/checkpoints",
@@ -817,7 +849,8 @@ describe("workspace sync and blender addon", () => {
         const frozenCode = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-code",
-            headers: targetContrib.headers
+            headers: targetContrib.headers,
+            payload: { codeChallenge: makePkcePair().codeChallenge }
         });
         expect(frozenCode.statusCode).toBe(403);
 
@@ -864,7 +897,13 @@ describe("workspace sync and blender addon", () => {
         const starterShotId = starterShot.id;
 
         const starterSha = sha256Of("starter-blend-v1");
-        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(starterSha), 2048, "application/octet-stream");
+        context.storage.store(
+            StorageBucket.Deliverables,
+            syncStorageKeyForSha(starterSha),
+            2048,
+            "application/octet-stream",
+            validBlendHeader
+        );
         const seedCommit = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/checkpoints",
@@ -940,16 +979,18 @@ describe("workspace sync and blender addon", () => {
         );
 
         // scoped workspace token can also read /departments for lead shot routing
+        const deptPkce = makePkcePair();
         const codeRes = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-code",
-            headers: starterClaimant.headers
+            headers: starterClaimant.headers,
+            payload: { codeChallenge: deptPkce.codeChallenge }
         });
         const code = json<Envelope<{ code: string }>>(codeRes).data.code;
         const exRes = await context.application.inject({
             method: "POST",
             url: "/api/v1/workspace/addon-token/exchange",
-            payload: { code }
+            payload: { code, codeVerifier: deptPkce.codeVerifier }
         });
         const scopedToken = json<Envelope<{ token: string }>>(exRes).data.token;
         const deptRes = await context.application.inject({
@@ -964,5 +1005,202 @@ describe("workspace sync and blender addon", () => {
             url: `/api/v1/shots/${starterShotId}/release`,
             headers: starterClaimant.headers
         });
+    });
+
+    it("enforces PKCE binding, session revocation, blacklist rejection, extension/.blend guards, and >256 MB download hold", async () => {
+        // 1. wrong PKCE codeVerifier burns the one-time code and returns 401
+        const pkceA = makePkcePair();
+        const pkceB = makePkcePair();
+        const codeRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-code",
+            headers: contributor.headers,
+            payload: { codeChallenge: pkceA.codeChallenge }
+        });
+        expect(codeRes.statusCode).toBe(200);
+        const code = json<Envelope<{ code: string }>>(codeRes).data.code;
+
+        const wrongExchange = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code, codeVerifier: pkceB.codeVerifier }
+        });
+        expect(wrongExchange.statusCode).toBe(401);
+
+        // replaying with right verifier fails because failed exchange consumed code
+        const burnedRetry = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code, codeVerifier: pkceA.codeVerifier }
+        });
+        expect(burnedRetry.statusCode).toBe(401);
+
+        // 2. web user can list & revoke Blender sessions while keeping web session alive
+        const pkceGood = makePkcePair();
+        const goodCodeRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-code",
+            headers: contributor.headers,
+            payload: { codeChallenge: pkceGood.codeChallenge }
+        });
+        const goodCode = json<Envelope<{ code: string }>>(goodCodeRes).data.code;
+        const tokenRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code: goodCode, codeVerifier: pkceGood.codeVerifier }
+        });
+        expect(tokenRes.statusCode).toBe(200);
+        const wsToken = json<Envelope<{ token: string }>>(tokenRes).data.token;
+
+        // workspace tokens cannot list or revoke addon sessions on /profile
+        const deniedList = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/addon-sessions",
+            headers: { authorization: `Bearer ${wsToken}` }
+        });
+        expect(deniedList.statusCode).toBe(403);
+
+        const webList = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/addon-sessions",
+            headers: contributor.headers
+        });
+        expect(webList.statusCode).toBe(200);
+        expect(json<Envelope<{ items: { id: string }[] }>>(webList).data.items.length).toBeGreaterThanOrEqual(1);
+
+        const revokeRes = await context.application.inject({
+            method: "DELETE",
+            url: "/api/v1/workspace/addon-sessions",
+            headers: contributor.headers
+        });
+        expect(revokeRes.statusCode).toBe(200);
+        expect(json<Envelope<{ revokedCount: number }>>(revokeRes).data.revokedCount).toBeGreaterThanOrEqual(1);
+
+        const revokedCheck = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/auth/me",
+            headers: { authorization: `Bearer ${wsToken}` }
+        });
+        expect(revokedCheck.statusCode).toBe(401);
+
+        const webStillAlive = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/auth/me",
+            headers: contributor.headers
+        });
+        expect(webStillAlive.statusCode).toBe(200);
+
+        // 3. blacklisted user's workspace token is rejected immediately at authentication
+        const blkUser = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        await context.signCla(blkUser);
+        const blkPkce = makePkcePair();
+        const blkCode = json<Envelope<{ code: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: "/api/v1/workspace/addon-code",
+                headers: blkUser.headers,
+                payload: { codeChallenge: blkPkce.codeChallenge }
+            })
+        ).data.code;
+        const blkWsToken = json<Envelope<{ token: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: "/api/v1/workspace/addon-token/exchange",
+                payload: { code: blkCode, codeVerifier: blkPkce.codeVerifier }
+            })
+        ).data.token;
+
+        await context.database.update(users).set({ isBlacklisted: true }).where(eq(users.id, blkUser.record.id));
+        const blkDenied = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/auth/me",
+            headers: { authorization: `Bearer ${blkWsToken}` }
+        });
+        expect(blkDenied.statusCode).toBe(401);
+
+        // 4. blocked executable extensions and fake .blend bytes are rejected
+        const exePrep = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/uploads/prepare",
+            headers: admin.headers,
+            payload: { files: [{ path: "Assets/Tools/malware.exe.", sha256: sha256Of("exe"), sizeBytes: 128 }] }
+        });
+        expect(exePrep.statusCode).toBe(422);
+
+        const badBlendSha = sha256Of("not-really-blender");
+        context.storage.store(
+            StorageBucket.Deliverables,
+            syncStorageKeyForSha(badBlendSha),
+            256,
+            "application/octet-stream",
+            Buffer.from("MZ\x90\x00this-is-an-exe")
+        );
+        const badBlendCommit = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: admin.headers,
+            payload: {
+                message: "fake blend payload",
+                files: [{ path: "Assets/Props/fake.blend", sha256: badBlendSha, sizeBytes: 256 }]
+            }
+        });
+        expect(badBlendCommit.statusCode).toBe(422);
+
+        // 5. >256 MB workspace files hold downloads with shaVerified=false until verified
+        const giantSha = sha256Of("giant-unverified-scene");
+        const giantSize = 260 * 1024 * 1024;
+        const giantPath = "Assets/Environments/huge_unverified.blend";
+        context.storage.store(
+            StorageBucket.Deliverables,
+            syncStorageKeyForSha(giantSha),
+            giantSize,
+            "application/octet-stream",
+            validBlendHeader
+        );
+        await context.database.insert(workspaceObjects).values({
+            sha256: giantSha,
+            sizeBytes: giantSize,
+            contentType: "application/octet-stream",
+            storageKey: syncStorageKeyForSha(giantSha),
+            shaVerified: false,
+            createdBy: admin.record.id
+        });
+        const giantCommit = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: admin.headers,
+            payload: {
+                message: "commit >256MB unverified object",
+                files: [{ path: giantPath, sha256: giantSha, sizeBytes: 50 * 1024 * 1024 }]
+            }
+        });
+        expect(giantCommit.statusCode).toBe(201);
+
+        const unverifiedManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: contributor.headers
+        });
+        const entry = json<Envelope<{ entries: { path: string; shaVerified: boolean }[] }>>(unverifiedManifest).data.entries.find(
+            (item) => item.path === giantPath
+        );
+        expect(entry?.shaVerified).toBe(false);
+
+        const holdDownload = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/download-urls",
+            headers: contributor.headers,
+            payload: { paths: [giantPath] }
+        });
+        expect(holdDownload.statusCode).toBe(409);
+
+        await context.database.update(workspaceObjects).set({ shaVerified: true }).where(eq(workspaceObjects.sha256, giantSha));
+        const okDownload = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/download-urls",
+            headers: contributor.headers,
+            payload: { paths: [giantPath] }
+        });
+        expect(okDownload.statusCode).toBe(200);
     });
 });

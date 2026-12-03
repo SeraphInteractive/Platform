@@ -13,8 +13,10 @@ import {
 } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { AuthenticatedUser } from "../../Common/Security/Principal.js";
+import { sha256Hex } from "../../Common/Security/Secrets.js";
 import { DeliverableKind, type DifficultyTier, ShotStatus } from "../../Domain/Enums.js";
 import { hasAtLeast, rankOf, Role } from "../../Domain/Roles.js";
+import type { KeyValueStore } from "../../Infrastructure/Cache/KeyValueStore.js";
 import { isUniqueViolation, type Database, type Transaction } from "../../Infrastructure/Database/Database.js";
 import {
     deletedStorageObjects,
@@ -35,6 +37,7 @@ import {
     assertDeliverable,
     createDeliverableKey,
     deliverableContentTypes,
+    deliverablePrefix,
     sanitizeFileName,
     seniorPriorityTiers,
     tierDaysOf
@@ -137,6 +140,26 @@ const creatorSummaryColumns = {
 };
 
 const revisionGraceDays = 3;
+const deliverableOwnerTtlSeconds = 14 * 24 * 60 * 60;
+
+function deliverableOwnerCacheKey(key: string): string {
+    return `deliverable-owner:${sha256Hex(key)}`;
+}
+
+function parseDeliverableOwner(raw: string | null): { readonly shotId: string; readonly userId: string } | null {
+    if (raw === null) {
+        return null;
+    }
+    try {
+        const parsed = JSON.parse(raw) as { shotId?: unknown; userId?: unknown };
+        if (typeof parsed.shotId === "string" && typeof parsed.userId === "string") {
+            return { shotId: parsed.shotId, userId: parsed.userId };
+        }
+    } catch {
+        return null;
+    }
+    return null;
+}
 
 export class ShotsService {
     public constructor(
@@ -144,7 +167,8 @@ export class ShotsService {
         private readonly notifier: Notifier,
         private readonly storage: ObjectStorage,
         private readonly storageConfiguration: StorageConfiguration,
-        private readonly workspaceService?: WorkspaceService
+        private readonly workspaceService?: WorkspaceService,
+        private readonly keyValueStore?: KeyValueStore
     ) {}
 
     public async list(query: ShotListQuery, viewer: AuthenticatedUser | null): Promise<Page<ShotListItem>> {
@@ -572,12 +596,20 @@ export class ShotsService {
                 `Deliverable upload exceeds your maximum allowed file size (${maxMb} MB).`
             );
         }
-        return this.storage.createUpload(
-            StorageBucket.Deliverables,
-            createDeliverableKey(shot.shotCode, fileName),
-            input.contentType,
-            input.sizeBytes
-        );
+        const key = createDeliverableKey(shot.shotCode, fileName);
+        if (this.keyValueStore !== undefined) {
+            const cacheKey = deliverableOwnerCacheKey(key);
+            const existingOwner = parseDeliverableOwner(await this.keyValueStore.get(cacheKey));
+            if (existingOwner === null || existingOwner.userId !== user.id || existingOwner.shotId !== shotId) {
+                // wipe any leftover pending upload from an earlier claim so next claimant cannot submit stale bytes
+                const leftover = await this.storage.getMetadata(StorageBucket.Deliverables, key);
+                if (leftover !== null) {
+                    await this.storage.deleteObject(StorageBucket.Deliverables, key).catch(() => undefined);
+                }
+            }
+            await this.keyValueStore.set(cacheKey, JSON.stringify({ shotId, userId: user.id }), deliverableOwnerTtlSeconds);
+        }
+        return this.storage.createUpload(StorageBucket.Deliverables, key, input.contentType, input.sizeBytes);
     }
 
     public async submit(user: AuthenticatedUser, shotId: string, input: SubmitWorkInput): Promise<SubmissionRecord> {
@@ -593,6 +625,25 @@ export class ShotsService {
                 ? await this.workspaceService.getEffectiveHardMaxFileBytes(user, shotRecord)
                 : this.storageConfiguration.deliverableMaxBytes;
         const maxBytes = Math.min(this.storageConfiguration.deliverableMaxBytes, policyMaxBytes);
+        const cleanPrefix = deliverablePrefix(shotRecord.shotCode);
+        const ownedPendingKeys: string[] = [];
+        for (const [field, key] of [
+            ["videoKey", input.videoKey],
+            ["blendKey", input.blendKey]
+        ] as const) {
+            if (key !== null && key.startsWith(cleanPrefix) && this.keyValueStore !== undefined) {
+                const cacheKey = deliverableOwnerCacheKey(key);
+                const owner = parseDeliverableOwner(await this.keyValueStore.get(cacheKey));
+                if (owner === null || owner.userId !== user.id || owner.shotId !== shotId) {
+                    throw new UnprocessableError(
+                        `${field} does not match an upload created by you for this task.`,
+                        ErrorCode.UploadMissing,
+                        [{ path: `body.${field}`, message: "upload owner mismatch" }]
+                    );
+                }
+                ownedPendingKeys.push(cacheKey);
+            }
+        }
         if (input.videoKey !== null) {
             await assertDeliverable(
                 this.storage,
@@ -705,6 +756,10 @@ export class ShotsService {
                 specialties: promotedUser.specialties,
                 actor: personOfUser(promotedUser)
             });
+        }
+
+        for (const cacheKey of ownedPendingKeys) {
+            await this.keyValueStore?.delete(cacheKey).catch(() => undefined);
         }
 
         this.notifier.notify({

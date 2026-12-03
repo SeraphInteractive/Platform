@@ -1,4 +1,6 @@
 import {
+    addonSessionSchema,
+    type AddonSessionDto,
     claAccessLogEntrySchema,
     claAgreementSchema,
     claAuditTrailSchema,
@@ -792,8 +794,35 @@ export class PlatformApi {
         return (await request("/workspace/addon-token", dataEnvelope(addonTokenResponseSchema), { method: "POST" })).data;
     }
 
-    public async issueAddonCode(): Promise<AddonCodeResponseDto> {
-        return (await request("/workspace/addon-code", dataEnvelope(addonCodeResponseSchema), { method: "POST" })).data;
+    public async issueAddonCode(codeChallenge: string): Promise<AddonCodeResponseDto> {
+        return (
+            await request("/workspace/addon-code", dataEnvelope(addonCodeResponseSchema), {
+                method: "POST",
+                body: { codeChallenge }
+            })
+        ).data;
+    }
+
+    public async addonSessions(): Promise<AddonSessionDto[]> {
+        return (await request("/workspace/addon-sessions", dataEnvelope(z.object({ items: z.array(addonSessionSchema) })))).data.items;
+    }
+
+    public async revokeAddonSessions(): Promise<{ readonly revokedCount: number }> {
+        return (
+            await request("/workspace/addon-sessions", dataEnvelope(z.object({ revokedCount: z.number().int().nonnegative() })), {
+                method: "DELETE"
+            })
+        ).data;
+    }
+
+    public async revokeAddonSession(tokenId: string): Promise<{ readonly revokedCount: number }> {
+        return (
+            await request(
+                `/workspace/addon-sessions/${encodeURIComponent(tokenId)}`,
+                dataEnvelope(z.object({ revokedCount: z.number().int().nonnegative() })),
+                { method: "DELETE" }
+            )
+        ).data;
     }
 
     public async workspaceManifest(query: WorkspaceManifestQuery = {}): Promise<WorkspaceManifestResponseDto> {

@@ -314,6 +314,7 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
         "/shots/:shotId/submissions",
         {
             preHandler: [requireUser(), contributor],
+            config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Shots"],
                 summary: "Submit uploaded deliverables for review. Submitting grants the contributor role.",

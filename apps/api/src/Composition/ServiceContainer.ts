@@ -118,7 +118,7 @@ export function createServiceContainer(
         entriesService: new EntriesService(database, notifier, objectStorage, configuration.storage, leaderboardCache),
         ballotsService: new BallotsService(database, keyValueStore, eventBus, notifier, raidMonitor),
         raidMonitor,
-        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage, workspaceService),
+        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage, workspaceService, keyValueStore),
         reviewsService: new ReviewsService(database, notifier, objectStorage, workspaceService),
         documentsService,
         autoModService: new AutoModService(database),

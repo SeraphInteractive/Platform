@@ -621,6 +621,7 @@ function FilesTree({ entries }: { readonly entries: readonly WorkspaceEntryDto[]
                                                 <div className="flex items-center gap-2">
                                                     <span className="truncate font-mono text-xs font-medium">{fileName}</span>
                                                     <ToneBadge tone={Tone.Neutral}>v{entry.version}</ToneBadge>
+                                                    {!entry.shaVerified && <ToneBadge tone={Tone.Warning}>Verifying</ToneBadge>}
                                                 </div>
                                                 <p className="text-muted-foreground text-xs">
                                                     {formatBytes(entry.sizeBytes)} - {entry.updatedBy?.username ?? "Unknown"} -{" "}
@@ -630,11 +631,12 @@ function FilesTree({ entries }: { readonly entries: readonly WorkspaceEntryDto[]
                                             <Button
                                                 size="xs"
                                                 variant="outline"
-                                                disabled={downloadingPath === entry.path}
+                                                disabled={downloadingPath === entry.path || !entry.shaVerified}
+                                                title={entry.shaVerified ? undefined : "Waiting on background upload fingerprint check"}
                                                 onClick={() => void handleDownload(entry.path)}
                                             >
                                                 <Download />
-                                                Download
+                                                {entry.shaVerified ? "Download" : "Verifying..."}
                                             </Button>
                                         </li>
                                     );

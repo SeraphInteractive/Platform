@@ -123,6 +123,7 @@ def inspect_workspace_links_detailed(workspace_root: str, server_blender_pin: st
             "summary": "Workspace folder is not set in add-on preferences.",
             "can_collect": False,
         })
+        issues.extend(inspect_embedded_scripts())
         return issues
 
     root_real = os.path.realpath(os.path.abspath(workspace_root))
@@ -278,7 +279,60 @@ def inspect_workspace_links_detailed(workspace_root: str, server_blender_pin: st
                     "can_collect": False,
                 })
 
+    issues.extend(inspect_embedded_scripts())
     return issues
+
+
+def inspect_embedded_scripts() -> list[dict]:
+    findings: list[dict] = []
+    for txt in getattr(bpy.data, "texts", ()):
+        name = getattr(txt, "name", "Script")
+        use_mod = bool(getattr(txt, "use_module", False))
+        lower = name.lower()
+        body = ""
+        try:
+            body = txt.as_string()[:2000] if hasattr(txt, "as_string") else ""
+        except Exception:
+            body = ""
+        looks_python = use_mod or lower.endswith(".py") or any(k in body for k in ("import bpy", "import os", "subprocess", "exec(", "eval("))
+        if not looks_python:
+            continue
+        findings.append({
+            "severity": "WARNING",
+            "kind": "EMBEDDED_SCRIPT",
+            "asset_type": "Embedded Script",
+            "name": name,
+            "raw_path": "",
+            "resolved_path": "",
+            "via_library": "",
+            "used_by": ["Register auto-run enabled (scripts disabled on safe open)" if use_mod else "Embedded Text datablock"],
+            "summary": f"Embedded Python text '{name}' (auto-run={'ON' if use_mod else 'off'} - scripts disabled on open)",
+            "can_collect": False,
+        })
+
+    scripted_owners: list[str] = []
+    for col_name in ("objects", "meshes", "armatures", "materials", "node_groups", "worlds", "scenes", "cameras", "lights", "shape_keys"):
+        for block in getattr(bpy.data, col_name, ()):
+            anim = getattr(block, "animation_data", None)
+            for fc in getattr(anim, "drivers", ()):
+                drv = getattr(fc, "driver", None)
+                if getattr(drv, "type", "") == "SCRIPTED":
+                    scripted_owners.append(f"{block.name} ({col_name})")
+                    break
+    if scripted_owners:
+        findings.append({
+            "severity": "WARNING",
+            "kind": "EMBEDDED_SCRIPT",
+            "asset_type": "Scripted Drivers",
+            "name": f"{len(scripted_owners)} datablock(s)",
+            "raw_path": "",
+            "resolved_path": "",
+            "via_library": "",
+            "used_by": scripted_owners[:4],
+            "summary": f"{len(scripted_owners)} datablock(s) use scripted drivers (disabled on safe open; normal for Rigify rigs)",
+            "can_collect": False,
+        })
+    return findings
 
 
 def inspect_workspace_links(workspace_root: str, server_blender_pin: str = "") -> list[str]:

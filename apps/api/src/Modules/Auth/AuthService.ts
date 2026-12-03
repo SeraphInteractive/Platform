@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { RoleAssignmentConfiguration, SecurityConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import { BadRequestError, ErrorCode } from "../../Common/Errors/ApplicationError.js";
-import { constantTimeEquals, generateSecret, sha256Hex } from "../../Common/Security/Secrets.js";
+import { constantTimeEquals, generateSecret, pkceChallengePattern, sha256Hex, verifyPkceS256 } from "../../Common/Security/Secrets.js";
 import { Role } from "../../Domain/Roles.js";
 import type { KeyValueStore } from "../../Infrastructure/Cache/KeyValueStore.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
@@ -44,8 +43,6 @@ interface IssuedLoginCode {
 const stateTtlSeconds = 10 * 60;
 const loginCodeTtlSeconds = 60;
 const safePathPattern = /^\/(?![/\\])(?!.*\/\/)(?!.*%(?:2f|5c))[A-Za-z0-9\-._~!$&'()*+,;=:@%/]{0,511}$/iu;
-const codeChallengePattern = /^[A-Za-z0-9_-]{43}$/u;
-const codeVerifierPattern = /^[A-Za-z0-9\-._~]{43,128}$/u;
 const statePattern = /^[A-Za-z0-9_-]{43}$/u;
 const loginCodePattern = /^lgc_[A-Za-z0-9_-]{43}$/u;
 
@@ -61,7 +58,7 @@ export class AuthService {
     ) {}
 
     public async beginLogin(returnTo: string | undefined, codeChallenge: string): Promise<LoginStart> {
-        if (!codeChallengePattern.test(codeChallenge)) {
+        if (!pkceChallengePattern.test(codeChallenge)) {
             throw new BadRequestError("codeChallenge must be the base64url SHA-256 of a PKCE code verifier.", ErrorCode.ValidationFailed);
         }
         const state = generateSecret("");
@@ -112,11 +109,7 @@ export class AuthService {
     public async exchangeLoginCode(code: string, codeVerifier: string): Promise<Session> {
         const stored = loginCodePattern.test(code) ? await this.store.take(`login-code:${sha256Hex(code)}`) : null;
         const issued = stored === null ? null : this.parseIssuedLoginCode(stored);
-        if (
-            issued === null ||
-            !codeVerifierPattern.test(codeVerifier) ||
-            !constantTimeEquals(createHash("sha256").update(codeVerifier, "ascii").digest("base64url"), issued.codeChallenge)
-        ) {
+        if (issued === null || !verifyPkceS256(codeVerifier, issued.codeChallenge)) {
             throw new BadRequestError("The login code is invalid, expired or already used.", ErrorCode.InvalidLoginCode);
         }
         const [user] = await this.database.select().from(users).where(eq(users.id, issued.userId)).limit(1);
@@ -202,7 +195,7 @@ export class AuthService {
                 typeof parsed.codeChallenge === "string" &&
                 this.security.corsOrigins.includes(parsed.origin) &&
                 safePathPattern.test(parsed.path) &&
-                codeChallengePattern.test(parsed.codeChallenge)
+                pkceChallengePattern.test(parsed.codeChallenge)
             ) {
                 return { origin: parsed.origin, path: parsed.path, codeChallenge: parsed.codeChallenge };
             }

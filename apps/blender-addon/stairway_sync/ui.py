@@ -519,8 +519,18 @@ class STAIRWAY_OT_open_claimed_shot(bpy.types.Operator):
             self.report({"ERROR"}, "Save or discard your current open .blend file before switching scenes.")
             return {"CANCELLED"}
         if os.path.exists(target_blend):
-            bpy.ops.wm.open_mainfile(filepath=target_blend)
-            self.report({"INFO"}, f"Opened {target_blend}")
+            if os.path.islink(target_blend):
+                self.report({"ERROR"}, f"Refusing to open symlinked .blend file: {target_blend}")
+                return {"CANCELLED"}
+            bpy.ops.wm.open_mainfile(filepath=target_blend, use_scripts=False)
+            scripts_found = linking.inspect_embedded_scripts()
+            if scripts_found:
+                self.report(
+                    {"WARNING"},
+                    f"Opened {chosen} safely with scripts disabled ({len(scripts_found)} script/driver item(s) - normal for Rigify).",
+                )
+            else:
+                self.report({"INFO"}, f"Opened {target_blend} safely (scripts disabled)")
         else:
             has_remote = any(
                 e.get("shotId") == target_shot.get("id") and not e.get("isDeleted") for e in (snap.get("entries") or [])
@@ -617,7 +627,7 @@ class STAIRWAY_OT_external_links_dialog(bpy.types.Operator):
             layout.label(text="All linked libraries and external files resolve inside your Stairway workspace.", icon="CHECKMARK")
             return
 
-        layout.label(text=f"Detected {len(issues)} path issue(s) in this .blend file:", icon="ERROR")
+        layout.label(text=f"Detected {len(issues)} audit notice(s) in this .blend file:", icon="ERROR")
         collectable = 0
         for item in issues[:12]:
             box = layout.box()

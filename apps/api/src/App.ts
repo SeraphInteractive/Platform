@@ -98,6 +98,8 @@ function isWorkspaceTokenAllowed(method: string, urlPath: string): boolean {
     if (
         clean === "/workspace/addon-token" ||
         clean === "/workspace/addon-code" ||
+        clean === "/workspace/addon-sessions" ||
+        clean.startsWith("/workspace/addon-sessions/") ||
         clean === "/workspace/policy" ||
         clean.startsWith("/workspace/departments/") ||
         clean.startsWith("/workspace/users/")
