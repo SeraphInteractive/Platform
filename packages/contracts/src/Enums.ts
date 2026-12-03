@@ -163,6 +163,31 @@ export const shotTypeToDepartment: Readonly<Record<ShotType, DepartmentSlug>> = 
     [ShotType.VoiceActing]: DepartmentSlug.PostProduction
 });
 
+export const blenderShotTypes: readonly ShotType[] = [
+    ShotType.Modelling3d,
+    ShotType.Rigging,
+    ShotType.SurfaceTextureArt,
+    ShotType.Animation,
+    ShotType.Lighting,
+    ShotType.Vfx
+];
+
+export const starterRecommendedShotTypes: readonly ShotType[] = [
+    ShotType.Rigging,
+    ShotType.SurfaceTextureArt,
+    ShotType.Animation,
+    ShotType.Lighting,
+    ShotType.Vfx
+];
+
+export function isBlenderShotType(shotType: ShotType): boolean {
+    return blenderShotTypes.includes(shotType);
+}
+
+export function expectsStarterScene(shotType: ShotType): boolean {
+    return starterRecommendedShotTypes.includes(shotType);
+}
+
 export const shotTypeRequiredSpecialty: Readonly<Record<ShotType, Specialty>> = Object.freeze({
     [ShotType.ConceptArt]: Specialty.ConceptArtist,
     [ShotType.Modelling3d]: Specialty.Modeler3d,

@@ -10,6 +10,7 @@ _ALERT_PENDING = False
 _LAST_ALERT_SIGNATURE = ""
 _RESTORING_SETTINGS = False
 _CLAIMED_ITEMS_CACHE = [("NONE", "No claimed shot", "")]
+_MANAGEABLE_ITEMS_CACHE = [("NONE", "No department tasks", "")]
 _BLOCKING_LINK_KINDS = frozenset({"OUTSIDE_WORKSPACE", "MISSING", "NON_RELATIVE", "PACKED", "VERSION_MISMATCH"})
 _ALERT_POPUP_KINDS = frozenset({"OUTSIDE_WORKSPACE", "MISSING", "VERSION_MISMATCH"})
 _PLAYBLAST_MIME_BY_EXT = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
@@ -144,6 +145,24 @@ def _claimed_shot_items(_self, _context):
     return _CLAIMED_ITEMS_CACHE
 
 
+def _manageable_shot_items(_self, _context):
+    global _MANAGEABLE_ITEMS_CACHE
+    snap = sync.SYNC_STATE.snapshot()
+    shots_list = snap.get("manageable_shots") or []
+    if not shots_list:
+        _MANAGEABLE_ITEMS_CACHE = [("NONE", "No department tasks", "")]
+    else:
+        _MANAGEABLE_ITEMS_CACHE = [
+            (
+                str(s.get("id")),
+                f"{s.get('shotCode')} ({s.get('status')}) - {(s.get('title') or '')[:24]}",
+                str(s.get("description") or ""),
+            )
+            for s in shots_list
+        ]
+    return _MANAGEABLE_ITEMS_CACHE
+
+
 def _selected_claim(context, snapshot: dict) -> dict | None:
     claims = snapshot.get("active_claims") or []
     if not claims:
@@ -156,8 +175,23 @@ def _selected_claim(context, snapshot: dict) -> dict | None:
     return claims[0]
 
 
-def _shot_dept_slug(claim: dict, entries: list[dict]) -> str:
+def _selected_manageable_shot(context, snapshot: dict) -> dict | None:
+    shots_list = snapshot.get("manageable_shots") or []
+    if not shots_list:
+        return None
+    wm = getattr(context, "window_manager", None)
+    chosen_id = getattr(wm, "stairway_target_shot_id", "") if wm else ""
+    for s in shots_list:
+        if s.get("id") == chosen_id:
+            return s
+    return shots_list[0]
+
+
+def _shot_dept_slug(claim: dict, entries: list[dict], dept_by_id: dict[str, str] | None = None) -> str:
     shot_id = claim.get("id")
+    dept_id = str(claim.get("departmentId") or "")
+    if dept_by_id and dept_id in dept_by_id:
+        return dept_by_id[dept_id]
     for entry in entries:
         if entry.get("shotId") == shot_id and entry.get("departmentSlug"):
             return entry["departmentSlug"]
@@ -460,18 +494,21 @@ class STAIRWAY_OT_open_claimed_shot(bpy.types.Operator):
     bl_idname = "stairway.open_claimed_shot"
     bl_label = "Open Shot Scene"
 
+    target_mode: bpy.props.StringProperty(default="CLAIMED", options={"SKIP_SAVE"})
+
     def execute(self, context):
         prefs = get_prefs(context)
         if prefs is None:
             return {"CANCELLED"}
         snap = sync.SYNC_STATE.snapshot()
-        claim = _selected_claim(context, snap)
-        if claim is None:
-            self.report({"WARNING"}, "No active claimed Grab-box task found.")
+        target_shot = _selected_manageable_shot(context, snap) if self.target_mode == "TASK" else _selected_claim(context, snap)
+        if target_shot is None:
+            msg = "No department task selected." if self.target_mode == "TASK" else "No active claimed Grab-box task found."
+            self.report({"WARNING"}, msg)
             return {"CANCELLED"}
         root = os.path.realpath(os.path.abspath(bpy.path.abspath(prefs.workspace_dir)))
-        dept = _shot_dept_slug(claim, snap["entries"])
-        shot_code = claim["shotCode"]
+        dept = _shot_dept_slug(target_shot, snap["entries"], snap.get("dept_by_id"))
+        shot_code = target_shot["shotCode"]
         shot_dir = os.path.join(root, "Shots", dept, shot_code)
         os.makedirs(shot_dir, exist_ok=True)
         existing_blends = sorted([f for f in os.listdir(shot_dir) if f.lower().endswith(".blend")])
@@ -485,6 +522,15 @@ class STAIRWAY_OT_open_claimed_shot(bpy.types.Operator):
             bpy.ops.wm.open_mainfile(filepath=target_blend)
             self.report({"INFO"}, f"Opened {target_blend}")
         else:
+            has_remote = any(
+                e.get("shotId") == target_shot.get("id") and not e.get("isDeleted") for e in (snap.get("entries") or [])
+            )
+            if has_remote:
+                self.report(
+                    {"WARNING"},
+                    f"Remote files exist for {shot_code} - run Pull Latest first instead of overwriting with a blank scene.",
+                )
+                return {"CANCELLED"}
             bpy.ops.wm.read_homefile(app_template="")
             bpy.ops.wm.save_as_mainfile(filepath=target_blend)
             self.report({"INFO"}, f"Initialized new shot file at {target_blend}")
@@ -659,7 +705,7 @@ class STAIRWAY_OT_push_checkpoint(bpy.types.Operator):
         _, api_url = _active_urls(prefs)
         wm = context.window_manager
         snap = sync.SYNC_STATE.snapshot()
-        if wm.stairway_push_target != "ASSETS":
+        if wm.stairway_push_target == "CLAIMED":
             snap, _, ok = _refresh_claims_if_missing(self, context, api_url, token, uid, snap, prefs=prefs)
             if not ok:
                 return {"CANCELLED"}
@@ -673,6 +719,17 @@ class STAIRWAY_OT_push_checkpoint(bpy.types.Operator):
             scope_prefixes = ["Assets"]
             dept_slug = "assets"
             shot_id = None
+        elif wm.stairway_push_target == "TASK":
+            if snap.get("actor_role") not in ("supervisor", "admin", "super_admin"):
+                self.report({"ERROR"}, "Only Supervisors or Admins can push to unclaimed department tasks.")
+                return {"CANCELLED"}
+            target_shot = _selected_manageable_shot(context, snap)
+            if target_shot is None:
+                self.report({"ERROR"}, "No open department task available (click Refresh).")
+                return {"CANCELLED"}
+            dept_slug = _shot_dept_slug(target_shot, snap["entries"], snap.get("dept_by_id"))
+            scope_prefixes = [f"Shots/{dept_slug}/{target_shot['shotCode']}"]
+            shot_id = target_shot["id"]
         else:
             claim = _selected_claim(context, snap)
             if claim is None:
@@ -682,7 +739,7 @@ class STAIRWAY_OT_push_checkpoint(bpy.types.Operator):
                     f"No active claimed shot for {who}. Claim a task on Grab-box under {who} or publish Assets (leads).",
                 )
                 return {"CANCELLED"}
-            dept_slug = _shot_dept_slug(claim, snap["entries"])
+            dept_slug = _shot_dept_slug(claim, snap["entries"], snap.get("dept_by_id"))
             scope_prefixes = [f"Shots/{dept_slug}/{claim['shotCode']}"]
             shot_id = claim["id"]
 
@@ -787,7 +844,7 @@ class STAIRWAY_OT_submit_shot(bpy.types.Operator):
         warnings = _validate_links_for_upload(self, snap, wm, "Submit")
         if warnings is None:
             return {"CANCELLED"}
-        dept = _shot_dept_slug(claim, snap["entries"])
+        dept = _shot_dept_slug(claim, snap["entries"], snap.get("dept_by_id"))
         shot_code = claim["shotCode"]
         shot_id = claim["id"]
 
@@ -910,7 +967,8 @@ class STAIRWAY_PT_main_panel(bpy.types.Panel):
                 sync_box.prop(wm, "stairway_active_shot_id", text="Shot")
             else:
                 sync_box.label(text=f"Claimed: {claim.get('shotCode')} - {claim.get('title', '')[:30]}")
-            sync_box.operator("stairway.open_claimed_shot", icon="FILE_BLEND")
+            claim_op = sync_box.operator("stairway.open_claimed_shot", icon="FILE_BLEND")
+            claim_op.target_mode = "CLAIMED"
         else:
             sync_box.label(text="No claimed task (claim one on Grab-box).")
 
@@ -931,6 +989,17 @@ class STAIRWAY_PT_main_panel(bpy.types.Panel):
         push_box = layout.box()
         push_box.label(text="3. Save WIP Checkpoint", icon="EXPORT")
         push_box.prop(wm, "stairway_push_target", text="Target")
+        if wm.stairway_push_target == "TASK":
+            if snap.get("actor_role") in ("supervisor", "admin", "super_admin"):
+                push_box.prop(wm, "stairway_target_shot_id", text="Task")
+                target_shot = _selected_manageable_shot(context, snap)
+                if target_shot is not None:
+                    tdept = _shot_dept_slug(target_shot, snap["entries"], snap.get("dept_by_id"))
+                    push_box.label(text=f"Folder: Shots/{tdept}/{target_shot['shotCode']}/")
+                    op = push_box.operator("stairway.open_claimed_shot", text="Open / Init Task Scene", icon="FILE_BLEND")
+                    op.target_mode = "TASK"
+            else:
+                push_box.label(text="Leads only - pick My Claimed Shot or Assets/.", icon="LOCKED")
         push_box.prop(wm, "stairway_checkpoint_message", text="Note")
         if issues and not snap.get("enforce_link_checks"):
             push_box.prop(wm, "stairway_ignore_link_warnings", text="Ignore Link Warnings")
@@ -938,7 +1007,12 @@ class STAIRWAY_PT_main_panel(bpy.types.Panel):
             push_box.label(text="Studio policy requires fixing links before upload.", icon="LOCKED")
         prow = push_box.row()
         prow.enabled = not snap["busy"]
-        push_label = "Publish Assets/" if wm.stairway_push_target == "ASSETS" else "Save WIP"
+        if wm.stairway_push_target == "ASSETS":
+            push_label = "Publish Assets/"
+        elif wm.stairway_push_target == "TASK":
+            push_label = "Push to Task Folder"
+        else:
+            push_label = "Save WIP"
         prow.operator("stairway.push_checkpoint", text=push_label, icon="TRIA_UP_BAR")
 
         if snap["pending_approval_payload"] is not None:
@@ -1012,12 +1086,17 @@ def register():
         items=[
             ("CLAIMED", "My Claimed Shot", "Push changes inside your claimed Grab-box task folder"),
             ("ASSETS", "Assets/ (Leads / Assets Dept)", "Push shared Assets/ (Supervisors, Senior Assets, or Assets claims)"),
+            ("TASK", "Department Task (Leads)", "Publish starter scene or WIP to any open task folder under your department"),
         ],
         default="CLAIMED",
     )
     bpy.types.WindowManager.stairway_active_shot_id = bpy.props.EnumProperty(
         name="Claimed Shot",
         items=_claimed_shot_items,
+    )
+    bpy.types.WindowManager.stairway_target_shot_id = bpy.props.EnumProperty(
+        name="Department Task",
+        items=_manageable_shot_items,
     )
     bpy.types.WindowManager.stairway_force_pull = bpy.props.BoolProperty(
         name="Overwrite Local Edits",
@@ -1067,6 +1146,7 @@ def unregister():
         "stairway_dept_slug",
         "stairway_push_target",
         "stairway_active_shot_id",
+        "stairway_target_shot_id",
         "stairway_force_pull",
         "stairway_ignore_link_warnings",
         "stairway_playblast_source",

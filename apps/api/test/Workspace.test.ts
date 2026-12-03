@@ -847,4 +847,122 @@ describe("workspace sync and blender addon", () => {
             }
         });
     });
+
+    it("lets supervisors seed starter scenes on unclaimed tasks, isolates until claimed, and relocates paths on rename", async () => {
+        const starterClaimant = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        await context.signCla(starterClaimant);
+
+        const starterShotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: animSupervisor.headers,
+            payload: { sceneNumber: 14, shotCode: "SC14-010", title: "Starter seed test", difficultyTier: "easy", seniorPriorityHours: 0 }
+        });
+        expect(starterShotRes.statusCode).toBe(201);
+        const starterShot = json<Envelope<{ id: string; workspaceFileCount: number }>>(starterShotRes).data;
+        expect(starterShot.workspaceFileCount).toBe(0);
+        const starterShotId = starterShot.id;
+
+        const starterSha = sha256Of("starter-blend-v1");
+        context.storage.store(StorageBucket.Deliverables, syncStorageKeyForSha(starterSha), 2048, "application/octet-stream");
+        const seedCommit = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/checkpoints",
+            headers: animSupervisor.headers,
+            payload: {
+                departmentSlug: DepartmentSlug.Animation,
+                shotId: starterShotId,
+                message: "Initial starter scene",
+                files: [{ path: "Shots/animation/SC14-010/starter.blend", sha256: starterSha, sizeBytes: 2048 }]
+            }
+        });
+        expect(seedCommit.statusCode).toBe(201);
+
+        // contributor cannot read or download starter files before claiming, but sees workspaceFileCount
+        const publicDetail = await context.application.inject({
+            method: "GET",
+            url: `/api/v1/shots/${starterShotId}`,
+            headers: starterClaimant.headers
+        });
+        expect(publicDetail.statusCode).toBe(200);
+        expect(json<Envelope<{ workspaceFileCount: number }>>(publicDetail).data.workspaceFileCount).toBe(1);
+
+        const preClaimManifest = await context.application.inject({
+            method: "GET",
+            url: `/api/v1/workspace/manifest?shotId=${starterShotId}`,
+            headers: starterClaimant.headers
+        });
+        expect(preClaimManifest.statusCode).toBe(200);
+        expect(json<Envelope<{ entries: { path: string }[] }>>(preClaimManifest).data.entries).toHaveLength(0);
+
+        const preClaimDownload = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/download-urls",
+            headers: starterClaimant.headers,
+            payload: { paths: ["Shots/animation/SC14-010/starter.blend"] }
+        });
+        expect(preClaimDownload.statusCode).toBe(403);
+
+        // renaming shotCode moves starter entries cleanly to the new shot folder
+        const renameRes = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/shots/${starterShotId}`,
+            headers: animSupervisor.headers,
+            payload: { shotCode: "SC14-020" }
+        });
+        expect(renameRes.statusCode).toBe(200);
+
+        const claimStarter = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${starterShotId}/claim`,
+            headers: starterClaimant.headers
+        });
+        expect(claimStarter.statusCode).toBe(200);
+
+        const postClaimManifest = await context.application.inject({
+            method: "GET",
+            url: `/api/v1/workspace/manifest?shotId=${starterShotId}`,
+            headers: starterClaimant.headers
+        });
+        expect(postClaimManifest.statusCode).toBe(200);
+        const claimedEntries = json<Envelope<{ entries: { path: string }[] }>>(postClaimManifest).data.entries;
+        expect(claimedEntries.map((e) => e.path)).toEqual(["Shots/animation/SC14-020/starter.blend"]);
+
+        const postClaimDownload = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/download-urls",
+            headers: starterClaimant.headers,
+            payload: { paths: ["Shots/animation/SC14-020/starter.blend"] }
+        });
+        expect(postClaimDownload.statusCode).toBe(200);
+        expect(json<Envelope<{ items: { path: string }[] }>>(postClaimDownload).data.items[0]?.path).toBe(
+            "Shots/animation/SC14-020/starter.blend"
+        );
+
+        // scoped workspace token can also read /departments for lead shot routing
+        const codeRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-code",
+            headers: starterClaimant.headers
+        });
+        const code = json<Envelope<{ code: string }>>(codeRes).data.code;
+        const exRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/workspace/addon-token/exchange",
+            payload: { code }
+        });
+        const scopedToken = json<Envelope<{ token: string }>>(exRes).data.token;
+        const deptRes = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/departments",
+            headers: { authorization: `Bearer ${scopedToken}` }
+        });
+        expect(deptRes.statusCode).toBe(200);
+
+        await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${starterShotId}/release`,
+            headers: starterClaimant.headers
+        });
+    });
 });

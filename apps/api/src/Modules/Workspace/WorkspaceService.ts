@@ -178,6 +178,7 @@ function toShotDto(shot: ShotRecord, claimer: UserSummaryRow | null, storage: Ob
         seniorPriorityUntil: shot.seniorPriorityUntil?.toISOString() ?? null,
         isSeniorLocked: false,
         latestSubmission: null,
+        workspaceFileCount: 0,
         imageUrls: (shot.imageKeys ?? [])
             .map((key) => storage.getPublicUrl(StorageBucket.Media, key))
             .filter((url): url is string => url !== null),
@@ -1765,5 +1766,42 @@ export class WorkspaceService {
             warnings: checkpoint.warnings,
             createdAt: checkpoint.createdAt.toISOString()
         };
+    }
+
+    public async relocateShotEntries(shotId: string, nextShotCode: string, nextDepartmentSlug: DepartmentSlug): Promise<void> {
+        await this.database.transaction(async (transaction) => {
+            const rows = await transaction
+                .select()
+                .from(workspaceEntries)
+                .where(and(eq(workspaceEntries.shotId, shotId), eq(workspaceEntries.rootKind, WorkspaceRootKind.Shots)))
+                .for("update");
+            for (const entry of rows) {
+                const parts = entry.path.split("/");
+                if (parts.length < 4) {
+                    continue;
+                }
+                const nextPath = `Shots/${nextDepartmentSlug}/${nextShotCode}/${parts.slice(3).join("/")}`;
+                if (nextPath === entry.path && entry.departmentSlug === nextDepartmentSlug) {
+                    continue;
+                }
+                const [conflict] = await transaction
+                    .select({ path: workspaceEntries.path })
+                    .from(workspaceEntries)
+                    .where(eq(workspaceEntries.path, nextPath))
+                    .limit(1);
+                if (conflict !== undefined && conflict.path !== entry.path) {
+                    continue;
+                }
+                await transaction
+                    .update(workspaceEntries)
+                    .set({
+                        path: nextPath,
+                        departmentSlug: nextDepartmentSlug,
+                        version: entry.version + 1,
+                        updatedAt: new Date()
+                    })
+                    .where(eq(workspaceEntries.path, entry.path));
+            }
+        });
     }
 }

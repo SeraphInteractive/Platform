@@ -4,6 +4,7 @@ import {
     departmentDefinitions,
     DepartmentSlug,
     Role,
+    ShotStatus,
     shotTypeToDepartment,
     WorkspaceRootKind,
     WorkspaceUploadRequestStatus,
@@ -32,23 +33,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/Com
 import { Input } from "@/Components/Ui/input";
 import { Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { useSession } from "@/Hooks/UseSession";
+import { formatBytes } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
-import { sha256File } from "@/Lib/Sha256";
-
-function formatBytes(bytes: number): string {
-    if (bytes < 1024) {
-        return `${bytes} B`;
-    }
-    if (bytes < 1024 * 1024) {
-        return `${(bytes / 1024).toFixed(1)} KB`;
-    }
-    if (bytes < 1024 * 1024 * 1024) {
-        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    }
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
+import { buildWorkspaceManifestFiles, openWorkspaceDownload, shotDepartmentSlugOf, uploadWorkspaceFiles } from "@/Lib/WorkspaceUpload";
 
 const requestStatusTone: Readonly<Record<WorkspaceUploadRequestStatus, Tone>> = {
     [WorkspaceUploadRequestStatus.Pending]: Tone.Warning,
@@ -84,6 +73,7 @@ function defaultTargetPrefix(
 }
 
 function UploadPanel({
+    user,
     activeClaims,
     entries,
     directLimitBytes,
@@ -92,6 +82,7 @@ function UploadPanel({
     canWriteAssetsFromServer,
     onCommitted
 }: {
+    readonly user: UserDto;
     readonly activeClaims: readonly ShotDto[];
     readonly entries: readonly WorkspaceEntryDto[];
     readonly directLimitBytes: number;
@@ -100,11 +91,57 @@ function UploadPanel({
     readonly canWriteAssetsFromServer: boolean;
     readonly onCommitted: () => void;
 }): ReactNode {
+    const isSupervisor = hasAtLeast(user, Role.Supervisor);
     const hasAssetsClaim = activeClaims.some((s) => shotTypeToDepartment[s.shotType] === DepartmentSlug.Assets);
     const canWriteAssets = canWriteAssetsFromServer || hasAssetsClaim;
     const directLimitMb = Math.max(1, Math.round(directLimitBytes / (1024 * 1024)));
     const hardMaxMb = Math.max(1, Math.round(hardMaxFileBytes / (1024 * 1024)));
     const initial = useMemo(() => defaultTargetPrefix(activeClaims, canWriteAssets), [activeClaims, canWriteAssets]);
+
+    const departments = useQuery({
+        queryKey: queryKeys.departments,
+        queryFn: () => platformApi.departments(),
+        enabled: isSupervisor,
+        staleTime: 300_000
+    });
+    const studioShots = useQuery({
+        queryKey: ["workspace", "manageable-shots"] as const,
+        queryFn: async (): Promise<readonly ShotDto[]> => {
+            const first = await platformApi.shots({ page: 1, perPage: 100 });
+            const items = [...first.data];
+            const totalPages = Math.min(5, first.meta.totalPages);
+            for (let page = 2; page <= totalPages; page++) {
+                const next = await platformApi.shots({ page, perPage: 100 });
+                items.push(...next.data);
+            }
+            return items;
+        },
+        enabled: isSupervisor,
+        staleTime: 60_000
+    });
+
+    const deptSlugById = useMemo(() => new Map((departments.data ?? []).map((d) => [d.id, d.slug])), [departments.data]);
+    const manageableShots = useMemo(() => {
+        if (!isSupervisor || studioShots.data === undefined) {
+            return [] as readonly ShotDto[];
+        }
+        const claimedIds = new Set(activeClaims.map((s) => s.id));
+        const isAdmin = hasAtLeast(user, Role.Admin);
+        const deptById = new Map((departments.data ?? []).map((d) => [d.id, d]));
+        return studioShots.data.filter((shot) => {
+            if (shot.status === ShotStatus.Approved || claimedIds.has(shot.id)) {
+                return false;
+            }
+            if (isAdmin) {
+                return true;
+            }
+            const deptSlug = shotDepartmentSlugOf(shot, deptSlugById);
+            const dept =
+                (shot.departmentId ? deptById.get(shot.departmentId) : undefined) ??
+                (departments.data ?? []).find((d) => d.slug === deptSlug);
+            return dept !== undefined && dept.supervisorSpecialties.some((s) => user.specialties?.includes(s) ?? false);
+        });
+    }, [activeClaims, departments.data, deptSlugById, isSupervisor, studioShots.data, user]);
 
     const [targetOption, setTargetOption] = useState<string>(initial.shotId ?? (canWriteAssets ? "assets" : ""));
     const [subFolder, setSubFolder] = useState("");
@@ -115,17 +152,23 @@ function UploadPanel({
     const [approvalNote, setApprovalNote] = useState("");
     const [pendingApproval, setPendingApproval] = useState<PendingApprovalState | null>(null);
 
+    const effectiveTargetOption = targetOption || initial.shotId || (canWriteAssets ? "assets" : (manageableShots[0]?.id ?? ""));
+
     const resolvedTarget = useMemo(() => {
-        if (targetOption === "assets") {
+        if (effectiveTargetOption === "assets") {
             return { prefix: "Assets", shotId: null as string | null, departmentSlug: DepartmentSlug.Assets };
         }
-        const claim = activeClaims.find((c) => c.id === targetOption) ?? activeClaims[0];
-        if (claim !== undefined) {
-            const dept = shotTypeToDepartment[claim.shotType];
-            return { prefix: `Shots/${dept}/${claim.shotCode}`, shotId: claim.id, departmentSlug: dept };
+        const selectedShot =
+            activeClaims.find((c) => c.id === effectiveTargetOption) ??
+            manageableShots.find((s) => s.id === effectiveTargetOption) ??
+            activeClaims[0] ??
+            manageableShots[0];
+        if (selectedShot !== undefined) {
+            const dept = shotDepartmentSlugOf(selectedShot, deptSlugById);
+            return { prefix: `Shots/${dept}/${selectedShot.shotCode}`, shotId: selectedShot.id, departmentSlug: dept };
         }
         return { prefix: "Assets", shotId: null as string | null, departmentSlug: DepartmentSlug.Assets };
-    }, [activeClaims, targetOption]);
+    }, [activeClaims, deptSlugById, effectiveTargetOption, manageableShots]);
 
     const polledRequest = useQuery({
         queryKey: queryKeys.workspaceUploadRequest(pendingApproval?.requestId ?? "none"),
@@ -144,85 +187,30 @@ function UploadPanel({
         shotId: string | null,
         uploadRequestId: string | null
     ): Promise<boolean> => {
-        const prepared = await platformApi.prepareWorkspaceUploads({
-            departmentSlug,
-            shotId,
-            uploadRequestId,
-            files: manifestFiles
-        });
-        if (prepared.status === "approval_required") {
-            setPendingApproval({
-                files,
-                manifestFiles,
-                departmentSlug: prepared.departmentSlug,
-                shotId: prepared.shotId,
-                totalNewBytes: prepared.totalNewBytes,
-                limitBytes: prepared.limitBytes,
-                requestId: null
-            });
-            return false;
-        }
-
-        const total = prepared.items.length;
-        let done = 0;
-        const fileByPath = new Map(manifestFiles.map((m, idx) => [m.path, files[idx]!]));
-
-        for (const item of prepared.items) {
-            if (item.mode === "existing") {
-                done += 1;
-                setProgressFraction(done / total);
-                continue;
-            }
-            const blob = fileByPath.get(item.path);
-            if (blob === undefined) {
-                throw new Error(`Missing local file for ${item.path}`);
-            }
-            setUploadProgress(`Uploading ${item.path}`);
-            if (item.mode === "single") {
-                const res = await fetch(item.upload.url, {
-                    method: item.upload.method,
-                    headers: item.upload.headers,
-                    body: blob
-                });
-                if (!res.ok) {
-                    throw new Error(`Storage rejected ${item.path} (HTTP ${res.status}).`);
-                }
-            } else {
-                const completedParts: { partNumber: number; eTag: string }[] = [];
-                try {
-                    let offset = 0;
-                    for (const part of item.parts) {
-                        const chunk = blob.slice(offset, offset + part.sizeBytes);
-                        offset += part.sizeBytes;
-                        const res = await fetch(part.url, { method: "PUT", body: chunk });
-                        if (!res.ok) {
-                            throw new Error(`Multipart chunk ${part.partNumber} failed (HTTP ${res.status}).`);
-                        }
-                        const eTag = res.headers.get("etag") ?? res.headers.get("ETag") ?? `"part-${part.partNumber}"`;
-                        completedParts.push({ partNumber: part.partNumber, eTag });
-                    }
-                    await platformApi.completeWorkspaceMultipart({
-                        key: item.key,
-                        uploadId: item.uploadId,
-                        sha256: item.sha256,
-                        parts: completedParts
-                    });
-                } catch (err) {
-                    await platformApi.abortWorkspaceMultipart({ key: item.key, uploadId: item.uploadId }).catch(() => undefined);
-                    throw err;
-                }
-            }
-            done += 1;
-            setProgressFraction(done / total);
-        }
-
-        await platformApi.commitWorkspaceCheckpoint({
+        const outcome = await uploadWorkspaceFiles({
+            files,
+            manifestFiles,
             departmentSlug,
             shotId,
             uploadRequestId,
             message: commitMessage.trim() || "Web workspace upload",
-            files: manifestFiles
+            onProgress: (fraction, label) => {
+                setProgressFraction(fraction);
+                setUploadProgress(label);
+            }
         });
+        if (outcome.status === "approval_required") {
+            setPendingApproval({
+                files: outcome.files,
+                manifestFiles: outcome.manifestFiles,
+                departmentSlug: outcome.departmentSlug,
+                shotId: outcome.shotId,
+                totalNewBytes: outcome.totalNewBytes,
+                limitBytes: outcome.limitBytes,
+                requestId: null
+            });
+            return false;
+        }
         return true;
     };
 
@@ -242,21 +230,7 @@ function UploadPanel({
             }
             setUploadProgress("Computing SHA-256 checksums...");
             setProgressFraction(0);
-            const cleanSub = subFolder.replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "");
-            const entryVersionByPath = new Map(entries.filter((e) => !e.isDeleted).map((e) => [e.path, e.version]));
-            const manifestFiles: WorkspaceManifestFileDto[] = [];
-            for (const file of selectedFiles) {
-                const sha256 = await sha256File(file);
-                const relPath =
-                    cleanSub.length > 0 ? `${resolvedTarget.prefix}/${cleanSub}/${file.name}` : `${resolvedTarget.prefix}/${file.name}`;
-                manifestFiles.push({
-                    path: relPath,
-                    sha256,
-                    sizeBytes: file.size,
-                    contentType: file.type || "application/octet-stream",
-                    baseVersion: entryVersionByPath.get(relPath) ?? 0
-                });
-            }
+            const manifestFiles = await buildWorkspaceManifestFiles(selectedFiles, resolvedTarget.prefix, subFolder, entries);
             return uploadFiles(selectedFiles, manifestFiles, resolvedTarget.departmentSlug, resolvedTarget.shotId, null);
         },
         onSuccess: (committed) => {
@@ -303,7 +277,7 @@ function UploadPanel({
         setPendingApproval(null);
     };
 
-    const canUploadAnywhere = canWriteAssets || activeClaims.length > 0;
+    const canUploadAnywhere = canWriteAssets || activeClaims.length > 0 || manageableShots.length > 0;
     const reqStatus = polledRequest.data?.status;
 
     return (
@@ -311,7 +285,8 @@ function UploadPanel({
             <CardHeader>
                 <CardTitle className="text-base">Upload files</CardTitle>
                 <CardDescription>
-                    Upload directly into your active shot folder{canWriteAssets ? " or shared Assets/" : ""}. Max file size: {hardMaxMb} MB.
+                    Upload directly into your active shot folder{canWriteAssets ? ", shared Assets/," : ""}{" "}
+                    {isSupervisor ? "or department task starter folders." : "."} Max file size: {hardMaxMb} MB.
                     {!canBypassApproval && ` New uploads over ${directLimitMb} MB require Department Supervisor approval.`}
                 </CardDescription>
             </CardHeader>
@@ -329,20 +304,43 @@ function UploadPanel({
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div className="space-y-1.5">
                                 <Label>Target directory</Label>
-                                <Select value={targetOption} onValueChange={setTargetOption}>
+                                <Select value={effectiveTargetOption} onValueChange={setTargetOption}>
                                     <SelectTrigger>
                                         <SelectValue placeholder="Choose folder" />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {activeClaims.map((shot) => {
-                                            const dept = shotTypeToDepartment[shot.shotType];
-                                            return (
-                                                <SelectItem key={shot.id} value={shot.id}>
-                                                    Shots/{dept}/{shot.shotCode}
-                                                </SelectItem>
-                                            );
-                                        })}
-                                        {canWriteAssets && <SelectItem value="assets">Assets/</SelectItem>}
+                                        {activeClaims.length > 0 && (
+                                            <SelectGroup>
+                                                <SelectLabel>Your claimed tasks</SelectLabel>
+                                                {activeClaims.map((shot) => {
+                                                    const dept = shotDepartmentSlugOf(shot, deptSlugById);
+                                                    return (
+                                                        <SelectItem key={shot.id} value={shot.id}>
+                                                            Shots/{dept}/{shot.shotCode}
+                                                        </SelectItem>
+                                                    );
+                                                })}
+                                            </SelectGroup>
+                                        )}
+                                        {canWriteAssets && (
+                                            <SelectGroup>
+                                                <SelectLabel>Shared</SelectLabel>
+                                                <SelectItem value="assets">Assets/</SelectItem>
+                                            </SelectGroup>
+                                        )}
+                                        {manageableShots.length > 0 && (
+                                            <SelectGroup>
+                                                <SelectLabel>Department tasks (starter scenes)</SelectLabel>
+                                                {manageableShots.map((shot) => {
+                                                    const dept = shotDepartmentSlugOf(shot, deptSlugById);
+                                                    return (
+                                                        <SelectItem key={shot.id} value={shot.id}>
+                                                            Shots/{dept}/{shot.shotCode} - {shot.title}
+                                                        </SelectItem>
+                                                    );
+                                                })}
+                                            </SelectGroup>
+                                        )}
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -555,12 +553,7 @@ function FilesTree({ entries }: { readonly entries: readonly WorkspaceEntryDto[]
     const handleDownload = async (path: string): Promise<void> => {
         setDownloadingPath(path);
         try {
-            const res = await platformApi.workspaceDownloadUrls([path]);
-            const target = res.items[0]?.url;
-            if (!target) {
-                throw new Error("No download link returned.");
-            }
-            window.open(target, "_blank", "noopener,noreferrer");
+            await openWorkspaceDownload(path);
         } catch (err) {
             toast.error(describeError(err));
         } finally {
@@ -732,6 +725,7 @@ function WorkspaceFilesContent({ user }: { readonly user: UserDto }): ReactNode 
             </Card>
 
             <UploadPanel
+                user={user}
                 activeClaims={data.activeClaims}
                 entries={data.entries}
                 directLimitBytes={data.directUploadLimitBytes}

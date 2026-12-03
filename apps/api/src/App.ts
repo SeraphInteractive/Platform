@@ -89,7 +89,7 @@ function isWorkspaceTokenAllowed(method: string, urlPath: string): boolean {
         return true;
     }
     const clean = urlPath.slice(apiPrefix.length).replace(/\/+$/u, "") || "/";
-    if (method === "GET" && (clean === "/auth/me" || clean === "/health/live" || clean === "/health/ready")) {
+    if (method === "GET" && (clean === "/auth/me" || clean === "/departments" || clean === "/health/live" || clean === "/health/ready")) {
         return true;
     }
     if (method === "DELETE" && clean === "/auth/session") {

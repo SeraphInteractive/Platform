@@ -1,4 +1,4 @@
-import { ShotType, shotTypeRequiredSpecialties, shotTypeToDepartment, specialtyLabel } from "@platform/contracts";
+import { type DepartmentSlug, ShotType, shotTypeRequiredSpecialties, shotTypeToDepartment, specialtyLabel } from "@platform/contracts";
 import { and, asc, count, desc, eq, inArray, lt, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { StorageConfiguration } from "../../Configuration/ApplicationConfiguration.js";
@@ -23,6 +23,7 @@ import {
     submissions,
     users,
     votingRounds,
+    workspaceEntries,
     type DepartmentRecord,
     type ShotRecord,
     type SubmissionRecord,
@@ -58,6 +59,7 @@ export interface ShotListItem {
     readonly creator?: UserSummaryRecord | null;
     readonly latestSubmission: Pick<SubmissionRecord, "version" | "status"> | null;
     readonly isSeniorLocked: boolean;
+    readonly workspaceFileCount?: number;
 }
 
 export interface SubmissionView {
@@ -178,10 +180,10 @@ export class ShotsService {
         ]);
 
         const shotIds = rows.map((row) => row.shot.id);
-        const latest =
+        const [latest, fileCounts] = await Promise.all([
             shotIds.length === 0
-                ? []
-                : await this.database
+                ? Promise.resolve([])
+                : this.database
                       .selectDistinctOn([submissions.shotId], {
                           shotId: submissions.shotId,
                           version: submissions.version,
@@ -189,7 +191,9 @@ export class ShotsService {
                       })
                       .from(submissions)
                       .where(inArray(submissions.shotId, shotIds))
-                      .orderBy(submissions.shotId, desc(submissions.version));
+                      .orderBy(submissions.shotId, desc(submissions.version)),
+            this.workspaceFileCounts(shotIds)
+        ]);
         const latestByShot = new Map(latest.map((row) => [row.shotId, { version: row.version, status: row.status }]));
         const now = new Date();
 
@@ -199,7 +203,8 @@ export class ShotsService {
                 claimer: row.claimer,
                 creator: row.creator?.id === null ? null : row.creator,
                 latestSubmission: latestByShot.get(row.shot.id) ?? null,
-                isSeniorLocked: this.isSeniorLocked(row.shot, viewer, now)
+                isSeniorLocked: this.isSeniorLocked(row.shot, viewer, now),
+                workspaceFileCount: fileCounts.get(row.shot.id) ?? 0
             })),
             totals[0]?.total ?? 0,
             query
@@ -220,22 +225,25 @@ export class ShotsService {
         }
 
         const reviewers = alias(users, "reviewers");
-        const submissionRows = await this.database
-            .select({
-                submission: submissions,
-                contributor: userSummaryColumns,
-                reviewer: {
-                    id: reviewers.id,
-                    discordId: reviewers.discordId,
-                    discordUsername: reviewers.discordUsername,
-                    discordAvatar: reviewers.discordAvatar
-                }
-            })
-            .from(submissions)
-            .leftJoin(users, eq(users.id, submissions.contributorId))
-            .leftJoin(reviewers, eq(reviewers.id, submissions.reviewedBy))
-            .where(eq(submissions.shotId, row.shot.id))
-            .orderBy(desc(submissions.version));
+        const [submissionRows, fileCounts] = await Promise.all([
+            this.database
+                .select({
+                    submission: submissions,
+                    contributor: userSummaryColumns,
+                    reviewer: {
+                        id: reviewers.id,
+                        discordId: reviewers.discordId,
+                        discordUsername: reviewers.discordUsername,
+                        discordAvatar: reviewers.discordAvatar
+                    }
+                })
+                .from(submissions)
+                .leftJoin(users, eq(users.id, submissions.contributorId))
+                .leftJoin(reviewers, eq(reviewers.id, submissions.reviewedBy))
+                .where(eq(submissions.shotId, row.shot.id))
+                .orderBy(desc(submissions.version)),
+            this.workspaceFileCounts([row.shot.id])
+        ]);
 
         const isStaff = viewer !== null && hasAtLeast(viewer.role, Role.Supervisor);
         const views = await Promise.all(
@@ -259,6 +267,7 @@ export class ShotsService {
                     ? null
                     : { version: submissionRows[0].submission.version, status: submissionRows[0].submission.status },
             isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date()),
+            workspaceFileCount: fileCounts.get(row.shot.id) ?? 0,
             submissions: views
         };
     }
@@ -274,14 +283,34 @@ export class ShotsService {
         if (row === undefined) {
             throw new NotFoundError("Shot");
         }
+        const fileCounts = await this.workspaceFileCounts([row.shot.id]);
 
         return {
             shot: row.shot,
             claimer: row.claimer,
             creator: row.creator?.id === null ? null : row.creator,
             latestSubmission: null,
-            isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date())
+            isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date()),
+            workspaceFileCount: fileCounts.get(row.shot.id) ?? 0
         };
+    }
+
+    private async workspaceFileCounts(shotIds: readonly string[]): Promise<Map<string, number>> {
+        if (shotIds.length === 0) {
+            return new Map();
+        }
+        const rows = await this.database
+            .select({ shotId: workspaceEntries.shotId, total: count() })
+            .from(workspaceEntries)
+            .where(and(inArray(workspaceEntries.shotId, shotIds), eq(workspaceEntries.isDeleted, false)))
+            .groupBy(workspaceEntries.shotId);
+        const result = new Map<string, number>();
+        for (const row of rows) {
+            if (row.shotId !== null) {
+                result.set(row.shotId, row.total);
+            }
+        }
+        return result;
     }
 
     public async create(input: CreateShotInput, creator?: AuthenticatedUser): Promise<ShotRecord> {
@@ -332,12 +361,13 @@ export class ShotsService {
             await this.requireRound(input.roundId);
         }
 
+        const [existing] = await this.database.select().from(shots).where(eq(shots.id, shotId)).limit(1);
+        if (existing === undefined) {
+            throw new NotFoundError("Shot");
+        }
+
         let nextDepartmentId: string | null | undefined = input.departmentId;
         if (updater !== undefined && !hasAtLeast(updater.role, Role.Admin)) {
-            const [existing] = await this.database.select().from(shots).where(eq(shots.id, shotId)).limit(1);
-            if (existing === undefined) {
-                throw new NotFoundError("Shot");
-            }
             const currentDept = await this.getDepartmentForShot(this.database, existing.departmentId, existing.shotType);
             if (currentDept === undefined || !updater.specialties.some((s) => currentDept.supervisorSpecialties.includes(s))) {
                 throw new ForbiddenError("You are not authorized to modify tasks for this department.", ErrorCode.UnauthorizedDepartment);
@@ -371,6 +401,14 @@ export class ShotsService {
             const [shot] = await this.database.update(shots).set(values).where(eq(shots.id, shotId)).returning();
             if (shot === undefined) {
                 throw new NotFoundError("Shot");
+            }
+            if (
+                this.workspaceService !== undefined &&
+                (existing.shotCode !== shot.shotCode || existing.departmentId !== shot.departmentId || existing.shotType !== shot.shotType)
+            ) {
+                const resolvedDept = await this.getDepartmentForShot(this.database, shot.departmentId, shot.shotType);
+                const nextDeptSlug = (resolvedDept?.slug as DepartmentSlug | undefined) ?? shotTypeToDepartment[shot.shotType];
+                await this.workspaceService.relocateShotEntries(shot.id, shot.shotCode, nextDeptSlug);
             }
             this.notifier.notify({ type: NotificationType.ShotUpdated, shot: shotReferenceOf(shot) });
             return shot;

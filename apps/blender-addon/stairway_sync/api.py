@@ -61,7 +61,7 @@ def request_json(
 ) -> dict:
     root = normalize_base_url(base_url)
     url = f"{root}{path}"
-    headers = {"Accept": "application/json", "User-Agent": "ProjectStairwayBlenderAddon/0.2.0"}
+    headers = {"Accept": "application/json", "User-Agent": "ProjectStairwayBlenderAddon/0.2.1"}
     data = None
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -182,7 +182,7 @@ def download_presigned_file(url: str, dest_tmp_path: str, progress_cb=None) -> i
         raise ApiError(0, "Refusing non-HTTPS storage download URL.")
 
     def _attempt():
-        req = urllib.request.Request(url, headers={"User-Agent": "ProjectStairwayBlenderAddon/0.2.0"}, method="GET")
+        req = urllib.request.Request(url, headers={"User-Agent": "ProjectStairwayBlenderAddon/0.2.1"}, method="GET")
         total_written = 0
         with urllib.request.urlopen(req, timeout=UPLOAD_TIMEOUT_SECONDS, context=_ssl_context()) as resp:
             total_header = resp.headers.get("Content-Length")
@@ -229,6 +229,24 @@ def get_manifest(
 
 def get_my_active_shots(api_base_url: str, token: str) -> list:
     data = request_json(api_base_url, "GET", "/api/v1/shots?perPage=50", token=token).get("data", [])
+    return data if isinstance(data, list) else []
+
+
+def get_shots(api_base_url: str, token: str, max_pages: int = 3) -> list:
+    items: list = []
+    for page in range(1, max_pages + 1):
+        resp = request_json(api_base_url, "GET", f"/api/v1/shots?page={page}&perPage=100", token=token)
+        batch = resp.get("data", [])
+        if isinstance(batch, list):
+            items.extend(batch)
+        meta = resp.get("meta") or {}
+        if page >= int(meta.get("totalPages") or 1):
+            break
+    return items
+
+
+def get_departments(api_base_url: str, token: str) -> list:
+    data = request_json(api_base_url, "GET", "/api/v1/departments", token=token).get("data", [])
     return data if isinstance(data, list) else []
 
 

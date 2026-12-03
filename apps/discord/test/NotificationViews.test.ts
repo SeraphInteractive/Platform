@@ -789,6 +789,7 @@ describe("workspace upload notifications and optional video links", () => {
                 seniorPriorityUntil: null,
                 isSeniorLocked: false,
                 latestSubmission: null,
+                workspaceFileCount: 0,
                 imageUrls: [],
                 createdAt: occurredAt,
                 updatedAt: occurredAt,

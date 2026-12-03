@@ -4,6 +4,13 @@ Release notes for the Project Stairway Blender add-on (`stairway_sync`).
 
 ## Unreleased
 
+## v0.2.1-alpha.1 (2026-12-03)
+
+- Added a `Department Task (Leads)` push target and task selector in `3. Save WIP Checkpoint` so supervisors and admins can upload starter scenes into any open task folder without claiming it first.
+- Added `Open / Init Task Scene` under `Department Task (Leads)` with a guard that prompts to pull first if remote files already exist for that task.
+- Updated `Pull Latest` (`Assets + My Shot`) to explicitly report when a claimed task has no starter files on the server yet instead of silently showing up-to-date.
+- Improved department folder routing using live `/departments` metadata alongside workspace tokens so tasks open and upload into the right folder.
+
 ## v0.2.0-alpha.1 (2026-12-03)
 
 - Split `Save WIP` from `Submit Claimed Shot` and added a dedicated `4. Submit to Grab-box` section so WIP saves do not double as final shot turn-ins.

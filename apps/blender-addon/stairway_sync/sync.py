@@ -28,6 +28,9 @@ class SyncStatusState:
         self.entries: list[dict] = []
         self.checkpoints: list[dict] = []
         self.active_claims: list[dict] = []
+        self.manageable_shots: list[dict] = []
+        self.dept_by_id: dict[str, str] = {}
+        self.actor_role: str = ""
         self.upload_requests: list[dict] = []
         self.direct_limit_bytes = DEFAULT_DIRECT_LIMIT_BYTES
         self.hard_max_file_bytes = DEFAULT_HARD_LIMIT_BYTES
@@ -53,6 +56,9 @@ class SyncStatusState:
                 "entries": list(self.entries),
                 "checkpoints": list(self.checkpoints),
                 "active_claims": list(self.active_claims),
+                "manageable_shots": list(self.manageable_shots),
+                "dept_by_id": dict(self.dept_by_id),
+                "actor_role": self.actor_role,
                 "upload_requests": list(self.upload_requests),
                 "direct_limit_bytes": self.direct_limit_bytes,
                 "hard_max_file_bytes": self.hard_max_file_bytes,
@@ -197,12 +203,44 @@ def _apply_manifest_snapshot(manifest: dict, user_id: str, api_url: str, token: 
         active_claims = [
             s for s in shots if s.get("status") in ("claimed", "submitted") and (s.get("claimer") or {}).get("id") == user_id
         ]
+    actor_role = str(manifest.get("actorRole") or "")
+    manageable_shots: list[dict] = []
+    dept_by_id: dict[str, str] = {}
+    if actor_role in ("supervisor", "admin", "super_admin"):
+        try:
+            all_shots = api.get_shots(api_url, token)
+        except Exception:
+            all_shots = []
+        dept_rows: list[dict] = []
+        try:
+            dept_rows = api.get_departments(api_url, token)
+            dept_by_id = {str(d.get("id")): str(d.get("slug")) for d in dept_rows if d.get("id") and d.get("slug")}
+        except Exception:
+            dept_rows = []
+        specialties: set[str] = set()
+        if actor_role == "supervisor":
+            try:
+                me = api.get_session_me(api_url, token)
+                specialties = {str(s) for s in (me.get("specialties") or [])}
+            except Exception:
+                specialties = set()
+        dept_specs = {str(d.get("id")): {str(s) for s in (d.get("supervisorSpecialties") or [])} for d in dept_rows}
+        for s in all_shots:
+            if s.get("status") == "approved":
+                continue
+            if actor_role in ("admin", "super_admin") or not dept_specs:
+                manageable_shots.append(s)
+            elif specialties & dept_specs.get(str(s.get("departmentId") or ""), set()):
+                manageable_shots.append(s)
     requests = manifest.get("uploadRequests", [])
     req_id, req_status = _extract_active_request(requests)
     SYNC_STATE.update(
         entries=entries,
         checkpoints=checkpoints,
         active_claims=active_claims,
+        manageable_shots=manageable_shots,
+        dept_by_id=dept_by_id,
+        actor_role=actor_role,
         upload_requests=requests,
         direct_limit_bytes=int(manifest.get("directUploadLimitBytes") or DEFAULT_DIRECT_LIMIT_BYTES),
         hard_max_file_bytes=int(manifest.get("hardMaxFileBytes") or DEFAULT_HARD_LIMIT_BYTES),
@@ -237,6 +275,9 @@ def handle_worker_error(api_url: str, err: Exception, status_label: str) -> None
             entries=[],
             checkpoints=[],
             active_claims=[],
+            manageable_shots=[],
+            dept_by_id={},
+            actor_role="",
             upload_requests=[],
             pending_approval_payload=None,
             active_request_id="",
@@ -341,6 +382,16 @@ def pull_workspace_worker(
                     continue
             to_download.append((entry, abs_path))
 
+        claims_snapshot = SYNC_STATE.snapshot()["active_claims"]
+        claim_ids = {c.get("id") for c in claims_snapshot if c.get("id")}
+        has_claim_files = any(
+            e.get("shotId") in claim_ids and not e.get("isDeleted") for e in manifest.get("entries", [])
+        )
+        missing_claim_notice = ""
+        if scope == "CLAIMED" and claims_snapshot and not has_claim_files:
+            codes = ", ".join(str(c.get("shotCode") or "?") for c in claims_snapshot[:2])
+            missing_claim_notice = codes
+
         if not to_download:
             _save_hash_cache(workspace_root, cache)
             if conflicts:
@@ -352,6 +403,11 @@ def pull_workspace_worker(
                 )
             elif deleted_local > 0:
                 SYNC_STATE.update(status_text=f"Cleaned {deleted_local} removed file(s)", progress=1.0)
+            elif missing_claim_notice:
+                SYNC_STATE.update(
+                    status_text=f"No starter files on server for {missing_claim_notice} - use Open Shot Scene to start fresh",
+                    progress=1.0,
+                )
             else:
                 SYNC_STATE.update(status_text="Workspace already up to date", progress=1.0)
             return
@@ -392,6 +448,8 @@ def pull_workspace_worker(
         summary = f"Pulled {total_files} file(s) from Cloud"
         if deleted_local > 0:
             summary += f", removed {deleted_local}"
+        elif missing_claim_notice:
+            summary = f"Pulled {total_files} file(s); no starter files for {missing_claim_notice} yet"
         if conflicts:
             SYNC_STATE.update(
                 last_warnings=conflicts,

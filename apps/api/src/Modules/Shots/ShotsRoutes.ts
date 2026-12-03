@@ -29,7 +29,8 @@ const allDeliverableTypes = [...new Set(Object.values(deliverableContentTypes).f
 
 function toShotCore(
     shot: ShotRecord,
-    storage: ObjectStorage
+    storage: ObjectStorage,
+    workspaceFileCount = 0
 ): Omit<z.infer<typeof shotSchema>, "claimer" | "latestSubmission" | "isSeniorLocked"> {
     return {
         id: shot.id,
@@ -46,6 +47,7 @@ function toShotCore(
         claimedAt: toIso(shot.claimedAt),
         deadlineAt: toIso(shot.deadlineAt),
         seniorPriorityUntil: toIso(shot.seniorPriorityUntil),
+        workspaceFileCount,
         imageUrls: (shot.imageKeys ?? [])
             .map((key) => storage.getPublicUrl(StorageBucket.Media, key))
             .filter((url): url is string => url !== null),
@@ -57,7 +59,7 @@ function toShotCore(
 
 function toShotResponse(item: ShotListItem, storage: ObjectStorage): z.infer<typeof shotSchema> {
     return {
-        ...toShotCore(item.shot, storage),
+        ...toShotCore(item.shot, storage, item.workspaceFileCount ?? 0),
         claimer: item.claimer === null ? null : toUserSummary(item.claimer),
         creator: item.creator === null || item.creator === undefined ? null : toUserSummary(item.creator),
         isSeniorLocked: item.isSeniorLocked,

@@ -1,6 +1,6 @@
 "use client";
 
-import { departmentDefinitions, DifficultyTier, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
+import { departmentDefinitions, DifficultyTier, isBlenderShotType, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Download, Film, Images } from "lucide-react";
 import type { Route } from "next";
@@ -176,6 +176,11 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
                         <span className="text-primary inline-flex items-center gap-2 text-xs sm:text-sm font-medium">
                             <span className="size-2 rounded-full bg-primary" />
                             Available
+                        </span>
+                    )}
+                    {isBlenderShotType(shot.shotType) && (
+                        <span className="text-muted-foreground shrink-0 text-xs">
+                            {shot.workspaceFileCount > 0 ? `Starter scene (${shot.workspaceFileCount})` : "Starts from scratch"}
                         </span>
                     )}
                 </div>

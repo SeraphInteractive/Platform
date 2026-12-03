@@ -261,6 +261,7 @@ export const shotSchema = z
         seniorPriorityUntil: timestampSchema.nullable(),
         isSeniorLocked: z.boolean(),
         latestSubmission: z.object({ version: z.number().int(), status: z.enum(SubmissionStatus) }).nullable(),
+        workspaceFileCount: z.number().int().nonnegative().default(0),
         imageUrls: z.array(z.url()).default([]),
         createdAt: timestampSchema,
         updatedAt: timestampSchema
