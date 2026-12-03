@@ -12,14 +12,17 @@ import {
     guardianRelationshipLabels,
     minimumClaAge,
     regionsOf,
+    Role,
     textLimits,
     type ClaAgreementDto,
     type ClaSignInputDto,
     type DocumentDto,
-    type MyClaDto
+    type MyClaDto,
+    type UserDto
 } from "@platform/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Clock } from "lucide-react";
+import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ApiError, describeError } from "@/Api/ApiClient";
@@ -35,9 +38,11 @@ import { Checkbox } from "@/Components/Ui/checkbox";
 import { Input } from "@/Components/Ui/input";
 import { Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
+import { editorPath } from "@/Features/Documents/DocumentLinks";
 import { DocumentSections } from "@/Features/Documents/DocumentView";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, formatDateTime } from "@/Lib/Format";
+import { hasAtLeast } from "@/Lib/Roles";
 import { downloadReceipt } from "./ClaReceiptDownload";
 
 const countryOptions = claCountries
@@ -420,7 +425,7 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
     );
 }
 
-function Agreement({ overview }: { readonly overview: MyClaDto }): ReactNode {
+function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly user: UserDto }): ReactNode {
     const [isChangingGuardian, setChangingGuardian] = useState(false);
     const document = useQuery({ queryKey: queryKeys.document(DocumentSlug.Cla), queryFn: () => platformApi.document(DocumentSlug.Cla) });
     const current = overview.current;
@@ -439,7 +444,16 @@ function Agreement({ overview }: { readonly overview: MyClaDto }): ReactNode {
         );
     }
     if (overview.document.revision === 0) {
-        return <EmptyState title="Not published yet">The agreement will be available to sign soon.</EmptyState>;
+        return (
+            <EmptyState title="Not published yet">
+                <span>The agreement will be available to sign soon.</span>
+                {hasAtLeast(user, Role.Admin) && (
+                    <Button asChild size="sm" variant="outline" className="mt-2">
+                        <Link href={editorPath(DocumentSlug.Cla)}>Write and publish agreement</Link>
+                    </Button>
+                )}
+            </EmptyState>
+        );
     }
     if (document.isPending) {
         return <LoadingRows rows={4} />;
@@ -485,7 +499,7 @@ export function ClaView(): ReactNode {
             ) : overview.error !== null ? (
                 <ErrorState error={overview.error} onRetry={overview.refetch} />
             ) : (
-                <Agreement overview={overview.data} />
+                <Agreement overview={overview.data} user={user} />
             )}
         </div>
     );

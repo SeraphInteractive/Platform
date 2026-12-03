@@ -4,6 +4,7 @@ import {
     ClaActorKind,
     ClaStatus,
     countryName,
+    DocumentSlug,
     guardianRelationshipLabels,
     openClaStatuses,
     regionName,
@@ -13,6 +14,8 @@ import {
     type ClaSignatureSummaryDto
 } from "@platform/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil } from "lucide-react";
+import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { describeError } from "@/Api/ApiClient";
@@ -24,12 +27,14 @@ import { Pagination } from "@/Components/Common/Pagination";
 import { Section } from "@/Components/Common/Section";
 import { EmptyState, ErrorState, LoadingRows, RequireRole } from "@/Components/Common/States";
 import { Tone, ToneBadge } from "@/Components/Common/StatusBadge";
+import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/alert";
 import { Button } from "@/Components/Ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/Components/Ui/dialog";
 import { Input } from "@/Components/Ui/input";
 import { Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
+import { editorPath } from "@/Features/Documents/DocumentLinks";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, formatDateTime } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
@@ -408,10 +413,37 @@ function Signatures(): ReactNode {
 
 export function AgreementsPage(): ReactNode {
     const { user } = useSession();
+    const claDocument = useQuery({
+        queryKey: queryKeys.document(DocumentSlug.Cla),
+        queryFn: () => platformApi.document(DocumentSlug.Cla),
+        enabled: hasAtLeast(user, Role.Admin)
+    });
     return (
         <RequireRole role={Role.Admin}>
-            <PageHeader title="Agreements" description="Contributor license agreements and guardian consent." />
+            <PageHeader
+                title="Agreements"
+                description="Contributor license agreements and guardian consent."
+                actions={
+                    <Button asChild size="sm" variant="outline">
+                        <Link href={editorPath(DocumentSlug.Cla)}>
+                            <Pencil />
+                            Edit agreement text
+                        </Link>
+                    </Button>
+                }
+            />
             <div className="space-y-10">
+                {claDocument.data?.revision === 0 && (
+                    <Alert>
+                        <AlertTitle>Agreement not published yet</AlertTitle>
+                        <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                            <span>Contributors cannot sign or connect Blender until revision 1 of the CLA is published.</span>
+                            <Button asChild size="sm">
+                                <Link href={editorPath(DocumentSlug.Cla)}>Write and publish agreement</Link>
+                            </Button>
+                        </AlertDescription>
+                    </Alert>
+                )}
                 <Signatures />
                 {hasAtLeast(user, Role.SuperAdmin) && (
                     <Section title="Personal data access log">
