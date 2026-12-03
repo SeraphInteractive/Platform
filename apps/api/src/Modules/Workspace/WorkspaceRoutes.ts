@@ -34,6 +34,7 @@ import { ErrorCode, ForbiddenError, UnauthorizedError } from "../../Common/Error
 import { generateSecret, sha256Hex } from "../../Common/Security/Secrets.js";
 import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import { buildAddonZipBuffer } from "./AddonArchive.js";
+import { addonArchiveFilename } from "./AddonBundle.js";
 
 const multipartPartSchema = z.object({
     partNumber: z.number().int().positive(),
@@ -67,7 +68,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer
             const zipBuffer = buildAddonZipBuffer();
             return reply
                 .header("Content-Type", "application/zip")
-                .header("Content-Disposition", 'attachment; filename="stairway_sync.zip"')
+                .header("Content-Disposition", `attachment; filename="${addonArchiveFilename}"`)
                 .header("Cache-Control", "no-store")
                 .send(zipBuffer);
         }

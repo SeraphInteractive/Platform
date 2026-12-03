@@ -14,7 +14,7 @@ import {
 } from "@platform/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { StorageBucket } from "../src/Infrastructure/Storage/ObjectStorage.js";
-import { addonBundleFiles } from "../src/Modules/Workspace/AddonBundle.js";
+import { addonArchiveFilename, addonBundleFiles, addonVersion } from "../src/Modules/Workspace/AddonBundle.js";
 import { syncStorageKeyForSha } from "../src/Modules/Workspace/WorkspacePolicy.js";
 import { createTestContext, json, serviceToken, type TestContext, type TestUser } from "./Support/TestApplication.js";
 
@@ -75,6 +75,9 @@ describe("workspace sync and blender addon", () => {
         const publicAddon = await context.application.inject({ method: "GET", url: "/api/v1/workspace/addon" });
         expect(publicAddon.statusCode).toBe(200);
         expect(publicAddon.headers["content-type"]).toContain("application/zip");
+        expect(addonArchiveFilename).toBe(`stairway_sync-${addonVersion}.zip`);
+        expect(addonVersion).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+        expect(publicAddon.headers["content-disposition"]).toBe(`attachment; filename="${addonArchiveFilename}"`);
         // zip magic bytes PK\x03\x04
         const raw = publicAddon.rawPayload;
         expect(raw.subarray(0, 4).toString("hex")).toBe("504b0304");

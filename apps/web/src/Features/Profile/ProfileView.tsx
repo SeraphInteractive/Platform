@@ -485,7 +485,7 @@ function WorkspaceSection({ user }: { readonly user: UserDto }): ReactNode {
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <Button asChild size="sm" variant="outline">
-                            <a href="/api/v1/workspace/addon" download="stairway_sync.zip">
+                            <a href="/api/v1/workspace/addon" download>
                                 <Download />
                                 Download add-on (.zip)
                             </a>

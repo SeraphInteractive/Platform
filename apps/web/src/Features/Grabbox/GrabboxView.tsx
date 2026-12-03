@@ -254,7 +254,7 @@ export function GrabboxView(): ReactNode {
                 actions={
                     <div className="flex items-center gap-2">
                         <Button asChild variant="outline" size="sm">
-                            <a href="/api/v1/workspace/addon" download="stairway_sync.zip">
+                            <a href="/api/v1/workspace/addon" download>
                                 <Download />
                                 Download for Blender
                             </a>

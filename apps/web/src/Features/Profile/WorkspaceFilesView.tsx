@@ -714,16 +714,17 @@ function WorkspaceFilesContent({ user }: { readonly user: UserDto }): ReactNode 
                             Refresh
                         </Button>
                         <Button asChild size="sm">
-                            <a href="/api/v1/workspace/addon" download="stairway_sync.zip">
+                            <a href="/api/v1/workspace/addon" download>
                                 <Download />
-                                Download stairway_sync.zip
+                                Download add-on (.zip)
                             </a>
                         </Button>
                     </div>
                 </CardHeader>
                 <CardContent className="text-muted-foreground space-y-1 text-xs">
                     <p>
-                        1. In Blender 4 or 5, go to Edit &gt; Preferences &gt; Add-ons &gt; Install from Disk and choose stairway_sync.zip.
+                        1. In Blender 4 or 5, go to Edit &gt; Preferences &gt; Add-ons &gt; Install from Disk and choose the downloaded
+                        stairway_sync-*.zip file.
                     </p>
                     <p>2. Enable Project Stairway Workspace Sync and set your workspace folder (default ~/Stairway).</p>
                     <p>3. Open the 3D View N-panel &gt; Stairway tab and click Sign in with Discord.</p>
