@@ -61,7 +61,7 @@ def request_json(
 ) -> dict:
     root = normalize_base_url(base_url)
     url = f"{root}{path}"
-    headers = {"Accept": "application/json", "User-Agent": "ProjectStairwayBlenderAddon/0.2.2"}
+    headers = {"Accept": "application/json", "User-Agent": "ProjectStairwayBlenderAddon/0.3.0"}
     data = None
     if token:
         headers["Authorization"] = f"Bearer {token}"

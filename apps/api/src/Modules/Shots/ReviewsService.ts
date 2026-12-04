@@ -1,5 +1,5 @@
-import { shotTypeToDepartment } from "@platform/contracts";
-import { asc, count, eq } from "drizzle-orm";
+import { departmentDefinitions, shotTypeToDepartment } from "@platform/contracts";
+import { and, asc, count, eq, inArray, isNull, or } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { UserActor } from "../../Common/Security/Principal.js";
@@ -45,8 +45,32 @@ export class ReviewsService {
         private readonly workspaceService?: WorkspaceService
     ) {}
 
-    public async queue(query: PaginationQuery): Promise<Page<ReviewQueueItem>> {
+    public async queue(query: PaginationQuery, reviewer?: UserActor): Promise<Page<ReviewQueueItem>> {
         const pending = eq(submissions.status, SubmissionStatus.PendingReview);
+        let whereClause = pending;
+        if (reviewer !== undefined && !hasAtLeast(reviewer.role, Role.Admin)) {
+            const deptRows = await this.database.select().from(departments);
+            const supervisedDepts = deptRows.filter((d) => reviewer.specialties.some((s) => d.supervisorSpecialties.includes(s)));
+            const supervisedIds = supervisedDepts.map((d) => d.id);
+            const supervisedSlugs = new Set(supervisedDepts.map((d) => d.slug));
+            const supervisedShotTypes = departmentDefinitions
+                .filter((def) => supervisedSlugs.has(def.slug))
+                .flatMap((def) => def.shotTypes);
+            if (supervisedIds.length === 0 && supervisedShotTypes.length === 0) {
+                return createPage([], 0, query);
+            }
+            const deptFilter =
+                supervisedIds.length > 0 && supervisedShotTypes.length > 0
+                    ? or(
+                          inArray(shots.departmentId, supervisedIds),
+                          and(isNull(shots.departmentId), inArray(shots.shotType, supervisedShotTypes))
+                      )
+                    : supervisedIds.length > 0
+                      ? inArray(shots.departmentId, supervisedIds)
+                      : and(isNull(shots.departmentId), inArray(shots.shotType, supervisedShotTypes));
+            whereClause = and(pending, deptFilter) ?? pending;
+        }
+
         const [rows, totals] = await Promise.all([
             this.database
                 .select({
@@ -62,11 +86,11 @@ export class ReviewsService {
                 .from(submissions)
                 .innerJoin(shots, eq(shots.id, submissions.shotId))
                 .leftJoin(users, eq(users.id, submissions.contributorId))
-                .where(pending)
+                .where(whereClause)
                 .orderBy(asc(submissions.createdAt), asc(submissions.id))
                 .limit(query.perPage)
                 .offset(offsetOf(query)),
-            this.database.select({ total: count() }).from(submissions).where(pending)
+            this.database.select({ total: count() }).from(submissions).innerJoin(shots, eq(shots.id, submissions.shotId)).where(whereClause)
         ]);
 
         const enabled = this.storage.isEnabled(StorageBucket.Deliverables);
@@ -118,9 +142,6 @@ export class ReviewsService {
             const [current] = await transaction.select().from(submissions).where(eq(submissions.id, submissionId)).limit(1).for("update");
             if (current === undefined) {
                 throw new NotFoundError("Submission");
-            }
-            if (current.contributorId === reviewer.userId) {
-                throw new ForbiddenError("You cannot review your own submission.");
             }
             if (current.status !== SubmissionStatus.PendingReview) {
                 throw new ConflictError("This submission has already been reviewed.", ErrorCode.SubmissionNotPending);

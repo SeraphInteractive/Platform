@@ -2,10 +2,12 @@
 
 import {
     ClaStatus,
+    departmentDefinitions,
     isBlenderShotType,
     Role,
     ShotStatus,
     shotTypeRequiredSpecialties,
+    shotTypeToDepartment,
     SubmissionStatus,
     type ShotDetailDto,
     type SubmissionDto,
@@ -224,9 +226,14 @@ function ActionPanel({ shot, user }: { readonly shot: ShotDetailDto; readonly us
         return <p className="text-sm">You need the Contributor role to claim tasks. Apply to contribute on Discord.</p>;
     }
     const requiredSpecialties = shotTypeRequiredSpecialties[shot.shotType] ?? [];
+    const department = departmentDefinitions.find((def) => def.slug === shotTypeToDepartment[shot.shotType]);
+    const isDeptSupervisor =
+        hasAtLeast(user, Role.Supervisor) &&
+        (department?.supervisorSpecialties.some((specialty) => user.specialties?.includes(specialty) ?? false) ?? false);
     if (
         requiredSpecialties.length > 0 &&
         !hasAtLeast(user, Role.Admin) &&
+        !isDeptSupervisor &&
         !requiredSpecialties.some((specialty) => user.specialties?.includes(specialty) ?? false)
     ) {
         return (

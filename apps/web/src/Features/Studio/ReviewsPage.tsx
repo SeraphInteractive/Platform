@@ -124,15 +124,14 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                         value={notes}
                         rule={fieldRules.reviewNotes}
                         limit={textLimits.reviewNotes}
-                        disabled={isOwn}
                         placeholder="Required for revisions"
                         onValueChange={setNotes}
                     />
-                    {isOwn && <p className="text-muted-foreground text-xs">You can&apos;t review your own submission.</p>}
+                    {isOwn && <p className="text-muted-foreground text-xs">Your own submission.</p>}
                     <div className="grid grid-cols-2 gap-2">
                         <Button
                             variant="outline"
-                            disabled={review.isPending || isOwn || notes.trim().length === 0 || notesProblem !== null}
+                            disabled={review.isPending || notes.trim().length === 0 || notesProblem !== null}
                             onClick={() => {
                                 review.mutate(ReviewDecision.RevisionRequested);
                             }}
@@ -140,7 +139,7 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                             Request changes
                         </Button>
                         <Button
-                            disabled={review.isPending || isOwn || notesProblem !== null}
+                            disabled={review.isPending || notesProblem !== null}
                             onClick={() => {
                                 review.mutate(ReviewDecision.Approved);
                             }}

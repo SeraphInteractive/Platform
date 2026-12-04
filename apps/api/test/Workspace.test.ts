@@ -1203,4 +1203,126 @@ describe("workspace sync and blender addon", () => {
         });
         expect(okDownload.statusCode).toBe(200);
     });
+
+    it("tracks isSubmitted and reviewFeedback on manifest activeClaims through playblast-only submit and revision notes", async () => {
+        const trackShotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: animSupervisor.headers,
+            payload: { sceneNumber: 8, shotCode: "SC08-010", title: "Playblast track shot", difficultyTier: "easy", seniorPriorityHours: 0 }
+        });
+        expect(trackShotRes.statusCode).toBe(201);
+        const trackShotId = json<Envelope<{ id: string }>>(trackShotRes).data.id;
+
+        const artist = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        await context.signCla(artist);
+        expect(
+            (
+                await context.application.inject({
+                    method: "POST",
+                    url: `/api/v1/shots/${trackShotId}/claim`,
+                    headers: artist.headers
+                })
+            ).statusCode
+        ).toBe(200);
+
+        const beforeManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: artist.headers
+        });
+        expect(beforeManifest.statusCode).toBe(200);
+        const claimBefore = json<
+            Envelope<{
+                activeClaims: {
+                    id: string;
+                    isSubmitted: boolean;
+                    reviewFeedback: { version: number; status: string; supervisorNotes: string | null } | null;
+                }[];
+            }>
+        >(beforeManifest).data.activeClaims.find((c) => c.id === trackShotId);
+        expect(claimBefore?.isSubmitted).toBe(false);
+        expect(claimBefore?.reviewFeedback).toBeNull();
+
+        // submit only a playblast video without pushing or attaching workspace scene files
+        const videoUpRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${trackShotId}/uploads`,
+            headers: artist.headers,
+            payload: { kind: "video", fileName: "sc08_preview.mp4", contentType: "video/mp4", sizeBytes: 16 }
+        });
+        expect(videoUpRes.statusCode).toBe(201);
+        const videoKey = json<Envelope<{ key: string }>>(videoUpRes).data.key;
+        context.storage.store(StorageBucket.Deliverables, videoKey, 16, "video/mp4", Buffer.from("\x00\x00\x00\x18ftypmp42"));
+
+        const submitRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${trackShotId}/submissions`,
+            headers: artist.headers,
+            payload: { videoKey, useSyncedCheckpoint: false, notes: "Playblast only WIP" }
+        });
+        expect(submitRes.statusCode).toBe(201);
+        const submissionId = json<Envelope<{ id: string }>>(submitRes).data.id;
+
+        const lockedManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: artist.headers
+        });
+        expect(lockedManifest.statusCode).toBe(200);
+        const claimLocked = json<
+            Envelope<{
+                activeClaims: {
+                    id: string;
+                    isSubmitted: boolean;
+                    reviewFeedback: { version: number; status: string; supervisorNotes: string | null } | null;
+                }[];
+            }>
+        >(lockedManifest).data.activeClaims.find((c) => c.id === trackShotId);
+        expect(claimLocked?.isSubmitted).toBe(true);
+        expect(claimLocked?.reviewFeedback).toMatchObject({
+            version: 1,
+            status: "pending_review",
+            supervisorNotes: null
+        });
+
+        // supervisor requests revisions with notes, unlocking add-on submission with inline feedback
+        const revisionRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/submissions/${submissionId}/review`,
+            headers: animSupervisor.headers,
+            payload: { decision: ReviewDecision.RevisionRequested, notes: "Fix foot sliding on frame 48" }
+        });
+        expect(revisionRes.statusCode).toBe(200);
+
+        const unlockedManifest = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/workspace/manifest",
+            headers: artist.headers
+        });
+        expect(unlockedManifest.statusCode).toBe(200);
+        const claimUnlocked = json<
+            Envelope<{
+                activeClaims: {
+                    id: string;
+                    isSubmitted: boolean;
+                    reviewFeedback: {
+                        version: number;
+                        status: string;
+                        supervisorNotes: string | null;
+                        reviewerUsername: string | null;
+                        reviewedAt: string | null;
+                    } | null;
+                }[];
+            }>
+        >(unlockedManifest).data.activeClaims.find((c) => c.id === trackShotId);
+        expect(claimUnlocked?.isSubmitted).toBe(false);
+        expect(claimUnlocked?.reviewFeedback).toMatchObject({
+            version: 1,
+            status: "revision_requested",
+            supervisorNotes: "Fix foot sliding on frame 48",
+            reviewerUsername: animSupervisor.record.discordUsername
+        });
+        expect(claimUnlocked?.reviewFeedback?.reviewedAt).not.toBeNull();
+    });
 });

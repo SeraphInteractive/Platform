@@ -491,7 +491,14 @@ export class ShotsService {
                 }
                 if (!hasAtLeast(user.role, Role.Admin)) {
                     const requiredSpecialties = shotTypeRequiredSpecialties[shot.shotType] ?? [];
-                    if (requiredSpecialties.length > 0 && !requiredSpecialties.some((s) => user.specialties.includes(s))) {
+                    const hasContributorSpecialty =
+                        requiredSpecialties.length === 0 || requiredSpecialties.some((s) => user.specialties.includes(s));
+                    let isDeptSupervisor = false;
+                    if (!hasContributorSpecialty && hasAtLeast(user.role, Role.Supervisor)) {
+                        const dept = await this.getDepartmentForShot(transaction, shot.departmentId, shot.shotType);
+                        isDeptSupervisor = dept !== undefined && user.specialties.some((s) => dept.supervisorSpecialties.includes(s));
+                    }
+                    if (!hasContributorSpecialty && !isDeptSupervisor) {
                         throw new ForbiddenError(
                             `This task requires the ${requiredSpecialties.map(specialtyLabel).join(" or ")} specialty.`,
                             ErrorCode.SpecialtyRequired

@@ -1,5 +1,5 @@
 import { Role } from "@platform/contracts";
-import { PermissionFlagsBits, type ChatInputCommandInteraction } from "discord.js";
+import { Collection, PermissionFlagsBits, type ChatInputCommandInteraction } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { assignRoleCommand } from "../../src/Commands/ModerationCommands.js";
 
@@ -160,5 +160,74 @@ describe("b9: assignRoleCommand RBAC permission enforcement", () => {
             expect.arrayContaining(["role-contributors-id", "role-animators-id"]),
             expect.any(String)
         );
+    });
+
+    it("keeps existing holders when assigning base non-specialty Admin or Supervisor roles", async () => {
+        const otherAdmin = {
+            id: "existing-admin-id",
+            user: { id: "existing-admin-id", username: "existing_admin", globalName: "Existing Admin" },
+            roles: { cache: new Collection(), remove: vi.fn().mockResolvedValue(undefined) }
+        };
+        const targetUser = { id: "new-admin-id", username: "new_admin", globalName: "New Admin" };
+        const adminRole = {
+            id: "role-admin-id",
+            name: "Admin",
+            members: new Collection([[otherAdmin.id, otherAdmin]])
+        };
+        const memberRole = { id: "role-member-id", name: "Contributors", members: new Collection() };
+        const mockRoles = [adminRole, memberRole];
+
+        const mockTargetMember = {
+            id: targetUser.id,
+            user: targetUser,
+            roles: {
+                cache: new Collection([[memberRole.id, memberRole]]),
+                add: vi.fn().mockResolvedValue(undefined),
+                remove: vi.fn().mockResolvedValue(undefined)
+            },
+            guild: null as unknown
+        };
+        const mockGuild = {
+            id: "guild-1",
+            roles: {
+                fetch: vi.fn(async (id?: string) => {
+                    if (id) {
+                        return mockRoles.find((r) => r.id === id) ?? null;
+                    }
+                    return new Collection(mockRoles.map((r) => [r.id, r]));
+                }),
+                create: vi.fn()
+            },
+            members: {
+                fetch: vi.fn(async (id?: string) => (id ? mockTargetMember : new Collection()))
+            }
+        };
+        mockTargetMember.guild = mockGuild;
+
+        const mockInteraction = {
+            guild: mockGuild,
+            user: { id: "super-id", username: "super_admin" },
+            member: { id: "super-id", permissions: { has: vi.fn().mockReturnValue(true) } },
+            options: {
+                getRole: vi.fn().mockReturnValue(adminRole),
+                getUser: vi.fn().mockReturnValue(targetUser),
+                getString: vi.fn().mockReturnValue("Promote second admin")
+            },
+            deferReply: vi.fn().mockResolvedValue(undefined),
+            editReply: vi.fn().mockResolvedValue(undefined)
+        } as unknown as ChatInputCommandInteraction;
+
+        const mockApi = {
+            as: vi.fn(),
+            me: vi.fn().mockResolvedValue({ id: "super-id", role: Role.SuperAdmin }),
+            setRole: vi.fn().mockResolvedValue({ id: targetUser.id, role: Role.Admin, specialties: [] })
+        };
+        mockApi.as.mockReturnValue(mockApi);
+
+        await assignRoleCommand.execute(mockInteraction, { api: mockApi, configuration: { guildId: "guild-1" } } as never);
+
+        expect(mockApi.setRole).toHaveBeenCalledTimes(1);
+        expect(mockApi.setRole).toHaveBeenCalledWith(targetUser.id, Role.Admin, [], "New Admin");
+        expect(otherAdmin.roles.remove).not.toHaveBeenCalled();
     });
 });

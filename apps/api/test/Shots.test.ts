@@ -239,46 +239,196 @@ describe("shot grab-box", () => {
         expect(dbSubmission?.status).toBe(SubmissionStatus.Approved);
     });
 
-    it("prevents supervisors from reviewing their own work", async () => {
-        const shotId = await createShot("SC02-010");
-        const worker = await context.createUser(Role.Supervisor, {
-            specialties: [Specialty.AnimationSupervisor, Specialty.Animator]
+    it("allows department supervisors to claim department tasks without contributor specialties and self-review within their department", async () => {
+        const taskCreator = await context.createUser(Role.Admin);
+        const animShotId = await createShot("SC02-010");
+        const lightingRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: taskCreator.headers,
+            payload: {
+                sceneNumber: 2,
+                shotCode: "SC02-015",
+                title: "Lighting shot",
+                shotType: ShotType.Lighting,
+                difficultyTier: DifficultyTier.Easy,
+                seniorPriorityHours: 0
+            }
         });
-        await context.signCla(worker);
-        await context.application.inject({ method: "POST", url: `/api/v1/shots/${shotId}/claim`, headers: worker.headers });
+        expect(lightingRes.statusCode).toBe(201);
+        const lightingShotId = json<Envelope<{ id: string }>>(lightingRes).data.id;
+
+        const animSupervisor = await context.createUser(Role.Supervisor, {
+            specialties: [Specialty.AnimationSupervisor]
+        });
+        await context.signCla(animSupervisor);
+
+        // animation supervisor cannot claim a shot from another department
+        const claimOtherDept = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${lightingShotId}/claim`,
+            headers: animSupervisor.headers
+        });
+        expect(claimOtherDept.statusCode).toBe(403);
+        expect(json(claimOtherDept).code).toBe("SPECIALTY_REQUIRED");
+
+        // animation supervisor can claim an animation shot without holding Animator specialty
+        const claimOwnDept = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${animShotId}/claim`,
+            headers: animSupervisor.headers
+        });
+        expect(claimOwnDept.statusCode).toBe(200);
+
         const upload = json<Envelope<{ key: string }>>(
             await context.application.inject({
                 method: "POST",
-                url: `/api/v1/shots/${shotId}/uploads`,
-                headers: worker.headers,
-                payload: { kind: "video", fileName: "a.mp4", contentType: "video/mp4", sizeBytes: 10 }
+                url: `/api/v1/shots/${animShotId}/uploads`,
+                headers: animSupervisor.headers,
+                payload: { kind: "video", fileName: "a.mp4", contentType: "video/mp4", sizeBytes: 12 }
             })
         ).data;
-        const blendUpload = json<Envelope<{ key: string }>>(
-            await context.application.inject({
-                method: "POST",
-                url: `/api/v1/shots/${shotId}/uploads`,
-                headers: worker.headers,
-                payload: { kind: "blend", fileName: "a.blend", contentType: "application/octet-stream", sizeBytes: 10 }
-            })
-        ).data;
-        context.storage.store(StorageBucket.Deliverables, upload.key, 10, "video/mp4");
-        context.storage.store(StorageBucket.Deliverables, blendUpload.key, 10, "application/octet-stream");
+        context.storage.store(StorageBucket.Deliverables, upload.key, 12, "video/mp4", Buffer.from("\x00\x00\x00\x18ftypmp42"));
         const submission = json<Envelope<{ id: string }>>(
             await context.application.inject({
                 method: "POST",
-                url: `/api/v1/shots/${shotId}/submissions`,
-                headers: worker.headers,
-                payload: { videoKey: upload.key, blendKey: blendUpload.key }
+                url: `/api/v1/shots/${animShotId}/submissions`,
+                headers: animSupervisor.headers,
+                payload: { videoKey: upload.key, useSyncedCheckpoint: false }
             })
         ).data;
+
+        // supervisor can see and approve their own submission inside their department
+        const queueRes = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/reviews",
+            headers: animSupervisor.headers
+        });
+        expect(queueRes.statusCode).toBe(200);
+        const queueIds = json<Envelope<{ id: string }[]>>(queueRes).data.map((item) => item.id);
+        expect(queueIds).toContain(submission.id);
+
         const review = await context.application.inject({
             method: "POST",
             url: `/api/v1/submissions/${submission.id}/review`,
-            headers: worker.headers,
+            headers: animSupervisor.headers,
             payload: { decision: "approved" }
         });
-        expect(review.statusCode).toBe(403);
+        expect(review.statusCode).toBe(200);
+
+        // lighting contributor submission is hidden from animation supervisor review queue and blocked from review
+        const lighter = await context.createUser(Role.Contributor, { specialties: [Specialty.LightingArtist] });
+        await context.signCla(lighter);
+        expect(
+            (
+                await context.application.inject({
+                    method: "POST",
+                    url: `/api/v1/shots/${lightingShotId}/claim`,
+                    headers: lighter.headers
+                })
+            ).statusCode
+        ).toBe(200);
+        const lightUp = json<Envelope<{ key: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${lightingShotId}/uploads`,
+                headers: lighter.headers,
+                payload: { kind: "video", fileName: "l.mp4", contentType: "video/mp4", sizeBytes: 12 }
+            })
+        ).data;
+        context.storage.store(StorageBucket.Deliverables, lightUp.key, 12, "video/mp4", Buffer.from("\x00\x00\x00\x18ftypmp42"));
+        const lightSub = json<Envelope<{ id: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${lightingShotId}/submissions`,
+                headers: lighter.headers,
+                payload: { videoKey: lightUp.key, useSyncedCheckpoint: false }
+            })
+        ).data;
+
+        const scopedQueue = json<Envelope<{ id: string }[]>>(
+            await context.application.inject({ method: "GET", url: "/api/v1/reviews", headers: animSupervisor.headers })
+        ).data.map((item) => item.id);
+        expect(scopedQueue).not.toContain(lightSub.id);
+
+        const crossReview = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/submissions/${lightSub.id}/review`,
+            headers: animSupervisor.headers,
+            payload: { decision: "approved" }
+        });
+        expect(crossReview.statusCode).toBe(403);
+    });
+
+    it("allows admins without specialties to create, edit, claim, and review tasks across all departments", async () => {
+        const plainAdmin = await context.createUser(Role.Admin, { specialties: [] });
+        await context.signCla(plainAdmin);
+
+        const created = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: plainAdmin.headers,
+            payload: {
+                sceneNumber: 9,
+                shotCode: "SC09-099",
+                title: "Admin cross-dept lighting task",
+                shotType: ShotType.Lighting,
+                difficultyTier: DifficultyTier.Easy,
+                seniorPriorityHours: 0
+            }
+        });
+        expect(created.statusCode).toBe(201);
+        const shotId = json<Envelope<{ id: string }>>(created).data.id;
+
+        const patched = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/shots/${shotId}`,
+            headers: plainAdmin.headers,
+            payload: { title: "Updated by base admin" }
+        });
+        expect(patched.statusCode).toBe(200);
+
+        const claimed = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/shots/${shotId}/claim`,
+            headers: plainAdmin.headers
+        });
+        expect(claimed.statusCode).toBe(200);
+
+        const videoUp = json<Envelope<{ key: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${shotId}/uploads`,
+                headers: plainAdmin.headers,
+                payload: { kind: "video", fileName: "admin_prev.mp4", contentType: "video/mp4", sizeBytes: 12 }
+            })
+        ).data;
+        context.storage.store(StorageBucket.Deliverables, videoUp.key, 12, "video/mp4", Buffer.from("\x00\x00\x00\x18ftypmp42"));
+
+        const sub = json<Envelope<{ id: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${shotId}/submissions`,
+                headers: plainAdmin.headers,
+                payload: { videoKey: videoUp.key, useSyncedCheckpoint: false }
+            })
+        ).data;
+
+        const adminQueue = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/reviews",
+            headers: plainAdmin.headers
+        });
+        expect(adminQueue.statusCode).toBe(200);
+        expect(json<Envelope<{ id: string }[]>>(adminQueue).data.map((i) => i.id)).toContain(sub.id);
+
+        const selfReview = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/submissions/${sub.id}/review`,
+            headers: plainAdmin.headers,
+            payload: { decision: "approved" }
+        });
+        expect(selfReview.statusCode).toBe(200);
     });
 
     it("enforces the senior priority window", async () => {

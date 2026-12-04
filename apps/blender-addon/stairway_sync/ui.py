@@ -1,4 +1,6 @@
 import os
+import tempfile
+import textwrap
 import threading
 import bpy
 from bpy.app.handlers import persistent
@@ -656,6 +658,34 @@ class STAIRWAY_OT_external_links_dialog(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _refresh_live_claim(operator, context, api_url: str, token: str, uid: str, snap: dict, prefs=None) -> tuple[dict, dict | None, bool]:
+    try:
+        sync.refresh_manifest_snapshot(api_url, token, uid)
+        fresh = sync.SYNC_STATE.snapshot()
+        return fresh, _selected_claim(context, fresh), True
+    except Exception as err:
+        sync.handle_worker_error(api_url, err, "Claim refresh failed")
+        if prefs is not None and isinstance(err, api.ApiError) and err.status == 401:
+            prefs.user_id = ""
+            prefs.username = ""
+            prefs.user_role = ""
+        operator.report({"ERROR"}, f"Could not refresh claimed tasks: {err}")
+        return snap, None, False
+
+
+def _claim_is_submitted(claim: dict | None) -> bool:
+    return bool(claim) and (bool(claim.get("isSubmitted")) or claim.get("status") == "submitted")
+
+
+def _draw_wrapped_label(layout, text: str, width: int = 44) -> None:
+    for paragraph in text.splitlines():
+        clean = paragraph.strip()
+        if not clean:
+            continue
+        for line in textwrap.wrap(clean, width=width) or [clean]:
+            layout.label(text=line)
+
+
 def _refresh_claims_if_missing(operator, context, api_url: str, token: str, uid: str, snap: dict, prefs=None) -> tuple[dict, dict | None, bool]:
     claim = _selected_claim(context, snap)
     if claim is not None:
@@ -832,7 +862,7 @@ class STAIRWAY_OT_check_approval_and_push(bpy.types.Operator):
 class STAIRWAY_OT_submit_shot(bpy.types.Operator):
     bl_idname = "stairway.submit_shot"
     bl_label = "Submit Claimed Shot"
-    bl_description = "Auto-save local shot edits, upload playblast, and submit your claimed task to Grab-box"
+    bl_description = "Upload playblast (with optional scene checkpoint sync) and submit your claimed task to Grab-box"
 
     def execute(self, context):
         prefs = get_prefs(context)
@@ -842,25 +872,36 @@ class STAIRWAY_OT_submit_shot(bpy.types.Operator):
         _, api_url = _active_urls(prefs)
         wm = context.window_manager
         snap = sync.SYNC_STATE.snapshot()
-        snap, claim, ok = _refresh_claims_if_missing(self, context, api_url, token, uid, snap, prefs=prefs)
+        # check live server state before saving/rendering so already-submitted shots abort early
+        snap, claim, ok = _refresh_live_claim(self, context, api_url, token, uid, snap, prefs=prefs)
         if not ok:
             return {"CANCELLED"}
         if claim is None:
             who = f"@{uname}" if uname else "this account"
             self.report({"ERROR"}, f"No claimed shot found for {who}.")
             return {"CANCELLED"}
-        root = os.path.realpath(os.path.abspath(bpy.path.abspath(prefs.workspace_dir)))
-        _prepare_open_blend_before_upload(root)
-        warnings = _validate_links_for_upload(self, snap, wm, "Submit")
-        if warnings is None:
+        if _claim_is_submitted(claim):
+            self.report({"ERROR"}, f"{claim['shotCode']} is already submitted and awaiting supervisor review.")
             return {"CANCELLED"}
+
+        root = os.path.realpath(os.path.abspath(bpy.path.abspath(prefs.workspace_dir)))
         dept = _shot_dept_slug(claim, snap["entries"], snap.get("dept_by_id"))
         shot_code = claim["shotCode"]
         shot_id = claim["id"]
+        mode = wm.stairway_playblast_source
+        sync_scene_files = True if mode == "NONE" else bool(wm.stairway_submit_sync_files)
+
+        warnings: list[str] = []
+        if sync_scene_files:
+            _prepare_open_blend_before_upload(root)
+            checked = _validate_links_for_upload(self, snap, wm, "Submit")
+            if checked is None:
+                return {"CANCELLED"}
+            warnings = checked
 
         video_path = ""
         video_content_type = "video/mp4"
-        mode = wm.stairway_playblast_source
+        cleanup_video = False
         if mode == "FILE":
             raw_path = (wm.stairway_playblast_file or "").strip()
             resolved = os.path.realpath(os.path.abspath(bpy.path.abspath(raw_path))) if raw_path else ""
@@ -879,14 +920,20 @@ class STAIRWAY_OT_submit_shot(bpy.types.Operator):
             video_path = resolved
             video_content_type = _PLAYBLAST_MIME_BY_EXT[ext]
         elif mode == "RENDER":
-            video_path = os.path.join(root, "Shots", dept, shot_code, f"{shot_code.lower()}_preview.mp4")
+            fd, video_path = tempfile.mkstemp(prefix=f"stairway_{shot_code.lower()}_", suffix=".mp4")
+            os.close(fd)
+            cleanup_video = True
             try:
                 _render_locked_playblast(context.scene, video_path)
             except Exception as err:
+                try:
+                    os.remove(video_path)
+                except OSError:
+                    pass
                 self.report({"ERROR"}, f"Playblast render failed: {err}")
                 return {"CANCELLED"}
 
-        req_id = snap.get("active_request_id") if snap.get("active_request_status") == "approved" else None
+        req_id = (snap.get("active_request_id") if snap.get("active_request_status") == "approved" else None) if sync_scene_files else None
         _start_worker(
             sync.submit_shot_worker,
             api_url,
@@ -901,6 +948,8 @@ class STAIRWAY_OT_submit_shot(bpy.types.Operator):
             video_content_type,
             req_id or None,
             uid,
+            sync_scene_files,
+            cleanup_video,
         )
         return {"FINISHED"}
 
@@ -1037,14 +1086,39 @@ class STAIRWAY_PT_main_panel(bpy.types.Panel):
 
         sub_box = layout.box()
         sub_box.label(text="4. Submit to Grab-box", icon="CHECKMARK")
-        mode_row = sub_box.row(align=True)
+        submitted = _claim_is_submitted(claim)
+        feedback = (claim.get("reviewFeedback") if claim else None) or None
+
+        if claim and submitted:
+            status_box = sub_box.box()
+            ver = feedback.get("version") if isinstance(feedback, dict) else None
+            ver_txt = f" (v{ver})" if ver else ""
+            status_box.label(text=f"Submitted{ver_txt} - awaiting supervisor review", icon="LOCKED")
+        elif claim and isinstance(feedback, dict) and feedback.get("status") == "revision_requested":
+            rev_box = sub_box.box()
+            reviewer = feedback.get("reviewerUsername") or "Supervisor"
+            ver = feedback.get("version")
+            ver_txt = f"v{ver} " if ver else ""
+            rev_box.label(text=f"Revision requested ({ver_txt}by @{reviewer})", icon="ERROR")
+            notes_text = (feedback.get("supervisorNotes") or "").strip()
+            if notes_text:
+                _draw_wrapped_label(rev_box, notes_text)
+
+        controls = sub_box.column()
+        controls.enabled = bool(claim) and not submitted and not snap["busy"]
+        mode_row = controls.row(align=True)
         mode_row.prop(wm, "stairway_playblast_source", expand=True)
         if wm.stairway_playblast_source == "FILE":
-            sub_box.prop(wm, "stairway_playblast_file", text="Video")
+            controls.prop(wm, "stairway_playblast_file", text="Video")
+        if wm.stairway_playblast_source != "NONE":
+            controls.prop(wm, "stairway_submit_sync_files", text="Sync & Push Scene Files")
+            if not wm.stairway_submit_sync_files:
+                controls.label(text="Video-only: scene files won't be pushed.", icon="INFO")
+
         if not claim:
             sub_box.label(text="Claim a task on Grab-box (or Refresh) to submit.", icon="INFO")
         srow = sub_box.row()
-        srow.enabled = bool(claim) and not snap["busy"]
+        srow.enabled = bool(claim) and not submitted and not snap["busy"]
         srow.operator("stairway.submit_shot", icon="EXPORT")
 
 
@@ -1130,6 +1204,11 @@ def register():
         subtype="FILE_PATH",
         default="",
     )
+    bpy.types.WindowManager.stairway_submit_sync_files = bpy.props.BoolProperty(
+        name="Sync & Push Scene Files",
+        description="Save and push your shot scene files along with the playblast (uncheck for video-only)",
+        default=True,
+    )
     bpy.types.WindowManager.stairway_checkpoint_message = bpy.props.StringProperty(
         name="Checkpoint Note",
         default="update scene",
@@ -1161,6 +1240,7 @@ def unregister():
         "stairway_ignore_link_warnings",
         "stairway_playblast_source",
         "stairway_playblast_file",
+        "stairway_submit_sync_files",
         "stairway_checkpoint_message",
     ):
         if hasattr(bpy.types.WindowManager, attr):

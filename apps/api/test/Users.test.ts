@@ -81,6 +81,24 @@ describe("user management", () => {
             payload: { role: Role.Supervisor }
         });
         expect(demoteAdmin.statusCode).toBe(200);
+
+        const peerAdminA = await context.createUser(Role.Admin, { specialties: [] });
+        const peerAdminB = await context.createUser(Role.Admin, { specialties: [] });
+        const adminDemotePeer = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/users/${peerAdminB.record.id}/role`,
+            headers: peerAdminA.headers,
+            payload: { role: Role.Contributor }
+        });
+        expect(adminDemotePeer.statusCode).toBe(403);
+
+        const adminPromoteSupervisor = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/users/${target.record.id}/role`,
+            headers: peerAdminA.headers,
+            payload: { role: Role.Supervisor }
+        });
+        expect(adminPromoteSupervisor.statusCode).toBe(200);
     });
 
     it("prevents supervisors from escalating privileges", async () => {

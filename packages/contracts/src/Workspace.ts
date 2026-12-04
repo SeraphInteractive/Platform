@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DepartmentSlug, ReviewDecision, Role } from "./Enums.js";
+import { DepartmentSlug, ReviewDecision, Role, SubmissionStatus } from "./Enums.js";
 import { timestampSchema, uuidSchema } from "./Http.js";
 import { shotSchema, userSummarySchema } from "./Resources.js";
 
@@ -184,6 +184,27 @@ export type WorkspaceUploadRequestDto = z.infer<typeof workspaceUploadRequestSch
 export const workspaceAccessOverrideSchema = z.enum(["inherit", "allow", "deny"]).meta({ id: "WorkspaceAccessOverride" });
 export type WorkspaceAccessOverride = z.infer<typeof workspaceAccessOverrideSchema>;
 
+export const workspaceReviewFeedbackSchema = z
+    .object({
+        version: z.number().int(),
+        status: z.enum(SubmissionStatus),
+        supervisorNotes: z.string().nullable(),
+        reviewerUsername: z.string().nullable(),
+        reviewedAt: timestampSchema.nullable()
+    })
+    .meta({ id: "WorkspaceReviewFeedback" });
+
+export type WorkspaceReviewFeedbackDto = z.infer<typeof workspaceReviewFeedbackSchema>;
+
+export const workspaceClaimSchema = shotSchema
+    .extend({
+        isSubmitted: z.boolean().default(false),
+        reviewFeedback: workspaceReviewFeedbackSchema.nullable().default(null)
+    })
+    .meta({ id: "WorkspaceClaim" });
+
+export type WorkspaceClaimDto = z.infer<typeof workspaceClaimSchema>;
+
 export const workspaceManifestResponseSchema = z
     .object({
         actorId: uuidSchema,
@@ -199,7 +220,7 @@ export const workspaceManifestResponseSchema = z
         entries: z.array(workspaceEntrySchema),
         checkpoints: z.array(workspaceCheckpointSchema),
         uploadRequests: z.array(workspaceUploadRequestSchema),
-        activeClaims: z.array(shotSchema)
+        activeClaims: z.array(workspaceClaimSchema)
     })
     .meta({ id: "WorkspaceManifestResponse" });
 

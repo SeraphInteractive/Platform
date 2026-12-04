@@ -797,29 +797,33 @@ def submit_shot_worker(
     video_content_type: str = "video/mp4",
     upload_request_id: str | None = None,
     user_id: str = "",
+    sync_scene_files: bool = True,
+    cleanup_video_after_upload: bool = False,
 ) -> None:
     try:
         SYNC_STATE.update(busy=True, error_text="", progress=0.05, status_text=f"Preparing {shot_code} submission...")
         scope_prefix = f"Shots/{department_slug}/{shot_code}"
-        push_res = push_scope_sync(
-            api_url,
-            token,
-            workspace_root,
-            [scope_prefix],
-            department_slug,
-            shot_id,
-            notes or "Blender submit checkpoint",
-            warnings,
-            upload_request_id=upload_request_id,
-            user_id=user_id,
-        )
-        if push_res["status"] == "approval_required":
-            # stop submission before attaching a stale cloud checkpoint while over quota
-            return
-
         has_video = bool(video_path and os.path.isfile(video_path))
-        if push_res["status"] == "empty_shot_dir" and not has_video:
-            raise RuntimeError(f"No files in {scope_prefix} and no playblast selected - use Open Shot Scene or pick a video first.")
+        if sync_scene_files:
+            push_res = push_scope_sync(
+                api_url,
+                token,
+                workspace_root,
+                [scope_prefix],
+                department_slug,
+                shot_id,
+                notes or "Blender submit checkpoint",
+                warnings,
+                upload_request_id=upload_request_id,
+                user_id=user_id,
+            )
+            if push_res["status"] == "approval_required":
+                # stop submission before attaching a stale cloud checkpoint while over quota
+                return
+            if push_res["status"] == "empty_shot_dir" and not has_video:
+                raise RuntimeError(f"No files in {scope_prefix} and no playblast selected - use Open Shot Scene or pick a video first.")
+        elif not has_video:
+            raise RuntimeError("Pick or render a playblast video to submit without scene files.")
 
         video_key = None
         if has_video:
@@ -847,7 +851,7 @@ def submit_shot_worker(
             {
                 "videoKey": video_key,
                 "blendKey": None,
-                "useSyncedCheckpoint": True,
+                "useSyncedCheckpoint": sync_scene_files,
                 "notes": notes or "Submitted from Blender add-on",
             },
         )
@@ -856,4 +860,9 @@ def submit_shot_worker(
     except Exception as err:
         handle_worker_error(api_url, err, "Submission failed")
     finally:
+        if cleanup_video_after_upload and video_path and os.path.isfile(video_path):
+            try:
+                os.remove(video_path)
+            except OSError:
+                pass
         SYNC_STATE.update(busy=False)

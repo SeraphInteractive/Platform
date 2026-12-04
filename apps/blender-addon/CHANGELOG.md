@@ -4,6 +4,13 @@ Release notes for the Project Stairway Blender add-on (`stairway_sync`).
 
 ## Unreleased
 
+## v0.3.0-alpha.1 (2026-12-04)
+
+- Added a `Sync & Push Scene Files` toggle in `4. Submit to Grab-box` so artists can push playblast-only submissions (`Render` or `Upload File`) without saving, link-checking, or pushing `.blend` scene files.
+- Locked `4. Submit to Grab-box` (`Submit Claimed Shot` and playblast inputs) once a claimed task is submitted (`isSubmitted`) and waiting for supervisor review, keeping `Save WIP` available.
+- Added live pre-render submission checks plus automatic unlocking and inline supervisor review notes when a submission is sent back with `revision_requested`.
+- Rendered `Render` playblast videos into a temporary directory and cleaned them up automatically after upload so preview files stay out of `Shots/`.
+
 ## v0.2.2-alpha.1 (2026-12-03)
 
 - Opened synced `.blend` scenes with Python auto-execution disabled (`use_scripts=False`) and added embedded script / scripted-driver warnings so Rigify UI rigs stay inspectable without running unknown scripts automatically.

@@ -12,6 +12,7 @@ import {
     type ShotDto,
     type WorkspaceAccessOverride,
     type WorkspaceCheckpointDto,
+    type WorkspaceClaimDto,
     type WorkspaceDeletedFileDto,
     type WorkspaceDepartmentPolicyDto,
     type WorkspaceEntryDto,
@@ -19,6 +20,7 @@ import {
     type WorkspaceManifestResponseDto,
     type WorkspacePolicyOverviewDto,
     type WorkspacePrepareResponseDto,
+    type WorkspaceReviewFeedbackDto,
     type WorkspaceStudioPolicyDto,
     type WorkspaceUploadRequestDto,
     type WorkspaceUserPolicyDto
@@ -282,6 +284,36 @@ export class WorkspaceService {
                 : this.database.select({ id: shots.id, claimedBy: shots.claimedBy, status: shots.status }).from(shots)
         ]);
 
+        const claimedShotIds = claimRows.map((row) => row.shot.id);
+        const latestFeedbackByShotId = new Map<string, WorkspaceReviewFeedbackDto>();
+        if (claimedShotIds.length > 0) {
+            const feedbackRows = await this.database
+                .select({
+                    shotId: submissions.shotId,
+                    version: submissions.version,
+                    status: submissions.status,
+                    supervisorNotes: submissions.supervisorNotes,
+                    reviewedAt: submissions.reviewedAt,
+                    reviewerUsername: users.discordUsername
+                })
+                .from(submissions)
+                .leftJoin(users, eq(users.id, submissions.reviewedBy))
+                .where(and(inArray(submissions.shotId, claimedShotIds), eq(submissions.contributorId, user.id)))
+                .orderBy(desc(submissions.version));
+
+            for (const fb of feedbackRows) {
+                if (!latestFeedbackByShotId.has(fb.shotId)) {
+                    latestFeedbackByShotId.set(fb.shotId, {
+                        version: fb.version,
+                        status: fb.status,
+                        supervisorNotes: fb.supervisorNotes ?? null,
+                        reviewerUsername: fb.reviewerUsername ?? null,
+                        reviewedAt: fb.reviewedAt?.toISOString() ?? null
+                    });
+                }
+            }
+        }
+
         const primaryClaim = claimRows[0]?.shot;
         const primaryDeptSlug = primaryClaim
             ? primaryClaim.departmentId !== null
@@ -327,7 +359,11 @@ export class WorkspaceService {
             entries: visibleEntries.map((row) => this.toEntryDto(row.entry, row.updatedBy, row.shaVerified ?? true)),
             checkpoints: visibleCheckpoints.map((row) => this.toCheckpointDto(row.checkpoint, row.author)),
             uploadRequests: requestRows,
-            activeClaims: claimRows.map((row) => toShotDto(row.shot, row.claimer, this.storage))
+            activeClaims: claimRows.map((row): WorkspaceClaimDto => ({
+                ...toShotDto(row.shot, row.claimer, this.storage),
+                isSubmitted: row.shot.status === ShotStatus.Submitted,
+                reviewFeedback: latestFeedbackByShotId.get(row.shot.id) ?? null
+            }))
         };
     }
 

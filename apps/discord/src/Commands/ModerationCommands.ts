@@ -85,7 +85,8 @@ export const assignRoleCommand: SlashCommand = {
               : specialtiesOf(member, studio.specialty);
 
         const previous: GuildMember[] = [];
-        if (isLeadership(studio.tier)) {
+        // base Admin/Supervisor roles without a specialty stay multi-holder
+        if (isLeadership(studio.tier) && studio.specialty !== undefined) {
             await guild.members.fetch();
             for (const holder of role.members.values()) {
                 if (holder.id === member.id) {

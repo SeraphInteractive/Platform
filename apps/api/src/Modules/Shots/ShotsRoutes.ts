@@ -376,7 +376,7 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
             }
         },
         async (request, reply) => {
-            const page = await reviewsService.queue(request.query);
+            const page = await reviewsService.queue(request.query, userActorOf(request));
             void reply.header("Cache-Control", "private, no-store");
             return { data: page.data.map((item) => toReviewQueueResponse(item, objectStorage)), meta: page.meta };
         }
