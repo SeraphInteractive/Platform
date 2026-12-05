@@ -8,8 +8,10 @@ import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
 import {
     departments,
+    externalUploads,
     shots,
     submissions,
+    taskPreviews,
     users,
     type ShotRecord,
     type SubmissionRecord,
@@ -25,7 +27,6 @@ import {
 import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
 import { deliverableVaultAffirmedPrefix, deliverableVaultPendingPrefix } from "./DeliverablePolicy.js";
 import { ShotsService } from "./ShotsService.js";
-import type { WorkspaceService } from "../Workspace/WorkspaceService.js";
 
 export interface ReviewQueueItem {
     readonly submission: SubmissionRecord;
@@ -33,7 +34,6 @@ export interface ReviewQueueItem {
     readonly contributor: Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar"> | null;
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
-    readonly checkpointPath?: string | null;
     readonly vaultUrl: string | null;
 }
 
@@ -41,8 +41,7 @@ export class ReviewsService {
     public constructor(
         private readonly database: Database,
         private readonly notifier: Notifier,
-        private readonly storage: ObjectStorage,
-        private readonly workspaceService?: WorkspaceService
+        private readonly storage: ObjectStorage
     ) {}
 
     public async queue(query: PaginationQuery, reviewer?: UserActor): Promise<Page<ReviewQueueItem>> {
@@ -103,15 +102,6 @@ export class ReviewsService {
                     primaryKey !== null && this.storage.getVaultFolderUrl
                         ? this.storage.getVaultFolderUrl(StorageBucket.Deliverables, folderPath)
                         : null;
-                let checkpointPath: string | null = null;
-                let checkpointBlendUrl: string | null = null;
-                if (row.submission.checkpointId !== null && this.workspaceService !== undefined) {
-                    const cp = await this.workspaceService.getCheckpointBlendDownload(row.submission.checkpointId);
-                    if (cp !== null) {
-                        checkpointPath = cp.path;
-                        checkpointBlendUrl = cp.url;
-                    }
-                }
                 return {
                     ...row,
                     videoUrl:
@@ -121,10 +111,7 @@ export class ReviewsService {
                     blendUrl:
                         enabled && row.submission.blendKey !== null
                             ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, row.submission.blendKey)
-                            : enabled
-                              ? checkpointBlendUrl
-                              : null,
-                    checkpointPath,
+                            : null,
                     vaultUrl
                 };
             })
@@ -200,6 +187,17 @@ export class ReviewsService {
                     if (current.blendKey !== null && blendKey !== null) {
                         await this.storage.moveObject(StorageBucket.Deliverables, current.blendKey, blendKey);
                     }
+                }
+                // external API previews reference the video by storage key; keep them pointing at the moved object
+                if (current.videoKey !== null && videoKey !== null && videoKey !== current.videoKey) {
+                    await transaction
+                        .update(taskPreviews)
+                        .set({ storageKey: videoKey })
+                        .where(eq(taskPreviews.storageKey, current.videoKey));
+                    await transaction
+                        .update(externalUploads)
+                        .set({ storageKey: videoKey })
+                        .where(eq(externalUploads.storageKey, current.videoKey));
                 }
             }
 

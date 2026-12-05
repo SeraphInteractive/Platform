@@ -8,11 +8,13 @@ export enum Role {
     Supervisor = "supervisor",
     Admin = "admin",
     SuperAdmin = "super_admin",
-    Member = "member"
+    Member = "member",
+    ExternalDeveloper = "external_developer"
 }
 
 export const roleLabels: Readonly<Record<Role, string>> = {
     [Role.Member]: "Member",
+    [Role.ExternalDeveloper]: "External Developer",
     [Role.Voter]: "Voter",
     [Role.Contributor]: "Contributor",
     [Role.SeniorContributor]: "Senior Contributor",
@@ -23,6 +25,7 @@ export const roleLabels: Readonly<Record<Role, string>> = {
 
 export const roleRanks: Readonly<Record<Role, number>> = Object.freeze({
     [Role.Member]: 0,
+    [Role.ExternalDeveloper]: 0,
     [Role.Voter]: 1,
     [Role.Contributor]: 2,
     [Role.SeniorContributor]: 3,
@@ -172,20 +175,8 @@ export const blenderShotTypes: readonly ShotType[] = [
     ShotType.Vfx
 ];
 
-export const starterRecommendedShotTypes: readonly ShotType[] = [
-    ShotType.Rigging,
-    ShotType.SurfaceTextureArt,
-    ShotType.Animation,
-    ShotType.Lighting,
-    ShotType.Vfx
-];
-
 export function isBlenderShotType(shotType: ShotType): boolean {
     return blenderShotTypes.includes(shotType);
-}
-
-export function expectsStarterScene(shotType: ShotType): boolean {
-    return starterRecommendedShotTypes.includes(shotType);
 }
 
 export const shotTypeRequiredSpecialty: Readonly<Record<ShotType, Specialty>> = Object.freeze({
@@ -308,6 +299,7 @@ export function allowedSpecialtiesForRole(role: Role): readonly Specialty[] {
             return [...contributorSpecialties, ...teamSpecialties];
         case Role.Voter:
         case Role.Member:
+        case Role.ExternalDeveloper:
             return [];
     }
 }

@@ -24,6 +24,10 @@ import { Role } from "./Domain/Roles.js";
 import { authRoutes } from "./Modules/Auth/AuthRoutes.js";
 import { ballotsRoutes } from "./Modules/Ballots/BallotsRoutes.js";
 import { entriesRoutes } from "./Modules/Entries/EntriesRoutes.js";
+import { externalApiPrefix, externalApiRoutes } from "./Modules/External/ExternalApi.js";
+import { externalDocsRoutes } from "./Modules/External/ExternalDocs.js";
+import { integrationRoutes } from "./Modules/Integrations/IntegrationRoutes.js";
+import { oidcConsentRoutes, oidcRoutes } from "./Modules/Oidc/OidcRoutes.js";
 import { healthRoutes, probeRoutes } from "./Modules/Health/HealthRoutes.js";
 import { notificationRoutes } from "./Modules/Notifications/NotificationRoutes.js";
 import { pipelineRoutes } from "./Modules/Pipeline/PipelineRoutes.js";
@@ -43,7 +47,6 @@ import { discordModerationRoutes } from "./Modules/DiscordModeration/DiscordMode
 import { departmentsRoutes } from "./Modules/Departments/DepartmentsRoutes.js";
 import { announcementsRoutes } from "./Modules/Announcements/AnnouncementsRoutes.js";
 import { ticketConfigRoutes } from "./Modules/Tickets/TicketConfigRoutes.js";
-import { workspaceRoutes } from "./Modules/Workspace/WorkspaceRoutes.js";
 import { ticketsRoutes } from "./Modules/Tickets/TicketsRoutes.js";
 import { feedbackRoutes } from "./Modules/CrewFeedback/FeedbackRoutes.js";
 import { leasesRoutes } from "./Modules/Leases/LeasesRoutes.js";
@@ -59,6 +62,7 @@ const bearerPattern = /^Bearer ([A-Za-z0-9._~+/=-]{1,256})$/iu;
 const perMinuteLimits: Readonly<Record<Role | "service" | "anonymous", number>> = {
     anonymous: 60,
     [Role.Member]: 120,
+    [Role.ExternalDeveloper]: 120,
     [Role.Voter]: 120,
     [Role.Contributor]: 300,
     [Role.SeniorContributor]: 300,
@@ -68,7 +72,18 @@ const perMinuteLimits: Readonly<Record<Role | "service" | "anonymous", number>> 
     service: 3000
 };
 
+function isExternalPath(url: string): boolean {
+    // the OIDC endpoints authenticate clients themselves (Basic, client assertions, access tokens)
+    return (
+        url.startsWith(`${externalApiPrefix}/`) || url === externalApiPrefix || url.startsWith("/oauth/") || url.startsWith("/.well-known/")
+    );
+}
+
 function limitFor(request: FastifyRequest): number {
+    const external = request.externalPrincipal;
+    if (external !== null) {
+        return request.method === "GET" || request.method === "HEAD" ? 600 : 120;
+    }
     const principal = request.principal;
     if (principal === null) {
         return perMinuteLimits.anonymous;
@@ -77,45 +92,15 @@ function limitFor(request: FastifyRequest): number {
 }
 
 function rateLimitKey(request: FastifyRequest): string {
+    const external = request.externalPrincipal;
+    if (external !== null) {
+        return `ext:${external.principalKey}`;
+    }
     const principal = request.principal;
     if (principal === null) {
         return `ip:${request.ip}`;
     }
     return principal.kind === "service" ? "service" : `user:${principal.user.id}`;
-}
-
-function isWorkspaceTokenAllowed(method: string, urlPath: string): boolean {
-    if (!urlPath.startsWith(apiPrefix)) {
-        return true;
-    }
-    const clean = urlPath.slice(apiPrefix.length).replace(/\/+$/u, "") || "/";
-    if (method === "GET" && (clean === "/auth/me" || clean === "/departments" || clean === "/health/live" || clean === "/health/ready")) {
-        return true;
-    }
-    if (method === "DELETE" && clean === "/auth/session") {
-        return true;
-    }
-    if (
-        clean === "/workspace/addon-token" ||
-        clean === "/workspace/addon-code" ||
-        clean === "/workspace/addon-sessions" ||
-        clean.startsWith("/workspace/addon-sessions/") ||
-        clean === "/workspace/policy" ||
-        clean.startsWith("/workspace/departments/") ||
-        clean.startsWith("/workspace/users/")
-    ) {
-        return false;
-    }
-    if (clean.startsWith("/workspace/") || clean === "/workspace") {
-        return true;
-    }
-    if (method === "GET" && (clean === "/shots" || /^\/shots\/[^/]+$/u.test(clean))) {
-        return true;
-    }
-    if (method === "POST" && /^\/shots\/[^/]+\/(?:uploads|submissions)$/u.test(clean)) {
-        return true;
-    }
-    return false;
 }
 
 async function resolveDelegation(request: FastifyRequest, principal: Principal, tokens: TokenService): Promise<Principal> {
@@ -159,6 +144,18 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
     application.setValidatorCompiler(validatorCompiler);
     application.setSerializerCompiler(serializerCompiler);
     application.removeContentTypeParser("text/plain");
+    // OAuth endpoints speak application/x-www-form-urlencoded; repeated parameters are rejected (RFC 6749 3.1)
+    application.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 16 * 1024 }, (_request, body, done) => {
+        const result: Record<string, string> = {};
+        for (const [name, value] of new URLSearchParams(typeof body === "string" ? body : body.toString("utf8"))) {
+            if (Object.hasOwn(result, name)) {
+                done(new BadRequestError(`The parameter ${name} must not be repeated.`), undefined);
+                return;
+            }
+            result[name] = value;
+        }
+        done(null, result);
+    });
     application.addContentTypeParser(
         [
             "application/octet-stream",
@@ -177,6 +174,7 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
         }
     );
     application.decorateRequest("principal", null);
+    application.decorateRequest("externalPrincipal", null);
 
     registerErrorHandling(application);
 
@@ -224,6 +222,10 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
     application.addHook("onRequest", async (request, reply) => {
         // lgtm[js/missing-rate-limiting]
         void reply.header("X-Request-Id", request.id);
+        if (isExternalPath(request.url)) {
+            // /external/v1 authenticates with OIDC access tokens or API keys in its own plugin
+            return;
+        }
         const header = request.headers.authorization;
         const contentLength = Number(request.headers["content-length"]);
         // reject oversized anonymous payloads before body parser buffers into memory
@@ -252,12 +254,6 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
         }
         const resolved = await resolveDelegation(request, principal, services.tokenService);
         request.principal = resolved;
-        if (resolved.kind === "user" && resolved.tokenScope === "workspace") {
-            const urlPath = request.url.split("?")[0] ?? "";
-            if (!isWorkspaceTokenAllowed(request.method.toUpperCase(), urlPath)) {
-                throw new ForbiddenError("Add-on tokens are scoped to workspace sync endpoints.");
-            }
-        }
     });
 
     await application.register(swagger, {
@@ -272,6 +268,9 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
     });
 
     await application.register(probeRoutes, { services });
+    await application.register(oidcRoutes, { services });
+    await application.register(externalDocsRoutes);
+    await application.register(externalApiRoutes, { prefix: externalApiPrefix, services });
 
     await application.register(
         async (api) => {
@@ -304,7 +303,8 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             await api.register(feedbackRoutes, { services });
             await api.register(studioInvitesRoutes, { services });
             await api.register(leasesRoutes, { services });
-            await api.register(workspaceRoutes, { services });
+            await api.register(oidcConsentRoutes, { services });
+            await api.register(integrationRoutes, { services });
         },
 
         { prefix: apiPrefix }

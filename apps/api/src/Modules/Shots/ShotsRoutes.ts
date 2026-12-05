@@ -29,8 +29,7 @@ const allDeliverableTypes = [...new Set(Object.values(deliverableContentTypes).f
 
 function toShotCore(
     shot: ShotRecord,
-    storage: ObjectStorage,
-    workspaceFileCount = 0
+    storage: ObjectStorage
 ): Omit<z.infer<typeof shotSchema>, "claimer" | "latestSubmission" | "isSeniorLocked"> {
     return {
         id: shot.id,
@@ -47,7 +46,6 @@ function toShotCore(
         claimedAt: toIso(shot.claimedAt),
         deadlineAt: toIso(shot.deadlineAt),
         seniorPriorityUntil: toIso(shot.seniorPriorityUntil),
-        workspaceFileCount,
         imageUrls: (shot.imageKeys ?? [])
             .map((key) => storage.getPublicUrl(StorageBucket.Media, key))
             .filter((url): url is string => url !== null),
@@ -59,7 +57,7 @@ function toShotCore(
 
 function toShotResponse(item: ShotListItem, storage: ObjectStorage): z.infer<typeof shotSchema> {
     return {
-        ...toShotCore(item.shot, storage, item.workspaceFileCount ?? 0),
+        ...toShotCore(item.shot, storage),
         claimer: item.claimer === null ? null : toUserSummary(item.claimer),
         creator: item.creator === null || item.creator === undefined ? null : toUserSummary(item.creator),
         isSeniorLocked: item.isSeniorLocked,
@@ -83,8 +81,6 @@ function toSubmissionResponse(
         reviewedAt: toIso(submission.reviewedAt),
         videoUrl: view.videoUrl,
         blendUrl: view.blendUrl,
-        checkpointId: submission.checkpointId ?? null,
-        checkpointPath: view.checkpointPath ?? null,
         vaultUrl: view.vaultUrl ?? null,
         aiFlags: submission.aiFlags ?? [],
         createdAt: toIso(submission.createdAt)
@@ -323,8 +319,6 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                 body: z.object({
                     videoKey: z.string().min(1).max(512).nullable().default(null),
                     blendKey: z.string().min(1).max(512).nullable().default(null),
-                    checkpointId: uuidSchema.nullable().default(null),
-                    useSyncedCheckpoint: z.boolean().default(true),
                     notes: fieldRules.workNotes.default(null)
                 }),
                 response: { 201: dataEnvelope(submissionSchema), ...errorResponses }
@@ -337,7 +331,7 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
             const view = detail.submissions.find((item) => item.submission.id === submission.id);
             return reply.status(201).send({
                 data: toSubmissionResponse(
-                    view ?? { submission, contributor: null, reviewer: null, videoUrl: null, blendUrl: null, checkpointPath: null }
+                    view ?? { submission, contributor: null, reviewer: null, videoUrl: null, blendUrl: null }
                 )
             });
         }

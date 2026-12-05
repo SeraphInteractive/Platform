@@ -45,8 +45,6 @@ function categoryOf(type: NotificationType): ActivityCategory {
         case NotificationType.ShotExpired:
         case NotificationType.SubmissionCreated:
         case NotificationType.SubmissionReviewed:
-        case NotificationType.WorkspaceUploadRequested:
-        case NotificationType.WorkspaceUploadDecided:
             return "tasks";
 
         case NotificationType.BallotSubmitted:
@@ -347,24 +345,6 @@ function describeNotification(notification: PlatformNotification): ActivityPrese
                 tone: Tone.Info,
                 title: `${notification.author.username} published: ${notification.title}`,
                 detail: `Target: ${notification.target}${notification.channels && notification.channels.length > 0 ? ` (${notification.channels.join(", ")})` : ""}`
-            };
-
-        case NotificationType.WorkspaceUploadRequested:
-            return {
-                tag: "Workspace",
-                tone: Tone.Warning,
-                title: `${notification.requester.username} requested upload approval (${(notification.totalBytes / (1024 * 1024)).toFixed(1)} MB)`,
-                detail: `${notification.departmentName} - ${notification.fileCount} file${notification.fileCount === 1 ? "" : "s"}`,
-                href: "/profile/files" as Route
-            };
-
-        case NotificationType.WorkspaceUploadDecided:
-            return {
-                tag: "Workspace",
-                tone: notification.decision === "approved" ? Tone.Positive : Tone.Negative,
-                title: `${notification.reviewer.username} ${notification.decision} ${notification.requester.username}'s workspace upload`,
-                detail: `${notification.departmentSlug} - ${(notification.totalBytes / (1024 * 1024)).toFixed(1)} MB`,
-                href: "/profile/files" as Route
             };
 
         default:

@@ -52,6 +52,9 @@ export function isVisible(item: NavigationItem, user: UserDto | null, _hasStudio
     if (item.requiresSession === true && user === null) {
         return false;
     }
+    if ((item.href as string) === "/developers") {
+        return user !== null && (user.role === Role.ExternalDeveloper || hasAtLeast(user, Role.Admin));
+    }
     if (item.href === "/studio/script") {
         // screenplay studio access is restricted strictly to admin and super_admin
         return hasAtLeast(user, Role.Admin);

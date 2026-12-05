@@ -19,6 +19,14 @@ import { EntriesService } from "../Modules/Entries/EntriesService.js";
 import { LeaderboardCache } from "../Modules/Leaderboards/LeaderboardCache.js";
 import { LeaderboardService } from "../Modules/Leaderboards/LeaderboardService.js";
 import { RoundsService } from "../Modules/Rounds/RoundsService.js";
+import { CursorCodec } from "../Modules/External/Cursor.js";
+import { ExternalAuditService } from "../Modules/External/ExternalAudit.js";
+import { ExternalEventTap } from "../Modules/External/ExternalEventTap.js";
+import { ExternalAuthenticator } from "../Modules/External/ExternalAuthenticator.js";
+import { createExternalServices, type ExternalServices } from "../Modules/External/ExternalServices.js";
+import { IdempotencyService } from "../Modules/External/IdempotencyService.js";
+import { IntegrationService } from "../Modules/Integrations/IntegrationService.js";
+import { OidcService } from "../Modules/Oidc/OidcService.js";
 import { ReviewsService } from "../Modules/Shots/ReviewsService.js";
 import { ShotsService } from "../Modules/Shots/ShotsService.js";
 import { RaidMonitor, type RaidMonitorOptions } from "../Modules/Telemetry/RaidMonitor.js";
@@ -33,7 +41,6 @@ import { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js";
 import { StudioInvitesService } from "../Modules/StudioInvites/StudioInvitesService.js";
 import { TicketConfigService } from "../Modules/Tickets/TicketConfigService.js";
 import { TicketsService } from "../Modules/Tickets/TicketsService.js";
-import { WorkspaceService } from "../Modules/Workspace/WorkspaceService.js";
 
 export interface Infrastructure {
     readonly database: Database;
@@ -77,7 +84,13 @@ export interface ServiceContainer extends Infrastructure {
     readonly ticketsService: TicketsService;
     readonly feedbackService: FeedbackService;
     readonly studioInvitesService: StudioInvitesService;
-    readonly workspaceService: WorkspaceService;
+    readonly oidcService: OidcService;
+    readonly integrationService: IntegrationService;
+    readonly externalAuth: ExternalAuthenticator;
+    readonly idempotency: IdempotencyService;
+    readonly externalAudit: ExternalAuditService;
+    readonly cursors: CursorCodec;
+    readonly external: ExternalServices;
 }
 
 export function createServiceContainer(
@@ -91,12 +104,18 @@ export function createServiceContainer(
     const tokenService = new TokenService(database, configuration.security, logger);
     const documentsService = new DocumentsService(database, notifier);
     const ticketConfigService = new TicketConfigService(database, notifier);
-    const workspaceService = new WorkspaceService(database, objectStorage, notifier, configuration.storage.deliverableMaxBytes);
+    // shot events also feed the external API webhooks
+    const shotEvents = new ExternalEventTap(notifier);
+    const shotsService = new ShotsService(database, shotEvents, objectStorage, configuration.storage, keyValueStore);
+    const reviewsService = new ReviewsService(database, shotEvents, objectStorage);
+    const oidcService = new OidcService(database, keyValueStore, configuration, logger);
+    const idempotency = new IdempotencyService(database);
+    const externalAudit = new ExternalAuditService(database, logger);
+    const cursors = new CursorCodec(configuration.security.appKey);
     const raidMonitor = new RaidMonitor(database, keyValueStore, eventBus, notifier, leaderboardCache, logger, options.raidMonitor);
 
     return {
         ...infrastructure,
-        workspaceService,
         dispose: async (): Promise<void> => {
             raidMonitor.stop();
             await infrastructure.dispose();
@@ -118,8 +137,28 @@ export function createServiceContainer(
         entriesService: new EntriesService(database, notifier, objectStorage, configuration.storage, leaderboardCache),
         ballotsService: new BallotsService(database, keyValueStore, eventBus, notifier, raidMonitor),
         raidMonitor,
-        shotsService: new ShotsService(database, notifier, objectStorage, configuration.storage, workspaceService, keyValueStore),
-        reviewsService: new ReviewsService(database, notifier, objectStorage, workspaceService),
+        shotsService,
+        reviewsService,
+        oidcService,
+        integrationService: new IntegrationService(database, configuration, logger),
+        externalAuth: new ExternalAuthenticator(database, oidcService, keyValueStore, logger),
+        idempotency,
+        externalAudit,
+        cursors,
+        external: createExternalServices({
+            database,
+            configuration,
+            keyValueStore,
+            notifier,
+            objectStorage,
+            shotsService,
+            reviewsService,
+            idempotency,
+            audit: externalAudit,
+            cursors,
+            eventTap: shotEvents,
+            logger
+        }),
         documentsService,
         autoModService: new AutoModService(database),
         scriptsService: new ScriptsService(database, eventBus),

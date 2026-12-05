@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
@@ -73,6 +74,25 @@ export interface TestUser {
     readonly headers: Record<string, string>;
 }
 
+export interface TestIntegration {
+    readonly client: schema.IntegrationClientRecord;
+    readonly apiKey: string;
+    /** `X-API-Key` headers for the key. */
+    readonly headers: Record<string, string>;
+}
+
+export interface TestIntegrationOptions {
+    readonly scopes?: readonly string[];
+    readonly projectIds?: readonly string[];
+    readonly departmentIds?: readonly string[];
+    readonly name?: string;
+    readonly redirectUris?: readonly string[];
+    readonly allowedGrants?: readonly string[];
+    readonly keyScopes?: readonly string[];
+    readonly cidrs?: readonly string[];
+    readonly requireIfMatch?: boolean;
+}
+
 export interface TestContext {
     readonly application: FastifyInstance;
     readonly services: ServiceContainer;
@@ -85,6 +105,8 @@ export interface TestContext {
     readonly emailSender: RecordingEmailSender;
     createUser(role: Role, overrides?: Partial<schema.UserRecord>): Promise<TestUser>;
     signCla(user: TestUser): Promise<void>;
+    /** Inserts an integration client and one API key directly (bypassing the admin API). */
+    createIntegration(options?: TestIntegrationOptions): Promise<TestIntegration>;
     close(): Promise<void>;
 }
 
@@ -194,6 +216,37 @@ export async function createTestContext(): Promise<TestContext> {
             }
             const { token } = await services.tokenService.issue(record.id);
             return { record, token, headers: { authorization: `Bearer ${token}` } };
+        },
+        createIntegration: async (options = {}) => {
+            const scopes = options.scopes ?? ["catalog:read", "tasks:read", "tasks:write", "comments:write", "files:write"];
+            const [client] = await database
+                .insert(schema.integrationClients)
+                .values({
+                    clientId: `test-${randomBytes(6).toString("hex")}`,
+                    name: options.name ?? "Test Integration",
+                    allowedScopes: [...scopes],
+                    allowedGrants: [...(options.allowedGrants ?? ["authorization_code", "refresh_token", "client_credentials"])],
+                    redirectUris: [...(options.redirectUris ?? ["https://clustta.example.test/callback"])],
+                    projectIds: [...(options.projectIds ?? [])],
+                    departmentIds: [...(options.departmentIds ?? [])],
+                    requireIfMatch: options.requireIfMatch ?? false
+                })
+                .returning();
+            if (client === undefined) {
+                throw new Error("client insert failed");
+            }
+            const keyId = randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/gu, "a").slice(0, 8).padEnd(8, "a");
+            const apiKey = `stw_live_${keyId}_${randomBytes(32).toString("base64url")}`;
+            await database.insert(schema.integrationApiKeys).values({
+                clientId: client.id,
+                keyId,
+                keyHash: createHash("sha256").update(apiKey, "utf8").digest("hex"),
+                label: "test key",
+                scopes: [...(options.keyScopes ?? scopes)],
+                cidrs: [...(options.cidrs ?? [])],
+                expiresAt: new Date(Date.now() + 30 * 86_400_000)
+            });
+            return { client, apiKey, headers: { "x-api-key": apiKey } };
         },
         signCla: async (user) => {
             const now = new Date();

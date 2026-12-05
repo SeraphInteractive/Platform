@@ -44,7 +44,6 @@ import {
     ticketNoteHandler,
     ticketTypeHandler
 } from "../Commands/TicketHandlers.js";
-import { workspaceUploadButtonHandler } from "../Commands/WorkspaceUploadHandlers.js";
 
 export const slashCommands: readonly SlashCommand[] = [
     helpCommand,
@@ -91,8 +90,7 @@ const componentHandlers: readonly ComponentHandler[] = [
     ticketActionHandler,
     ticketNoteHandler,
     feedbackAnswerHandler,
-    feedbackFormHandler,
-    workspaceUploadButtonHandler
+    feedbackFormHandler
 ];
 
 export class InteractionRouter {

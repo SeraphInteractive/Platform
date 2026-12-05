@@ -42,7 +42,7 @@ export function isHigherThan(role: Role, other: Role): boolean {
 }
 
 export function canHoldSpecialties(role: Role): boolean {
-    return role !== Role.Voter && role !== Role.Member;
+    return role !== Role.Voter && role !== Role.Member && role !== Role.ExternalDeveloper;
 }
 
 export function normalizeSpecialties(role: Role, specialties: readonly Specialty[]): Specialty[] {

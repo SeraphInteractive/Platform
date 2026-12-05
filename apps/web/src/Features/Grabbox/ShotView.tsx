@@ -3,7 +3,6 @@
 import {
     ClaStatus,
     departmentDefinitions,
-    isBlenderShotType,
     Role,
     ShotStatus,
     shotTypeRequiredSpecialties,
@@ -19,7 +18,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ApiError, describeError } from "@/Api/ApiClient";
+import { ApiError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
@@ -40,10 +39,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/Components/Ui/label";
 import { useNow } from "@/Hooks/UseNow";
 import { loginHref, useSession } from "@/Hooks/UseSession";
-import { difficultyLabels, formatBytes, formatDateTime, pluralize, shotTypeLabels, specialtyLabel } from "@/Lib/Format";
+import { difficultyLabels, formatDateTime, pluralize, shotTypeLabels, specialtyLabel } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
-import { openWorkspaceDownload } from "@/Lib/WorkspaceUpload";
 import { SubmitWorkDialog } from "./SubmitWorkDialog";
 
 function ClaimDialog({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
@@ -152,8 +150,8 @@ function ReleaseButton({ shot, isClaimant, size = "sm" }: ReleaseButtonProps): R
 function ActionPanel({ shot, user }: { readonly shot: ShotDetailDto; readonly user: UserDto | null }): ReactNode {
     const pathname = usePathname();
     const agreement = useQuery({ queryKey: queryKeys.myCla, queryFn: () => platformApi.myCla(), enabled: user !== null });
-    const isClaimant = user !== null && shot.claimer?.id === user.id;
     const isStaff = hasAtLeast(user, Role.Supervisor);
+    const isClaimant = user !== null && shot.claimer?.id === user.id;
     const latest = shot.submissions[0];
 
     if (shot.status === ShotStatus.Approved) {
@@ -319,9 +317,6 @@ function SubmissionTimeline({
                             <p className="whitespace-pre-line">{submission.supervisorNotes}</p>
                         </div>
                     )}
-                    {submission.checkpointPath !== undefined && submission.checkpointPath !== null && (
-                        <p className="text-muted-foreground font-mono text-xs">Workspace file: {submission.checkpointPath}</p>
-                    )}
                     {isStaff && (
                         <div className="flex flex-wrap gap-2">
                             <DownloadLink href={submission.videoUrl} label="Video" />
@@ -356,29 +351,9 @@ function ShotDetail({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
     const siteConfig = useSiteConfig();
     useBreadcrumbLabel(shot.id, shot.shotCode);
     const isStaff = hasAtLeast(user, Role.Supervisor);
-    const isClaimant = user !== null && shot.claimer?.id === user.id;
     const threads = useQuery({ queryKey: queryKeys.threadMaps, queryFn: () => platformApi.threadMaps(), staleTime: 300_000 });
-    const shotWorkspace = useQuery({
-        queryKey: queryKeys.workspaceManifest({ shotId: shot.id }),
-        queryFn: () => platformApi.workspaceManifest({ shotId: shot.id }),
-        enabled: user !== null && (isClaimant || isStaff),
-        retry: false
-    });
-    const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
-    const workspaceFiles = (shotWorkspace.data?.entries ?? []).filter((entry) => !entry.isDeleted && entry.shotId === shot.id);
     const threadId = threads.data?.find((map) => map.shotId === shot.id)?.discordThreadId;
     const threadUrl = threadId === undefined ? null : discordThreadUrl(siteConfig, threadId);
-
-    const handleWorkspaceDownload = async (filePath: string): Promise<void> => {
-        setDownloadingPath(filePath);
-        try {
-            await openWorkspaceDownload(filePath);
-        } catch (error) {
-            toast.error(describeError(error));
-        } finally {
-            setDownloadingPath(null);
-        }
-    };
 
     return (
         <>
@@ -414,37 +389,6 @@ function ShotDetail({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
                             <MarkdownText className="max-w-[70ch] text-sm leading-relaxed">{shot.description}</MarkdownText>
                         )}
                     </Section>
-                    {workspaceFiles.length > 0 && (
-                        <Section title="Starter & workspace files">
-                            <p className="text-muted-foreground mb-3 text-xs">
-                                Use Pull Latest in the Blender add-on to sync these into your local shot folder.
-                            </p>
-                            <ul className="divide-y rounded-md border">
-                                {workspaceFiles.map((entry) => {
-                                    const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-                                    return (
-                                        <li key={entry.path} className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm">
-                                            <div className="min-w-0">
-                                                <p className="truncate font-mono text-xs font-medium">{fileName}</p>
-                                                <p className="text-muted-foreground text-xs">
-                                                    {formatBytes(entry.sizeBytes)} · v{entry.version}
-                                                </p>
-                                            </div>
-                                            <Button
-                                                size="xs"
-                                                variant="outline"
-                                                disabled={downloadingPath === entry.path}
-                                                onClick={() => void handleWorkspaceDownload(entry.path)}
-                                            >
-                                                <Download />
-                                                Download
-                                            </Button>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </Section>
-                    )}
                     <Section title="Submissions">
                         <SubmissionTimeline submissions={shot.submissions} isStaff={isStaff} />
                     </Section>
@@ -464,13 +408,6 @@ function ShotDetail({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
                         <Fact label="Time to deliver">{pluralize(shot.tierDays, "day")}</Fact>
                         <Fact label="Claimed by">{shot.claimer?.username ?? "Nobody yet"}</Fact>
                         <Fact label="Due">{shot.deadlineAt === null ? "-" : <RelativeTime value={shot.deadlineAt} />}</Fact>
-                        {isBlenderShotType(shot.shotType) && (
-                            <Fact label="Initial scene">
-                                {shot.workspaceFileCount > 0
-                                    ? `Starter scene (${pluralize(shot.workspaceFileCount, "file")})`
-                                    : "Starts from scratch"}
-                            </Fact>
-                        )}
                     </dl>
                 </aside>
             </div>

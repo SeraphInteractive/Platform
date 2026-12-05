@@ -5,7 +5,7 @@ import type { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js
 import type { ShotsService } from "../Modules/Shots/ShotsService.js";
 import type { LeaderboardService } from "../Modules/Leaderboards/LeaderboardService.js";
 import type { ClaService } from "../Modules/Cla/ClaService.js";
-import type { WorkspaceService } from "../Modules/Workspace/WorkspaceService.js";
+import type { ExternalServices } from "../Modules/External/ExternalServices.js";
 
 interface ScheduledJob {
     readonly name: string;
@@ -25,7 +25,7 @@ export class MaintenanceScheduler {
         feedbackService: FeedbackService,
         private readonly store: KeyValueStore,
         private readonly logger: FastifyBaseLogger,
-        workspaceService?: WorkspaceService
+        externalServices?: ExternalServices
     ) {
         this.jobs = [
             {
@@ -86,40 +86,23 @@ export class MaintenanceScheduler {
                     }
                 }
             },
-            ...(workspaceService !== undefined
-                ? [
-                      {
-                          name: "prune-workspace-objects",
-                          intervalMs: 6 * 60 * 60 * 1000,
-                          run: async (): Promise<void> => {
-                              const pruned = await workspaceService.pruneOrphanedObjects();
-                              if (pruned > 0) {
-                                  this.logger.info({ pruned }, "queued orphaned workspace objects for deletion");
-                              }
-                          }
-                      },
-                      {
-                          name: "sweep-deleted-storage",
-                          intervalMs: 30 * 60 * 1000,
-                          run: async (): Promise<void> => {
-                              const swept = await workspaceService.sweepDeletedStorageObjects();
-                              if (swept > 0) {
-                                  this.logger.info({ swept }, "swept scheduled storage deletions");
-                              }
-                          }
-                      },
-                      {
-                          name: "verify-workspace-objects",
-                          intervalMs: 10 * 60 * 1000,
-                          run: async (): Promise<void> => {
-                              const result = await workspaceService.verifyPendingLargeObjects();
-                              if (result.verified > 0 || result.quarantined > 0) {
-                                  this.logger.info(result, "verified large workspace objects");
-                              }
-                          }
-                      }
-                  ]
-                : [])
+            {
+                name: "external-api-maintenance",
+                intervalMs: 30 * 1000,
+                run: async (): Promise<void> => {
+                    await externalServices?.runMaintenance();
+                }
+            },
+            {
+                name: "sweep-deleted-storage",
+                intervalMs: 30 * 60 * 1000,
+                run: async (): Promise<void> => {
+                    const swept = await shotsService.sweepDeletedStorageObjects();
+                    if (swept > 0) {
+                        this.logger.info({ swept }, "swept scheduled storage deletions");
+                    }
+                }
+            }
         ];
     }
 

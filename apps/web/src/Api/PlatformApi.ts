@@ -1,6 +1,4 @@
 import {
-    addonSessionSchema,
-    type AddonSessionDto,
     claAccessLogEntrySchema,
     claAgreementSchema,
     claAuditTrailSchema,
@@ -83,7 +81,7 @@ import {
     type ReclaimResultDto,
     type ReviewDecision,
     type ReviewQueueItemDto,
-    Role,
+    type Role,
     type RoundDetailDto,
     type RoundDto,
     type RoundResultDto,
@@ -148,28 +146,7 @@ import {
     type TicketTypeDto,
     type UpdateTicketCategoryDto,
     type UpdateTicketSettingsDto,
-    type UpdateTicketTypeDto,
-    type DepartmentSlug,
-    type WorkspaceAccessOverride,
-    type WorkspaceCheckpointDto,
-    type WorkspaceDepartmentPolicyDto,
-    type WorkspaceManifestFileDto,
-    type WorkspaceManifestResponseDto,
-    type WorkspacePolicyOverviewDto,
-    type WorkspacePrepareResponseDto,
-    type WorkspaceRootKind,
-    type WorkspaceStudioPolicyDto,
-    type WorkspaceUploadRequestDto,
-    type WorkspaceUserPolicyDto,
-    workspaceCheckpointSchema,
-    workspaceDepartmentPolicySchema,
-    workspaceDownloadUrlsResponseSchema,
-    workspaceManifestResponseSchema,
-    workspacePolicyOverviewSchema,
-    workspacePrepareResponseSchema,
-    workspaceStudioPolicySchema,
-    workspaceUploadRequestSchema,
-    workspaceUserPolicySchema
+    type UpdateTicketTypeDto
 } from "@platform/contracts";
 
 import { z } from "zod";
@@ -253,33 +230,8 @@ export interface ShotQuery extends PageQuery {
 export interface SubmitWorkInput {
     readonly videoKey?: string | null;
     readonly blendKey?: string | null;
-    readonly checkpointId?: string | null;
-    readonly useSyncedCheckpoint?: boolean;
     readonly notes: string | null;
 }
-
-export interface WorkspaceManifestQuery {
-    readonly departmentSlug?: DepartmentSlug;
-    readonly shotId?: string;
-    readonly rootKind?: WorkspaceRootKind;
-    readonly includeDeleted?: boolean;
-}
-
-const addonTokenResponseSchema = z.object({
-    token: z.string(),
-    expiresAt: z.string(),
-    username: z.string(),
-    role: z.enum(Role)
-});
-
-const addonCodeResponseSchema = z.object({
-    code: z.string(),
-    expiresAt: z.string()
-});
-
-export type AddonTokenResponseDto = z.infer<typeof addonTokenResponseSchema>;
-export type AddonCodeResponseDto = z.infer<typeof addonCodeResponseSchema>;
-export type WorkspaceDownloadUrlsResponseDto = z.infer<typeof workspaceDownloadUrlsResponseSchema>;
 
 export interface DeliverableUploadInput {
     readonly kind: DeliverableKind;
@@ -788,201 +740,6 @@ export class PlatformApi {
 
     public async positions(): Promise<PublicPositionsDto> {
         return (await request("/positions", dataEnvelope(publicPositionsSchema))).data;
-    }
-
-    public async issueAddonToken(): Promise<AddonTokenResponseDto> {
-        return (await request("/workspace/addon-token", dataEnvelope(addonTokenResponseSchema), { method: "POST" })).data;
-    }
-
-    public async issueAddonCode(codeChallenge: string): Promise<AddonCodeResponseDto> {
-        return (
-            await request("/workspace/addon-code", dataEnvelope(addonCodeResponseSchema), {
-                method: "POST",
-                body: { codeChallenge }
-            })
-        ).data;
-    }
-
-    public async addonSessions(): Promise<AddonSessionDto[]> {
-        return (await request("/workspace/addon-sessions", dataEnvelope(z.object({ items: z.array(addonSessionSchema) })))).data.items;
-    }
-
-    public async revokeAddonSessions(): Promise<{ readonly revokedCount: number }> {
-        return (
-            await request("/workspace/addon-sessions", dataEnvelope(z.object({ revokedCount: z.number().int().nonnegative() })), {
-                method: "DELETE"
-            })
-        ).data;
-    }
-
-    public async revokeAddonSession(tokenId: string): Promise<{ readonly revokedCount: number }> {
-        return (
-            await request(
-                `/workspace/addon-sessions/${encodeURIComponent(tokenId)}`,
-                dataEnvelope(z.object({ revokedCount: z.number().int().nonnegative() })),
-                { method: "DELETE" }
-            )
-        ).data;
-    }
-
-    public async workspaceManifest(query: WorkspaceManifestQuery = {}): Promise<WorkspaceManifestResponseDto> {
-        return (
-            await request("/workspace/manifest", dataEnvelope(workspaceManifestResponseSchema), {
-                query: {
-                    departmentSlug: query.departmentSlug,
-                    shotId: query.shotId,
-                    rootKind: query.rootKind,
-                    includeDeleted: query.includeDeleted
-                }
-            })
-        ).data;
-    }
-
-    public async workspaceDownloadUrls(paths: readonly string[]): Promise<WorkspaceDownloadUrlsResponseDto> {
-        return (
-            await request("/workspace/download-urls", dataEnvelope(workspaceDownloadUrlsResponseSchema), {
-                method: "POST",
-                body: { paths }
-            })
-        ).data;
-    }
-
-    public async prepareWorkspaceUploads(input: {
-        readonly departmentSlug?: DepartmentSlug;
-        readonly shotId?: string | null;
-        readonly uploadRequestId?: string | null;
-        readonly files: readonly WorkspaceManifestFileDto[];
-    }): Promise<WorkspacePrepareResponseDto> {
-        return (
-            await request("/workspace/uploads/prepare", dataEnvelope(workspacePrepareResponseSchema), {
-                method: "POST",
-                body: input
-            })
-        ).data;
-    }
-
-    public async completeWorkspaceMultipart(input: {
-        readonly key: string;
-        readonly uploadId: string;
-        readonly sha256: string;
-        readonly parts: readonly { readonly partNumber: number; readonly eTag: string }[];
-    }): Promise<void> {
-        await request("/workspace/uploads/multipart/complete", dataEnvelope(z.object({ ok: z.literal(true) })), {
-            method: "POST",
-            body: input
-        });
-    }
-
-    public async abortWorkspaceMultipart(input: { readonly key: string; readonly uploadId: string }): Promise<void> {
-        await request("/workspace/uploads/multipart/abort", dataEnvelope(z.object({ ok: z.literal(true) })), {
-            method: "POST",
-            body: input
-        });
-    }
-
-    public async createWorkspaceUploadRequest(input: {
-        readonly departmentSlug: DepartmentSlug;
-        readonly shotId?: string | null;
-        readonly note?: string | null;
-        readonly files: readonly WorkspaceManifestFileDto[];
-    }): Promise<WorkspaceUploadRequestDto> {
-        return (
-            await request("/workspace/upload-requests", dataEnvelope(workspaceUploadRequestSchema), {
-                method: "POST",
-                body: input
-            })
-        ).data;
-    }
-
-    public async workspaceUploadRequest(requestId: string): Promise<WorkspaceUploadRequestDto> {
-        return (await request(`/workspace/upload-requests/${segment(requestId)}`, dataEnvelope(workspaceUploadRequestSchema))).data;
-    }
-
-    public async decideWorkspaceUploadRequest(
-        requestId: string,
-        decision: "approved" | "denied",
-        note: string | null = null
-    ): Promise<WorkspaceUploadRequestDto> {
-        return (
-            await request(`/workspace/upload-requests/${segment(requestId)}/decision`, dataEnvelope(workspaceUploadRequestSchema), {
-                method: "POST",
-                body: { decision, note }
-            })
-        ).data;
-    }
-
-    public async commitWorkspaceCheckpoint(input: {
-        readonly departmentSlug?: DepartmentSlug;
-        readonly shotId?: string | null;
-        readonly message: string;
-        readonly uploadRequestId?: string | null;
-        readonly warnings?: readonly string[];
-        readonly files: readonly WorkspaceManifestFileDto[];
-        readonly deletedPaths?: readonly string[];
-    }): Promise<WorkspaceCheckpointDto> {
-        return (
-            await request("/workspace/checkpoints", dataEnvelope(workspaceCheckpointSchema), {
-                method: "POST",
-                body: input
-            })
-        ).data;
-    }
-
-    public async workspacePolicy(): Promise<WorkspacePolicyOverviewDto> {
-        return (await request("/workspace/policy", dataEnvelope(workspacePolicyOverviewSchema))).data;
-    }
-
-    public async updateWorkspaceStudioPolicy(input: {
-        readonly directUploadLimitBytes?: number;
-        readonly hardMaxFileBytes?: number;
-        readonly requiredBlenderVersion?: string | null;
-        readonly enforceLinkChecks?: boolean;
-    }): Promise<WorkspaceStudioPolicyDto> {
-        return (
-            await request("/workspace/policy", dataEnvelope(workspaceStudioPolicySchema), {
-                method: "PUT",
-                body: input
-            })
-        ).data;
-    }
-
-    public async updateWorkspaceDepartmentPolicy(
-        departmentId: string,
-        input: {
-            readonly directUploadLimitBytes?: number | null;
-            readonly hardMaxFileBytes?: number | null;
-            readonly contributorsCanReadPeerWip?: boolean;
-        }
-    ): Promise<WorkspaceDepartmentPolicyDto> {
-        return (
-            await request(`/workspace/departments/${segment(departmentId)}/policy`, dataEnvelope(workspaceDepartmentPolicySchema), {
-                method: "PUT",
-                body: input
-            })
-        ).data;
-    }
-
-    public async workspaceUserPolicies(): Promise<WorkspaceUserPolicyDto[]> {
-        return (await request("/workspace/users/policies", dataEnvelope(z.array(workspaceUserPolicySchema)))).data;
-    }
-
-    public async updateWorkspaceUserPolicy(
-        userId: string,
-        input: {
-            readonly isFrozen?: boolean;
-            readonly writeAssetsAccess?: WorkspaceAccessOverride;
-            readonly bypassApprovalAccess?: WorkspaceAccessOverride;
-            readonly readAllDeptsAccess?: WorkspaceAccessOverride;
-            readonly directUploadLimitBytes?: number | null;
-            readonly hardMaxFileBytes?: number | null;
-        }
-    ): Promise<WorkspaceUserPolicyDto> {
-        return (
-            await request(`/workspace/users/${segment(userId)}/policy`, dataEnvelope(workspaceUserPolicySchema), {
-                method: "PUT",
-                body: input
-            })
-        ).data;
     }
 }
 

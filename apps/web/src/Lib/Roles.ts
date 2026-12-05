@@ -4,6 +4,7 @@ export { roleLabel, roleLabels };
 
 const roleRanks: Readonly<Record<Role, number>> = {
     [Role.Member]: 0,
+    [Role.ExternalDeveloper]: 0,
     [Role.Voter]: 1,
     [Role.Contributor]: 2,
     [Role.SeniorContributor]: 3,
@@ -14,6 +15,7 @@ const roleRanks: Readonly<Record<Role, number>> = {
 
 export const rolesByRank: readonly Role[] = [
     Role.Member,
+    Role.ExternalDeveloper,
     Role.Voter,
     Role.Contributor,
     Role.SeniorContributor,

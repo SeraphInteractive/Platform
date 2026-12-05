@@ -1,4 +1,4 @@
-import { type DepartmentSlug, ShotType, shotTypeRequiredSpecialties, shotTypeToDepartment, specialtyLabel } from "@platform/contracts";
+import { ShotType, shotTypeRequiredSpecialties, shotTypeToDepartment, specialtyLabel } from "@platform/contracts";
 import { and, asc, count, desc, eq, inArray, lt, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { StorageConfiguration } from "../../Configuration/ApplicationConfiguration.js";
@@ -25,7 +25,6 @@ import {
     submissions,
     users,
     votingRounds,
-    workspaceEntries,
     type DepartmentRecord,
     type ShotRecord,
     type SubmissionRecord,
@@ -44,7 +43,6 @@ import {
 } from "./DeliverablePolicy.js";
 import { findUnsupportedVideoCodec } from "../Uploads/MagicBytes.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
-import type { WorkspaceService } from "../Workspace/WorkspaceService.js";
 
 type UserSummaryRecord = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
 
@@ -62,7 +60,6 @@ export interface ShotListItem {
     readonly creator?: UserSummaryRecord | null;
     readonly latestSubmission: Pick<SubmissionRecord, "version" | "status"> | null;
     readonly isSeniorLocked: boolean;
-    readonly workspaceFileCount?: number;
 }
 
 export interface SubmissionView {
@@ -71,7 +68,6 @@ export interface SubmissionView {
     readonly reviewer: UserSummaryRecord | null;
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
-    readonly checkpointPath?: string | null;
     readonly vaultUrl?: string | null;
 }
 
@@ -114,8 +110,6 @@ export interface DeliverableUploadInput {
 export interface SubmitWorkInput {
     readonly videoKey: string | null;
     readonly blendKey: string | null;
-    readonly checkpointId?: string | null;
-    readonly useSyncedCheckpoint?: boolean;
     readonly notes: string | null;
 }
 
@@ -140,9 +134,9 @@ const creatorSummaryColumns = {
 };
 
 const revisionGraceDays = 3;
-const deliverableOwnerTtlSeconds = 14 * 24 * 60 * 60;
+export const deliverableOwnerTtlSeconds = 14 * 24 * 60 * 60;
 
-function deliverableOwnerCacheKey(key: string): string {
+export function deliverableOwnerCacheKey(key: string): string {
     return `deliverable-owner:${sha256Hex(key)}`;
 }
 
@@ -167,7 +161,6 @@ export class ShotsService {
         private readonly notifier: Notifier,
         private readonly storage: ObjectStorage,
         private readonly storageConfiguration: StorageConfiguration,
-        private readonly workspaceService?: WorkspaceService,
         private readonly keyValueStore?: KeyValueStore
     ) {}
 
@@ -204,7 +197,7 @@ export class ShotsService {
         ]);
 
         const shotIds = rows.map((row) => row.shot.id);
-        const [latest, fileCounts] = await Promise.all([
+        const [latest] = await Promise.all([
             shotIds.length === 0
                 ? Promise.resolve([])
                 : this.database
@@ -215,8 +208,7 @@ export class ShotsService {
                       })
                       .from(submissions)
                       .where(inArray(submissions.shotId, shotIds))
-                      .orderBy(submissions.shotId, desc(submissions.version)),
-            this.workspaceFileCounts(shotIds)
+                      .orderBy(submissions.shotId, desc(submissions.version))
         ]);
         const latestByShot = new Map(latest.map((row) => [row.shotId, { version: row.version, status: row.status }]));
         const now = new Date();
@@ -227,8 +219,7 @@ export class ShotsService {
                 claimer: row.claimer,
                 creator: row.creator?.id === null ? null : row.creator,
                 latestSubmission: latestByShot.get(row.shot.id) ?? null,
-                isSeniorLocked: this.isSeniorLocked(row.shot, viewer, now),
-                workspaceFileCount: fileCounts.get(row.shot.id) ?? 0
+                isSeniorLocked: this.isSeniorLocked(row.shot, viewer, now)
             })),
             totals[0]?.total ?? 0,
             query
@@ -249,7 +240,7 @@ export class ShotsService {
         }
 
         const reviewers = alias(users, "reviewers");
-        const [submissionRows, fileCounts] = await Promise.all([
+        const [submissionRows] = await Promise.all([
             this.database
                 .select({
                     submission: submissions,
@@ -265,8 +256,7 @@ export class ShotsService {
                 .leftJoin(users, eq(users.id, submissions.contributorId))
                 .leftJoin(reviewers, eq(reviewers.id, submissions.reviewedBy))
                 .where(eq(submissions.shotId, row.shot.id))
-                .orderBy(desc(submissions.version)),
-            this.workspaceFileCounts([row.shot.id])
+                .orderBy(desc(submissions.version))
         ]);
 
         const isStaff = viewer !== null && hasAtLeast(viewer.role, Role.Supervisor);
@@ -291,7 +281,6 @@ export class ShotsService {
                     ? null
                     : { version: submissionRows[0].submission.version, status: submissionRows[0].submission.status },
             isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date()),
-            workspaceFileCount: fileCounts.get(row.shot.id) ?? 0,
             submissions: views
         };
     }
@@ -307,34 +296,13 @@ export class ShotsService {
         if (row === undefined) {
             throw new NotFoundError("Shot");
         }
-        const fileCounts = await this.workspaceFileCounts([row.shot.id]);
-
         return {
             shot: row.shot,
             claimer: row.claimer,
             creator: row.creator?.id === null ? null : row.creator,
             latestSubmission: null,
-            isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date()),
-            workspaceFileCount: fileCounts.get(row.shot.id) ?? 0
+            isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date())
         };
-    }
-
-    private async workspaceFileCounts(shotIds: readonly string[]): Promise<Map<string, number>> {
-        if (shotIds.length === 0) {
-            return new Map();
-        }
-        const rows = await this.database
-            .select({ shotId: workspaceEntries.shotId, total: count() })
-            .from(workspaceEntries)
-            .where(and(inArray(workspaceEntries.shotId, shotIds), eq(workspaceEntries.isDeleted, false)))
-            .groupBy(workspaceEntries.shotId);
-        const result = new Map<string, number>();
-        for (const row of rows) {
-            if (row.shotId !== null) {
-                result.set(row.shotId, row.total);
-            }
-        }
-        return result;
     }
 
     public async create(input: CreateShotInput, creator?: AuthenticatedUser): Promise<ShotRecord> {
@@ -425,14 +393,6 @@ export class ShotsService {
             const [shot] = await this.database.update(shots).set(values).where(eq(shots.id, shotId)).returning();
             if (shot === undefined) {
                 throw new NotFoundError("Shot");
-            }
-            if (
-                this.workspaceService !== undefined &&
-                (existing.shotCode !== shot.shotCode || existing.departmentId !== shot.departmentId || existing.shotType !== shot.shotType)
-            ) {
-                const resolvedDept = await this.getDepartmentForShot(this.database, shot.departmentId, shot.shotType);
-                const nextDeptSlug = (resolvedDept?.slug as DepartmentSlug | undefined) ?? shotTypeToDepartment[shot.shotType];
-                await this.workspaceService.relocateShotEntries(shot.id, shot.shotCode, nextDeptSlug);
             }
             this.notifier.notify({ type: NotificationType.ShotUpdated, shot: shotReferenceOf(shot) });
             return shot;
@@ -591,10 +551,7 @@ export class ShotsService {
             throw new NotFoundError("Shot");
         }
         this.assertActiveClaim(shot, user);
-        const hardMaxBytes =
-            this.workspaceService !== undefined
-                ? await this.workspaceService.getEffectiveHardMaxFileBytes(user, shot)
-                : this.storageConfiguration.deliverableMaxBytes;
+        const hardMaxBytes = this.storageConfiguration.deliverableMaxBytes;
         if (input.sizeBytes > hardMaxBytes) {
             const maxMb = Math.round(hardMaxBytes / (1024 * 1024));
             throw new ApplicationError(
@@ -627,11 +584,7 @@ export class ShotsService {
         if (shotRecord === undefined) {
             throw new NotFoundError("Shot");
         }
-        const policyMaxBytes =
-            this.workspaceService !== undefined
-                ? await this.workspaceService.getEffectiveHardMaxFileBytes(user, shotRecord)
-                : this.storageConfiguration.deliverableMaxBytes;
-        const maxBytes = Math.min(this.storageConfiguration.deliverableMaxBytes, policyMaxBytes);
+        const maxBytes = this.storageConfiguration.deliverableMaxBytes;
         const cleanPrefix = deliverablePrefix(shotRecord.shotCode);
         const ownedPendingKeys: string[] = [];
         for (const [field, key] of [
@@ -676,28 +629,8 @@ export class ShotsService {
             );
         }
 
-        let checkpointId: string | null = input.checkpointId ?? null;
-        if (checkpointId !== null) {
-            if (this.workspaceService === undefined) {
-                throw new UnprocessableError("Workspace checkpoints are unavailable.", ErrorCode.ServiceUnavailable);
-            }
-            const validCheckpoint = await this.workspaceService.hasCheckpointBlendForShot(shotId, checkpointId);
-            if (!validCheckpoint) {
-                throw new UnprocessableError(
-                    "Selected workspace checkpoint does not contain a synced .blend file for this shot.",
-                    ErrorCode.ValidationFailed
-                );
-            }
-        } else if (input.useSyncedCheckpoint !== false && input.blendKey === null && this.workspaceService !== undefined) {
-            const resolved = await this.workspaceService.resolveLatestShotBlendEntry(shotId);
-            checkpointId = resolved?.checkpointId ?? null;
-        }
-
-        if (input.videoKey === null && input.blendKey === null && checkpointId === null) {
-            throw new UnprocessableError(
-                "Attach a preview video, a .blend file, or push a .blend checkpoint from Blender first.",
-                ErrorCode.ValidationFailed
-            );
+        if (input.videoKey === null && input.blendKey === null) {
+            throw new UnprocessableError("Attach a preview video or a .blend file first.", ErrorCode.ValidationFailed);
         }
 
         const videoHeader =
@@ -733,7 +666,6 @@ export class ShotsService {
                     version: (latest?.version ?? 0) + 1,
                     videoKey: input.videoKey,
                     blendKey: input.blendKey,
-                    checkpointId,
                     notes: input.notes,
                     aiFlags
                 })
@@ -846,18 +778,9 @@ export class ShotsService {
         submission: SubmissionRecord,
         allowed: boolean,
         isStaff = false
-    ): Promise<{ videoUrl: string | null; blendUrl: string | null; checkpointPath: string | null; vaultUrl: string | null }> {
-        let checkpointPath: string | null = null;
-        let checkpointBlendUrl: string | null = null;
-        if (submission.checkpointId !== null && this.workspaceService !== undefined) {
-            const cp = await this.workspaceService.getCheckpointBlendDownload(submission.checkpointId);
-            if (cp !== null) {
-                checkpointPath = cp.path;
-                checkpointBlendUrl = allowed ? cp.url : null;
-            }
-        }
+    ): Promise<{ videoUrl: string | null; blendUrl: string | null; vaultUrl: string | null }> {
         if (!allowed || !this.storage.isEnabled(StorageBucket.Deliverables)) {
-            return { videoUrl: null, blendUrl: null, checkpointPath, vaultUrl: null };
+            return { videoUrl: null, blendUrl: null, vaultUrl: null };
         }
         const primaryKey = submission.videoKey ?? submission.blendKey;
         const folderPath =
@@ -872,12 +795,30 @@ export class ShotsService {
             videoUrl:
                 submission.videoKey === null ? null : await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.videoKey),
             blendUrl:
-                submission.blendKey !== null
-                    ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.blendKey)
-                    : checkpointBlendUrl,
-            checkpointPath,
+                submission.blendKey === null ? null : await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.blendKey),
             vaultUrl
         };
+    }
+
+    public async sweepDeletedStorageObjects(limit = 200): Promise<number> {
+        const due = await this.database
+            .select()
+            .from(deletedStorageObjects)
+            .where(lt(deletedStorageObjects.scheduledDeleteAt, new Date()))
+            .limit(limit);
+        const purgedIds: string[] = [];
+        for (const item of due) {
+            const bucket = item.bucket === (StorageBucket.Media as string) ? StorageBucket.Media : StorageBucket.Deliverables;
+            if (!this.storage.isEnabled(bucket)) {
+                continue;
+            }
+            await this.storage.deleteObject(bucket, item.objectKey);
+            purgedIds.push(item.id);
+        }
+        if (purgedIds.length > 0) {
+            await this.database.delete(deletedStorageObjects).where(inArray(deletedStorageObjects.id, purgedIds));
+        }
+        return purgedIds.length;
     }
 
     private isSeniorLocked(shot: ShotRecord, viewer: AuthenticatedUser | null, now: Date): boolean {

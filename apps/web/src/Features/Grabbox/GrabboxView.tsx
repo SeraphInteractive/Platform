@@ -1,8 +1,8 @@
 "use client";
 
-import { departmentDefinitions, DifficultyTier, isBlenderShotType, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
+import { departmentDefinitions, DifficultyTier, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Download, Film, Images } from "lucide-react";
+import { Film, Images } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -178,11 +178,6 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
                             Available
                         </span>
                     )}
-                    {isBlenderShotType(shot.shotType) && (
-                        <span className="text-muted-foreground shrink-0 text-xs">
-                            {shot.workspaceFileCount > 0 ? `Starter scene (${shot.workspaceFileCount})` : "Starts from scratch"}
-                        </span>
-                    )}
                 </div>
             </div>
         </Link>
@@ -258,12 +253,6 @@ export function GrabboxView(): ReactNode {
                 title="Grab-box"
                 actions={
                     <div className="flex items-center gap-2">
-                        <Button asChild variant="outline" size="sm">
-                            <a href="/api/v1/workspace/addon" download>
-                                <Download />
-                                Download for Blender
-                            </a>
-                        </Button>
                         <Button asChild variant="ghost" size="sm">
                             <Link href="/guidelines#grab-box">Rules</Link>
                         </Button>

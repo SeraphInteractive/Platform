@@ -15,10 +15,8 @@ import {
     supervisorSpecialties,
     teamSpecialties,
     textLimits,
-    type UserDto,
-    type WorkspaceUserPolicyDto
+    type UserDto
 } from "@platform/contracts";
-import { canManageUserWorkspace, WorkspaceUserPolicyDialog } from "./WorkspacePolicy";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, UserPlus } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -280,10 +278,9 @@ interface UserRowProps {
     readonly actor: UserDto;
     readonly target: ModeratedUserDto;
     readonly specialtyHolders: Record<Specialty, SpecialtyHolderDto | null>;
-    readonly workspacePolicy: WorkspaceUserPolicyDto | null;
 }
 
-function UserRow({ actor, target, specialtyHolders, workspacePolicy }: UserRowProps): ReactNode {
+function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
     const queryClient = useQueryClient();
     const [tierDialogOpen, setTierDialogOpen] = useState(false);
     const [pendingTransfer, setPendingTransfer] = useState<{ specialty: Specialty; holder: SpecialtyHolderDto } | null>(null);
@@ -608,9 +605,6 @@ function UserRow({ actor, target, specialtyHolders, workspacePolicy }: UserRowPr
             <TableCell className="whitespace-nowrap">
                 {manageable && (
                     <div className="flex items-center justify-end gap-1.5">
-                        {canManageUserWorkspace(actor, target) && (
-                            <WorkspaceUserPolicyDialog actor={actor} target={target} existing={workspacePolicy} />
-                        )}
                         {target.role === Role.Contributor && (
                             <ConfirmButton
                                 title={`Promote ${target.username}?`}
@@ -678,11 +672,6 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
         queryFn: () => platformApi.specialtyHolders()
     });
     const specialtyHolders = specialtyHoldersQuery.data ?? ({} as Record<Specialty, SpecialtyHolderDto | null>);
-    const userPoliciesQuery = useQuery({
-        queryKey: queryKeys.workspaceUserPolicies,
-        queryFn: () => platformApi.workspaceUserPolicies()
-    });
-    const policyByUser = new Map((userPoliciesQuery.data ?? []).map((item) => [item.userId, item]));
 
     return (
         <>
@@ -797,7 +786,6 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
                                         actor={actor}
                                         target={target}
                                         specialtyHolders={specialtyHolders}
-                                        workspacePolicy={policyByUser.get(target.id) ?? null}
                                     />
                                 ))}
                             </TableBody>

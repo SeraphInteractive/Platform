@@ -7,9 +7,7 @@ import {
     type ReviewQueueItemDto,
     Role,
     SubmissionStatus,
-    textLimits,
-    WorkspaceUploadRequestStatus,
-    type WorkspaceUploadRequestDto
+    textLimits
 } from "@platform/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FolderOpen } from "lucide-react";
@@ -18,8 +16,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { describeError } from "@/Api/ApiClient";
-import { Input } from "@/Components/Ui/input";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { PageHeader } from "@/Components/Common/PageHeader";
@@ -82,9 +78,6 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                     ) : (
                         <div className="bg-muted text-muted-foreground flex aspect-video flex-col items-center justify-center gap-1 border px-4 text-center text-xs">
                             <span>{blend !== null ? "Submitted as .blend scene (no video preview)." : "No preview."}</span>
-                            {item.checkpointPath !== undefined && item.checkpointPath !== null && (
-                                <span className="font-mono text-[11px]">{item.checkpointPath}</span>
-                            )}
                         </div>
                     )}
                     <div className="flex flex-wrap gap-2">
@@ -225,130 +218,19 @@ function ProposalsReviewQueue(): ReactNode {
     );
 }
 
-function UploadRequestCard({ item }: { readonly item: WorkspaceUploadRequestDto }): ReactNode {
-    const queryClient = useQueryClient();
-    const [note, setNote] = useState("");
-    const decide = useMutation({
-        mutationFn: (decision: "approved" | "denied") => {
-            const trimmed = note.trim();
-            return platformApi.decideWorkspaceUploadRequest(item.id, decision, trimmed.length > 0 ? trimmed : null);
-        },
-        onSuccess: (updated) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceAll });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.workspacePolicy });
-            toast.success(
-                updated.status === WorkspaceUploadRequestStatus.Approved
-                    ? `Approved ${item.departmentSlug} upload request.`
-                    : `Denied ${item.departmentSlug} upload request.`
-            );
-        },
-        onError: (err) => {
-            toast.error(err instanceof Error ? describeError(err) : "Could not record decision.");
-        }
-    });
-
-    const totalMb = (item.totalBytes / (1024 * 1024)).toFixed(1);
-
-    return (
-        <Card>
-            <CardHeader className="gap-1">
-                <CardTitle className="text-sm">
-                    {item.departmentSlug} · {totalMb} MB ({item.manifest.length} file{item.manifest.length === 1 ? "" : "s"})
-                </CardTitle>
-                <p className="text-muted-foreground text-xs">
-                    Requested by {item.requester?.username ?? "Unknown"} · <RelativeTime value={item.createdAt} />
-                </p>
-            </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-                <div className="space-y-2 text-xs">
-                    <div className="bg-muted/50 space-y-1 rounded border p-2.5 font-mono">
-                        {item.manifest.slice(0, 8).map((file) => (
-                            <div key={file.path} className="flex items-center justify-between gap-2">
-                                <span className="truncate">{file.path}</span>
-                                <span className="text-muted-foreground shrink-0">{(file.sizeBytes / (1024 * 1024)).toFixed(1)} MB</span>
-                            </div>
-                        ))}
-                        {item.manifest.length > 8 && <div className="text-muted-foreground">+{item.manifest.length - 8} more file(s)</div>}
-                    </div>
-                    {item.note !== null && (
-                        <MarkdownText className="text-muted-foreground border-l-2 pl-3 text-sm">{item.note}</MarkdownText>
-                    )}
-                </div>
-                <div className="space-y-3">
-                    <div className="space-y-1.5">
-                        <Label htmlFor={`upload-note-${item.id}`}>Decision note (optional)</Label>
-                        <Input
-                            id={`upload-note-${item.id}`}
-                            placeholder="Reason or note"
-                            value={note}
-                            onChange={(e) => setNote(e.target.value)}
-                            maxLength={500}
-                            disabled={decide.isPending}
-                        />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <Button variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("denied")}>
-                            Deny
-                        </Button>
-                        <Button disabled={decide.isPending} onClick={() => decide.mutate("approved")}>
-                            Approve
-                        </Button>
-                    </div>
-                </div>
-            </CardContent>
-        </Card>
-    );
-}
-
-function WorkspaceUploadsQueue(): ReactNode {
-    const manifest = useQuery({
-        queryKey: queryKeys.workspaceManifest(),
-        queryFn: () => platformApi.workspaceManifest()
-    });
-    if (manifest.isPending) {
-        return <LoadingRows rows={3} />;
-    }
-    if (manifest.isError) {
-        return <ErrorState error={manifest.error} onRetry={() => void manifest.refetch()} />;
-    }
-    const pending = manifest.data.uploadRequests.filter((req) => req.status === WorkspaceUploadRequestStatus.Pending);
-    if (pending.length === 0) {
-        return <EmptyState title="No pending workspace upload requests" />;
-    }
-    return (
-        <div className="space-y-4">
-            {pending.map((item) => (
-                <UploadRequestCard key={item.id} item={item} />
-            ))}
-        </div>
-    );
-}
-
 function ReviewsTabsView(): ReactNode {
     const searchParams = useSearchParams();
     const initialTab = searchParams.get("tab");
-    const defaultTab = initialTab === "uploads" || initialTab === "proposals" ? initialTab : "tasks";
-    const manifest = useQuery({
-        queryKey: queryKeys.workspaceManifest(),
-        queryFn: () => platformApi.workspaceManifest(),
-        staleTime: 30_000
-    });
-    const pendingUploads = (manifest.data?.uploadRequests ?? []).filter(
-        (req) => req.status === WorkspaceUploadRequestStatus.Pending
-    ).length;
+    const defaultTab = initialTab === "proposals" ? initialTab : "tasks";
 
     return (
         <Tabs defaultValue={defaultTab} className="space-y-6">
             <TabsList>
                 <TabsTrigger value="tasks">Task Deliverables</TabsTrigger>
-                <TabsTrigger value="uploads">Workspace Uploads{pendingUploads > 0 ? ` (${pendingUploads})` : ""}</TabsTrigger>
                 <TabsTrigger value="proposals">Entry Proposals</TabsTrigger>
             </TabsList>
             <TabsContent value="tasks">
                 <ReviewQueue />
-            </TabsContent>
-            <TabsContent value="uploads">
-                <WorkspaceUploadsQueue />
             </TabsContent>
             <TabsContent value="proposals">
                 <ProposalsReviewQueue />
@@ -360,7 +242,7 @@ function ReviewsTabsView(): ReactNode {
 export function ReviewsPage(): ReactNode {
     return (
         <RequireRole role={Role.Supervisor}>
-            <PageHeader title="Reviews" description="Supervisor feedback on submissions, workspace uploads, and candidate proposals" />
+            <PageHeader title="Reviews" description="Supervisor feedback on submissions and candidate proposals" />
             <Suspense fallback={<LoadingRows rows={3} />}>
                 <ReviewsTabsView />
             </Suspense>

@@ -294,7 +294,7 @@ describe("shot grab-box", () => {
                 method: "POST",
                 url: `/api/v1/shots/${animShotId}/submissions`,
                 headers: animSupervisor.headers,
-                payload: { videoKey: upload.key, useSyncedCheckpoint: false }
+                payload: { videoKey: upload.key }
             })
         ).data;
 
@@ -342,7 +342,7 @@ describe("shot grab-box", () => {
                 method: "POST",
                 url: `/api/v1/shots/${lightingShotId}/submissions`,
                 headers: lighter.headers,
-                payload: { videoKey: lightUp.key, useSyncedCheckpoint: false }
+                payload: { videoKey: lightUp.key }
             })
         ).data;
 
@@ -410,7 +410,7 @@ describe("shot grab-box", () => {
                 method: "POST",
                 url: `/api/v1/shots/${shotId}/submissions`,
                 headers: plainAdmin.headers,
-                payload: { videoKey: videoUp.key, useSyncedCheckpoint: false }
+                payload: { videoKey: videoUp.key }
             })
         ).data;
 

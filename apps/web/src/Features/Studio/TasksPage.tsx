@@ -3,21 +3,18 @@
 import {
     departmentDefinitions,
     DifficultyTier,
-    expectsStarterScene,
     fieldRules,
-    isBlenderShotType,
     type MediaContentType,
     problemOf,
     Role,
     ShotStatus,
     ShotType,
-    shotTypeToDepartment,
     textLimits,
     type DepartmentDto,
     type ShotDto
 } from "@platform/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FileUp, ImagePlus, MoreHorizontal, Plus, X } from "lucide-react";
+import { ExternalLink, ImagePlus, MoreHorizontal, Plus, X } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useId, useRef, useState, type ChangeEvent, type ReactNode, type SubmitEvent } from "react";
@@ -48,12 +45,9 @@ import { Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
 import { useSession } from "@/Hooks/UseSession";
-import { difficultyLabels, formatBytes, shotStatusLabels, shotTypeLabels } from "@/Lib/Format";
+import { difficultyLabels, shotStatusLabels, shotTypeLabels } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
-import { buildWorkspaceManifestFiles, shotDepartmentSlugOf, uploadWorkspaceFiles } from "@/Lib/WorkspaceUpload";
-import { WorkspacePolicyPanel } from "./WorkspacePolicy";
 
 const anyValue = "any";
 const acceptedImageTypes: readonly string[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -141,7 +135,6 @@ function toInput(draft: ShotDraft): CreateShotInput | null {
 function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly trigger: ReactNode }): ReactNode {
     const formId = useId();
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const starterInputRef = useRef<HTMLInputElement>(null);
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
     const [draft, setDraft] = useState<ShotDraft>(() => draftOf(shot));
@@ -153,7 +146,6 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                 mediaKey: extractMediaKey(url)
             })) ?? []
     );
-    const [starterFiles, setStarterFiles] = useState<readonly File[]>([]);
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
     const [uploadLabel, setUploadLabel] = useState("Uploading...");
 
@@ -166,13 +158,6 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
         queryFn: () => platformApi.departments(),
         staleTime: 300_000
     });
-    const existingWorkspace = useQuery({
-        queryKey: queryKeys.workspaceManifest(shot !== undefined ? { shotId: shot.id } : undefined),
-        queryFn: () => platformApi.workspaceManifest({ shotId: shot!.id }),
-        enabled: open && shot !== undefined,
-        retry: false
-    });
-    const existingStarterEntries = existingWorkspace.data?.entries.filter((entry) => !entry.isDeleted) ?? [];
 
     const manageableDepartments = ((): readonly DepartmentDto[] => {
         if (departments.data === undefined) {
@@ -209,9 +194,6 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
         const firstType = nextDept?.shotTypes[0];
         if (firstType !== undefined && !nextDept?.shotTypes.includes(draft.shotType)) {
             setDraft((current) => ({ ...current, shotType: firstType }));
-            if (!isBlenderShotType(firstType)) {
-                setStarterFiles([]);
-            }
         }
     };
 
@@ -244,49 +226,8 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                     mediaKey: extractMediaKey(url)
                 })) ?? []
             );
-            setStarterFiles([]);
         }
     };
-
-    const handleStarterSelect = (event: ChangeEvent<HTMLInputElement>): void => {
-        const picked = Array.from(event.target.files ?? []);
-        if (picked.length > 0) {
-            setStarterFiles((current) => {
-                const byName = new Map(current.map((f) => [f.name, f]));
-                for (const file of picked) {
-                    byName.set(file.name, file);
-                }
-                return Array.from(byName.values());
-            });
-        }
-        if (starterInputRef.current !== null) {
-            starterInputRef.current.value = "";
-        }
-    };
-
-    const removeExistingStarter = useMutation({
-        mutationFn: async (entryPath: string) => {
-            if (shot === undefined) {
-                return;
-            }
-            const deptSlugById = new Map((departments.data ?? []).map((d) => [d.id, d.slug]));
-            const deptSlug = currentDepartment?.slug ?? shotDepartmentSlugOf(shot, deptSlugById);
-            await platformApi.commitWorkspaceCheckpoint({
-                departmentSlug: deptSlug,
-                shotId: shot.id,
-                message: `Remove ${entryPath}`,
-                files: [],
-                deletedPaths: [entryPath]
-            });
-        },
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceAll });
-            toast.success("Removed file from task folder.");
-        },
-        onError: (error) => {
-            toast.error(describeError(error));
-        }
-    });
 
     const handleFileSelect = (event: ChangeEvent<HTMLInputElement>): void => {
         const files = Array.from(event.target.files ?? []);
@@ -332,7 +273,7 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
     };
 
     const save = useMutation({
-        mutationFn: async (value: CreateShotInput): Promise<{ readonly saved: ShotDto; readonly starterCount: number }> => {
+        mutationFn: async (value: CreateShotInput): Promise<ShotDto> => {
             const resolvedKeys: string[] = [];
             const filesToUpload = images.filter((img) => img.file !== undefined);
             let uploaded = 0;
@@ -379,45 +320,14 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
             void queryClient.invalidateQueries({ queryKey: queryKeys.shotsAll });
             void queryClient.invalidateQueries({ queryKey: queryKeys.shot(saved.id) });
 
-            if (isBlenderShotType(saved.shotType) && starterFiles.length > 0) {
-                const deptSlugById = new Map((departments.data ?? []).map((d) => [d.id, d.slug]));
-                const deptSlug = currentDepartment?.slug ?? shotDepartmentSlugOf(saved, deptSlugById);
-                const latestManifest =
-                    shot !== undefined ? await platformApi.workspaceManifest({ shotId: saved.id }).catch(() => null) : null;
-                setUploadLabel("Hashing starter files...");
-                setUploadProgress(0);
-                const manifestFiles = await buildWorkspaceManifestFiles(
-                    starterFiles,
-                    `Shots/${deptSlug}/${saved.shotCode}`,
-                    "",
-                    latestManifest?.entries ?? []
-                );
-                const outcome = await uploadWorkspaceFiles({
-                    files: starterFiles,
-                    manifestFiles,
-                    departmentSlug: deptSlug,
-                    shotId: saved.id,
-                    message: shot === undefined ? "Initial starter scene" : "Update starter files",
-                    onProgress: (fraction, label) => {
-                        setUploadLabel(label);
-                        setUploadProgress(fraction);
-                    }
-                });
-                if (outcome.status === "approval_required") {
-                    throw new Error("Starter files exceed your direct upload limit - request approval on /profile/files.");
-                }
-            }
-
-            return { saved, starterCount: starterFiles.length };
+            return saved;
         },
-        onSuccess: ({ saved, starterCount }) => {
+        onSuccess: (saved) => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.shotsAll });
             void queryClient.invalidateQueries({ queryKey: queryKeys.shot(saved.id) });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.workspaceAll });
             const baseMsg = shot === undefined ? `Created ${saved.shotCode}` : `Saved ${saved.shotCode}`;
-            toast.success(starterCount > 0 ? `${baseMsg} (${starterCount} starter file${starterCount === 1 ? "" : "s"}).` : `${baseMsg}.`);
+            toast.success(`${baseMsg}.`);
             setOpen(false);
-            setStarterFiles([]);
             if (shot === undefined) {
                 setDraft(draftOf(undefined));
                 setImages([]);
@@ -507,9 +417,6 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                             onValueChange={(value) => {
                                 const nextType = value as ShotType;
                                 setDraft((current) => ({ ...current, shotType: nextType }));
-                                if (!isBlenderShotType(nextType)) {
-                                    setStarterFiles([]);
-                                }
                             }}
                         >
                             <SelectTrigger id={`${formId}-shot-type`} className="w-full">
@@ -634,86 +541,6 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                             onChange={handleFileSelect}
                         />
                     </div>
-                    {isBlenderShotType(draft.shotType) && (
-                        <div className="space-y-2 sm:col-span-4">
-                            <div className="flex items-center justify-between gap-2">
-                                <Label>Starter scene &amp; workspace files</Label>
-                                <Button
-                                    type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    disabled={save.isPending}
-                                    onClick={() => starterInputRef.current?.click()}
-                                >
-                                    <FileUp />
-                                    Add files
-                                </Button>
-                            </div>
-                            <p className="text-muted-foreground text-xs">
-                                Synced to Shots/{currentDepartment?.slug ?? shotTypeToDepartment[draft.shotType]}/
-                                {draft.shotCode.trim() || "<code>"}/ for the claimant to pull in Blender.
-                            </p>
-                            {expectsStarterScene(draft.shotType) && existingStarterEntries.length === 0 && starterFiles.length === 0 && (
-                                <p className="text-xs text-amber-600 dark:text-amber-400">
-                                    Contributors usually expect a starting .blend scene for {shotTypeLabels[draft.shotType]} tasks. You can
-                                    attach one now or push it later from Blender / Files.
-                                </p>
-                            )}
-                            {!expectsStarterScene(draft.shotType) && existingStarterEntries.length === 0 && starterFiles.length === 0 && (
-                                <p className="text-muted-foreground text-xs">
-                                    Optional - 3D modelling tasks can start from scratch using reference images above.
-                                </p>
-                            )}
-                            {existingStarterEntries.length > 0 && (
-                                <ul className="divide-y rounded border text-xs">
-                                    {existingStarterEntries.map((entry) => {
-                                        const fileName = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-                                        return (
-                                            <li key={entry.path} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                                                <span className="truncate font-mono">
-                                                    {fileName}{" "}
-                                                    <span className="text-muted-foreground">
-                                                        ({formatBytes(entry.sizeBytes)} · v{entry.version})
-                                                    </span>
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    disabled={save.isPending || removeExistingStarter.isPending}
-                                                    onClick={() => removeExistingStarter.mutate(entry.path)}
-                                                    className="text-muted-foreground hover:text-destructive rounded p-0.5"
-                                                    aria-label={`Remove ${fileName}`}
-                                                >
-                                                    <X className="size-3.5" />
-                                                </button>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            )}
-                            {starterFiles.length > 0 && (
-                                <ul className="divide-y rounded border border-dashed text-xs">
-                                    {starterFiles.map((file) => (
-                                        <li key={file.name} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                                            <span className="truncate font-mono">
-                                                {file.name}{" "}
-                                                <span className="text-muted-foreground">({formatBytes(file.size)}) - queued</span>
-                                            </span>
-                                            <button
-                                                type="button"
-                                                disabled={save.isPending}
-                                                onClick={() => setStarterFiles((cur) => cur.filter((f) => f.name !== file.name))}
-                                                className="text-muted-foreground hover:text-destructive rounded p-0.5"
-                                                aria-label={`Remove ${file.name}`}
-                                            >
-                                                <X className="size-3.5" />
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                            <input ref={starterInputRef} type="file" multiple className="sr-only" onChange={handleStarterSelect} />
-                        </div>
-                    )}
                     {uploadProgress !== null && (
                         <div className="space-y-1 sm:col-span-4">
                             <div className="flex justify-between text-xs text-muted-foreground">
@@ -1102,23 +929,6 @@ function ReclaimButton(): ReactNode {
     );
 }
 
-function PendingUploadApprovalsLink(): ReactNode {
-    const policy = useQuery({
-        queryKey: queryKeys.workspacePolicy,
-        queryFn: () => platformApi.workspacePolicy(),
-        staleTime: 30_000
-    });
-    const pending = policy.data?.pendingUploadRequestCount ?? 0;
-    if (pending <= 0) {
-        return null;
-    }
-    return (
-        <Button asChild size="sm" variant="outline">
-            <Link href={"/studio/reviews?tab=uploads" as Route}>Upload approvals ({pending})</Link>
-        </Button>
-    );
-}
-
 export function TasksPage(): ReactNode {
     return (
         <RequireRole role={Role.Supervisor}>
@@ -1126,7 +936,6 @@ export function TasksPage(): ReactNode {
                 title="Tasks"
                 actions={
                     <>
-                        <PendingUploadApprovalsLink />
                         <ReclaimButton />
                         <TaskFormDialog
                             trigger={
@@ -1139,18 +948,7 @@ export function TasksPage(): ReactNode {
                     </>
                 }
             />
-            <Tabs defaultValue="tasks" className="space-y-6">
-                <TabsList>
-                    <TabsTrigger value="tasks">Tasks</TabsTrigger>
-                    <TabsTrigger value="policy">Workspace Policy</TabsTrigger>
-                </TabsList>
-                <TabsContent value="tasks">
-                    <TasksTable />
-                </TabsContent>
-                <TabsContent value="policy">
-                    <WorkspacePolicyPanel />
-                </TabsContent>
-            </Tabs>
+            <TasksTable />
         </RequireRole>
     );
 }

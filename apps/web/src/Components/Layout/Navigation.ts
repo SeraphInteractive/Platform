@@ -3,6 +3,7 @@ import {
     Activity,
     BookOpen,
     BriefcaseBusiness,
+    Code2,
     Clapperboard,
     ClipboardCheck,
     FileCheck,
@@ -70,7 +71,16 @@ export const navigationGroups: readonly NavigationGroup[] = [
     },
     {
         label: "Learn",
-        items: [{ href: "/guidelines", label: "Guidelines", description: "How voting, contributing and fair play work", icon: BookOpen }]
+        items: [
+            { href: "/guidelines", label: "Guidelines", description: "How voting, contributing and fair play work", icon: BookOpen },
+            {
+                href: "/developers" as Route,
+                label: "Developers",
+                description: "Integration clients and API keys for the external API",
+                icon: Code2,
+                requiresSession: true
+            }
+        ]
     },
     {
         label: "Management",
@@ -163,8 +173,6 @@ export const segmentLabels: Readonly<Record<string, string>> = {
     roadmap: "Roadmap",
     me: "My work",
     profile: "Profile",
-    files: "Workspace files",
-    "blender-authorize": "Connect Blender",
     guidelines: "Guidelines",
     studio: "Studio",
     script: "Desk",

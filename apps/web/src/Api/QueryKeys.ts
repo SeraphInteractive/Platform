@@ -55,12 +55,5 @@ export const queryKeys = {
     feedbackSubjects: ["feedback", "subjects"] as const,
     feedbackSurveys: (subjectId: string) => ["feedback", "subjects", subjectId, "surveys"] as const,
     feedbackResults: (surveyId: string) => ["feedback", "surveys", surveyId] as const,
-    feedbackAll: ["feedback"] as const,
-    workspaceAll: ["workspace"] as const,
-    addonSessions: ["workspace", "addon-sessions"] as const,
-    workspaceManifest: (filter?: { readonly departmentSlug?: string; readonly shotId?: string; readonly rootKind?: string }) =>
-        ["workspace", "manifest", filter ?? {}] as const,
-    workspacePolicy: ["workspace", "policy"] as const,
-    workspaceUserPolicies: ["workspace", "users", "policies"] as const,
-    workspaceUploadRequest: (requestId: string) => ["workspace", "upload-request", requestId] as const
+    feedbackAll: ["feedback"] as const
 };

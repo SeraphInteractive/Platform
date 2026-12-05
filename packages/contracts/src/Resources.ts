@@ -261,7 +261,6 @@ export const shotSchema = z
         seniorPriorityUntil: timestampSchema.nullable(),
         isSeniorLocked: z.boolean(),
         latestSubmission: z.object({ version: z.number().int(), status: z.enum(SubmissionStatus) }).nullable(),
-        workspaceFileCount: z.number().int().nonnegative().default(0),
         imageUrls: z.array(z.url()).default([]),
         createdAt: timestampSchema,
         updatedAt: timestampSchema
@@ -281,8 +280,6 @@ export const submissionSchema = z
         reviewedAt: timestampSchema.nullable(),
         videoUrl: z.url().nullable().describe("Short-lived download link, only for staff and the contributor."),
         blendUrl: z.url().nullable(),
-        checkpointId: uuidSchema.nullable().optional(),
-        checkpointPath: z.string().nullable().optional(),
         vaultUrl: z.url().nullable().optional(),
         aiFlags: z.array(z.string()).default([]),
         createdAt: timestampSchema

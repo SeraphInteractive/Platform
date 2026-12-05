@@ -1,0 +1,1921 @@
+openapi: 3.1.0
+info:
+  title: Project Stairway External API (Clustta Integration)
+  version: 1.0.0
+  summary: Read GrabBox tasks and reference data, move tasks through their lifecycle, and attach comments and previews.
+  description: |
+    The external API lets a partner pipeline tool (Clustta) mirror and drive **GrabBox tasks** on the Project Stairway
+    platform. A GrabBox task is what the internal platform calls a *shot*, defined as a unit of production work that sits in a
+    pool, is claimed by one contributor, is submitted for review, and is finally approved.
+
+    The API is versioned in the path (`/external/v1`) and is separate from the first-party web/Discord API. It never
+    exposes internal-only fields (Discord ids, e-mail hashes, storage keys, blacklist state, moderation data).
+
+    ## Authentication
+
+    All requests MUST be authenticated. Three types are supported, in order of preference:
+
+    | Credential | Use it for | Acts as |
+    |---|---|---|
+    | **OIDC access token** (authorization code + PKCE) | Interactive use where a Stairway user links their account | That user, limited by the user's role, department and specialties **and** by the granted scopes |
+    | **OAuth2 client credentials** (private_key_jwt or client secret) | Unattended server-to-server sync | A registered *integration principal* limited by its scopes, project allow-list and department allow-list |
+    | **API key** (`X-API-Key`) | Simple scripts and fallback | Same as an integration principal |
+
+    Effective permission is always the **intersection** of what the credential's scopes allow and what the underlying
+    principal is allowed to do on the platform. A token can never do more than its user could do in the web app.
+
+    ### OIDC
+    Stairway is the OpenID Provider. Discovery lives at `/.well-known/openid-configuration` on the issuer (see the
+    **OIDC** tag). Requirements:
+    * Authorization Code flow with **PKCE (S256) mandatory** for every client, including confidential ones. The implicit
+      and password grants are not offered.
+    * Exact-match redirect URI registration; no wildcards. `https` only (loopback `http://127.0.0.1:{port}` is allowed
+      for native clients).
+    * Access tokens are signed JWTs (RS256 or ES256, key set at `jwks_uri`, rotated with overlapping `kid`s), 10 minute
+      lifetime, `aud` = `https://api.projectstairway.net/external` (RFC 8707 `resource` honoured).
+      Resource servers must validate `iss`, `aud`, `exp`, `nbf`, `scope`, and `kid`.
+    * Refresh tokens (`offline_access` scope) are single-use and rotated; reuse of a rotated token revokes the whole
+      grant family. Absolute lifetime 30 days, idle lifetime 7 days.
+    * Tokens can be revoked (RFC 7009) and introspected by the registered client (RFC 7662).
+    * Client authentication for the token endpoint: `private_key_jwt` (recommended), `client_secret_basic`, or `none`
+      (public clients, PKCE only).
+
+    ### API keys
+    Keys look like `stw_live_<8 char id>_<43 char secret>`. Only a SHA-256 hash is stored, the full key is shown once at
+    creation, keys carry scopes, an optional project/department allow-list, an optional CIDR allow-list and a mandatory
+    expiry (max 365 days). Keys are created and rotated by a Stairway administrator, not through this API. Send the key
+    in the `X-API-Key` header, never in a query string. Two keys may be live at once per integration to allow
+    zero-downtime rotation. Keys that appear in public repositories are auto-revoked via secret scanning.
+
+    ### Scopes
+
+    | Scope | Grants |
+    |---|---|
+    | `catalog:read` | Projects, scenes, task types, statuses, departments, difficulties |
+    | `tasks:read` | Tasks, comments, previews |
+    | `tasks:write` | Change a task's status (claim, release, submit) |
+    | `tasks:review` | Additionally required to move a task to `approved` or to send it back for revision |
+    | `comments:write` | Post comments |
+    | `files:write` | Create upload sessions and attach previews |
+    | `offline_access` | Issue a refresh token (OIDC only) |
+
+    ## Conventions
+
+    * **Transport**: HTTPS only (TLS 1.2+, HSTS). Plain HTTP is refused, not redirected.
+    * **Format**: JSON, UTF-8. Timestamps are RFC 3339 in UTC. Ids are UUIDs unless stated.
+    * **Envelope**: success bodies are `{ "data": ... }`; lists add `"page"`.
+    * **Errors**: RFC 9457 `application/problem+json` with a stable machine `code`, a `traceId` to quote to support,
+      and per-field `errors` for validation failures. Internals (stack traces, SQL, storage keys) never appear.
+    * **Pagination**: opaque cursors. Pass `limit` (1-100, default 25) and the `page.nextCursor` of the previous
+      response. Cursors are bound to the filter set and sort that produced them and expire after 15 minutes.
+    * **Incremental sync**: filter with `updatedSince` and sort `updatedAt`. Deleted tasks are reported in
+      `GET /tasks` with `include=deleted` as tombstones (`deletedAt` set) for 30 days.
+    * **Concurrency**: tasks carry an `ETag` (also `version` in the body). Mutations should send `If-Match`; a stale
+      value returns `412`.
+    * **Idempotency**: every `POST` and `PATCH` accepts `Idempotency-Key` (UUID or random string 16-64 chars). The first
+      response (status and body) is replayed for 24 h on retry with the same key and payload. Re-using a key with a
+      different payload returns `422 IDEMPOTENCY_KEY_REUSED`; a concurrent in-flight duplicate returns `409`.
+    * **Rate limits**: per credential and per IP. Responses carry `RateLimit-Limit`, `RateLimit-Remaining`,
+      `RateLimit-Reset` (IETF draft). `429` carries `Retry-After`. Defaults: 600 reads/min, 120 writes/min, 30 upload
+      sessions/min. Use exponential backoff with jitter.
+    * **Caching**: authenticated responses are `Cache-Control: private, no-store`. Catalogue endpoints support
+      `ETag`/`If-None-Match` and return `304`.
+    * **Request tracing**: send `X-Request-Id` (echoed back); otherwise one is generated. `traceId` in errors equals it.
+    * **Limits**: JSON bodies up to 64 KiB. Unknown JSON properties are rejected with `400` (strict schemas).
+    * **Audit**: every write is recorded in the platform audit log with the credential id, the acting principal and the
+      source IP.
+
+    ## Security notes for integrators
+    * Treat `fileUrl`/`url` values as short-lived (they expire; see `expiresAt`) and never persist them; re-fetch the
+      resource instead.
+    * Comment bodies are plain text/Markdown-lite and are escaped by Stairway on render; do not send HTML.
+    * Uploaded files are content-sniffed (magic bytes), size-limited and malware-scanned before they become `ready`.
+      A declared content type that disagrees with the bytes is rejected.
+
+servers:
+  - url: "{apiBase}/external/v1"
+    description: Production
+    variables:
+      apiBase:
+        default: https://api.projectstairway.net
+  - url: "{apiBase}/external/v1"
+    description: Sandbox (synthetic data, separate credentials)
+    variables:
+      apiBase:
+        default: https://dev-api.projectstairway.net
+
+tags:
+  - name: OIDC
+    description: OpenID Connect provider endpoints. These live on the issuer origin, not under `/external/v1`.
+  - name: Catalog
+    description: Reference data used to filter and interpret tasks. Cacheable.
+  - name: Tasks
+    description: GrabBox tasks.
+  - name: Comments
+    description: Discussion on a task.
+  - name: Previews
+    description: Preview files attached to a task, and the upload sessions used to create them.
+  - name: Session
+    description: Introspection of the calling credential.
+  - name: Webhooks
+    description: Signed event deliveries so a client does not need to poll.
+
+security:
+  - oidc: []
+  - clientCredentials: []
+  - apiKey: []
+
+paths:
+  # ------------------------------------------------------------------ OIDC
+  /.well-known/openid-configuration:
+    get:
+      tags: [OIDC]
+      operationId: getOpenIdConfiguration
+      summary: OpenID Provider metadata (discovery).
+      security: []
+      servers: &issuerServers
+        - url: "{issuer}"
+          variables:
+            issuer:
+              default: https://api.projectstairway.net
+      responses:
+        "200":
+          description: Provider metadata per OpenID Connect Discovery 1.0.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: "public, max-age=3600" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenIdConfiguration" }
+  /.well-known/jwks.json:
+    get:
+      tags: [OIDC]
+      operationId: getJwks
+      summary: JSON Web Key Set used to verify access and ID tokens.
+      security: []
+      servers: *issuerServers
+      responses:
+        "200":
+          description: Public signing keys only. New keys are published before they are used.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: "public, max-age=300" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JsonWebKeySet" }
+  /oauth/authorize:
+    get:
+      tags: [OIDC]
+      operationId: authorize
+      summary: Authorization endpoint (browser redirect).
+      description: |
+        Starts the Authorization Code flow. `code_challenge` with `code_challenge_method=S256` is **required**, as are
+        `state` (CSRF) and, for OIDC, `nonce`. The user signs in with their Stairway (Discord-linked) account and sees a
+        consent screen listing the requested scopes. On success the browser is redirected to `redirect_uri` with `code`,
+        `state` and `iss` (RFC 9207). Authorization codes are single-use and expire after 60 seconds.
+      security: []
+      servers: *issuerServers
+      parameters:
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code] } }
+        - { name: client_id, in: query, required: true, schema: { type: string, maxLength: 128 } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string, format: uri, maxLength: 2048 } }
+        - name: scope
+          in: query
+          required: true
+          description: Space-delimited. Must include `openid`.
+          schema: { type: string, example: "openid profile catalog:read tasks:read tasks:write comments:write files:write offline_access" }
+        - { name: state, in: query, required: true, schema: { type: string, minLength: 16, maxLength: 256 } }
+        - { name: nonce, in: query, required: true, schema: { type: string, minLength: 16, maxLength: 256 } }
+        - { name: code_challenge, in: query, required: true, schema: { type: string, minLength: 43, maxLength: 128 } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - name: resource
+          in: query
+          required: false
+          description: RFC 8707 audience indicator. Must equal the API audience if present.
+          schema: { type: string, format: uri }
+        - name: prompt
+          in: query
+          required: false
+          schema: { type: string, enum: [none, login, consent] }
+      responses:
+        "302":
+          description: Redirect to `redirect_uri` with `code`/`state`/`iss`, or with `error`/`error_description`/`state`.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        "400":
+          description: Invalid `client_id` or `redirect_uri`. Rendered as an error page; the browser is never redirected to an unregistered URI.
+  /oauth/token:
+    post:
+      tags: [OIDC]
+      operationId: token
+      summary: Token endpoint.
+      description: |
+        * `authorization_code`: exchange a code plus `code_verifier` for access token, ID token and (with
+          `offline_access`) a refresh token.
+        * `refresh_token`: rotate a refresh token. Scope may only narrow.
+        * `client_credentials`: obtain an integration access token (no ID token, no refresh token).
+
+        Failed client authentication is rate limited per `client_id` and per IP.
+      security: []
+      servers: *issuerServers
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "200":
+          description: Tokens issued.
+          headers:
+            Cache-Control: { schema: { type: string, example: no-store } }
+            Pragma: { schema: { type: string, example: no-cache } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "400":
+          description: RFC 6749 error (`invalid_request`, `invalid_grant`, `unsupported_grant_type`, `invalid_scope`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+        "401":
+          description: Client authentication failed (`invalid_client`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /oauth/revoke:
+    post:
+      tags: [OIDC]
+      operationId: revokeToken
+      summary: Revoke a refresh or access token (RFC 7009).
+      description: Always answers `200` for a well-authenticated client, whether or not the token existed. Revoking a refresh token revokes its grant family.
+      security: []
+      servers: *issuerServers
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string }
+                token_type_hint: { type: string, enum: [access_token, refresh_token] }
+                client_id: { type: string }
+                client_secret: { type: string }
+                client_assertion_type: { type: string, enum: ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"] }
+                client_assertion: { type: string }
+      responses:
+        "200": { description: "Revoked or unknown." }
+        "401":
+          description: Client authentication failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+  /oauth/introspect:
+    post:
+      tags: [OIDC]
+      operationId: introspectToken
+      summary: Token introspection (RFC 7662). Authenticated clients only.
+      security: []
+      servers: *issuerServers
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string }
+                token_type_hint: { type: string, enum: [access_token, refresh_token] }
+                client_id: { type: string }
+                client_secret: { type: string }
+                client_assertion_type: { type: string, enum: ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"] }
+                client_assertion: { type: string }
+      responses:
+        "200":
+          description: "Introspection result. `active: false` for anything unknown, expired or not issued to the caller."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Introspection" }
+        "401":
+          description: Client authentication failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+  /oauth/userinfo:
+    get:
+      tags: [OIDC]
+      operationId: getUserInfo
+      summary: OIDC UserInfo.
+      description: Returns claims allowed by the `profile` scope. No e-mail or Discord identifiers are ever released.
+      servers: *issuerServers
+      security:
+        - oidc: [openid, profile]
+      responses:
+        "200":
+          description: Claims about the authenticated user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # --------------------------------------------------------------- Catalog
+  /projects:
+    get:
+      tags: [Catalog]
+      operationId: listProjects
+      summary: List projects visible to the credential.
+      security: &catalogRead
+        - oidc: [catalog:read]
+        - clientCredentials: [catalog:read]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: q
+          in: query
+          description: Case-insensitive match on name or slug.
+          schema: { type: string, maxLength: 80 }
+      responses:
+        "200":
+          description: Projects, ordered by name.
+          headers: &readHeaders
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /projects/{projectId}:
+    get:
+      tags: [Catalog]
+      operationId: getProject
+      summary: Get a project.
+      security: *catalogRead
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The project.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectResponse" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /scenes:
+    get:
+      tags: [Catalog]
+      operationId: listScenes
+      summary: List scenes.
+      description: Scenes are first-class resources with a stable `id`. A scene belongs to one project and has a number that is unique within it.
+      security: *catalogRead
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: projectId
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        - name: departmentId
+          in: query
+          description: Only scenes that contain tasks of this department.
+          schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          description: Case-insensitive match on scene title.
+          schema: { type: string, minLength: 2, maxLength: 80 }
+        - name: updatedSince
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Scenes ordered by project then sort order and number.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SceneList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /scenes/{sceneId}:
+    get:
+      tags: [Catalog]
+      operationId: getScene
+      summary: Get a scene.
+      security: *catalogRead
+      parameters:
+        - name: sceneId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The scene.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SceneResponse" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /task-types:
+    get:
+      tags: [Catalog]
+      operationId: listTaskTypes
+      summary: List task types.
+      description: Task types correspond to the platform's shot types. The `id` is a stable slug.
+      security: *catalogRead
+      parameters:
+        - name: departmentId
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: All task types (small, fixed set; not paginated).
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskTypeList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /statuses:
+    get:
+      tags: [Catalog]
+      operationId: listStatuses
+      summary: List task statuses and the transitions allowed between them.
+      security: *catalogRead
+      responses:
+        "200":
+          description: All statuses (fixed set; not paginated).
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /departments:
+    get:
+      tags: [Catalog]
+      operationId: listDepartments
+      summary: List departments.
+      security: *catalogRead
+      responses:
+        "200":
+          description: All departments (not paginated).
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DepartmentList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /difficulties:
+    get:
+      tags: [Catalog]
+      operationId: listDifficulties
+      summary: List difficulty tiers and their deadline length.
+      security: *catalogRead
+      responses:
+        "200":
+          description: All difficulty tiers (not paginated).
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DifficultyList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # ----------------------------------------------------------------- Tasks
+  /tasks:
+    get:
+      tags: [Tasks]
+      operationId: listTasks
+      summary: List GrabBox tasks across projects.
+      description: |
+        Filters combine with AND. Multi-value filters are comma-separated and combine with OR within the parameter
+        (`status=available,claimed`). Results are limited to projects and departments the credential may see; asking for
+        a project outside that set returns an empty page, not `403`, so the existence of projects is not disclosed.
+      security: &tasksRead
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: projectId
+          in: query
+          description: One or more project ids.
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        - name: departmentId
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        - name: taskType
+          in: query
+          description: One or more task type ids (see `GET /task-types`).
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 20, items: { $ref: "#/components/schemas/TaskTypeId" } }
+        - name: status
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 4, items: { $ref: "#/components/schemas/TaskStatus" } }
+        - name: difficulty
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 4, items: { $ref: "#/components/schemas/Difficulty" } }
+        - name: sceneId
+          in: query
+          description: One or more scene ids (see `GET /scenes`).
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 50, items: { type: string, format: uuid } }
+        - name: scene
+          in: query
+          description: One or more scene numbers (combine with `projectId` to be unambiguous).
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 50, items: { type: integer, minimum: 1, maximum: 100000 } }
+        - name: assignee
+          in: query
+          description: A user id, `me` (user-delegated credentials only; `400` otherwise) or `unassigned`.
+          schema:
+            oneOf:
+              - { type: string, format: uuid }
+              - { type: string, enum: [me, unassigned] }
+        - name: key
+          in: query
+          description: Exact task key (shot code), e.g. `S012-A`.
+          schema: { type: string, maxLength: 16 }
+        - name: q
+          in: query
+          description: Case-insensitive match on key or title.
+          schema: { type: string, minLength: 2, maxLength: 80 }
+        - name: updatedSince
+          in: query
+          description: Only tasks changed at or after this instant (for incremental sync).
+          schema: { type: string, format: date-time }
+        - name: include
+          in: query
+          description: "`deleted` adds tombstones for tasks deleted in the last 30 days."
+          style: form
+          explode: false
+          schema: { type: array, items: { type: string, enum: [deleted] } }
+        - name: sort
+          in: query
+          description: Prefix `-` for descending. Default `scene,key`.
+          schema:
+            type: string
+            enum: [scene, "-scene", key, "-key", updatedAt, "-updatedAt", deadlineAt, "-deadlineAt", createdAt, "-createdAt"]
+            default: scene
+      responses:
+        "200":
+          description: A page of tasks.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}:
+    get:
+      tags: [Tasks]
+      operationId: getTask
+      summary: Get a task.
+      description: Also accepts the task key (e.g. `S012-A`) in place of the UUID.
+      security: *tasksRead
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: The task, including its allowed next statuses for this credential.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/status:
+    put:
+      tags: [Tasks]
+      operationId: setTaskStatus
+      summary: Change a task's status.
+      description: |
+        Drives the task lifecycle. Only these transitions exist; anything else is `409 INVALID_STATUS_TRANSITION`.
+
+        | From | To | Meaning | Extra requirements |
+        |---|---|---|---|
+        | `available` | `claimed` | Assign the task | `assigneeId` (defaults to the acting user). Assignee must hold the specialty and department for the task type and have no other active claim. Needs `tasks:write`. Deadline is set from the difficulty tier. |
+        | `claimed` | `available` | Release to the pool | Needs `tasks:write`; `note` optional. |
+        | `claimed` | `submitted` | Hand in for review | Needs `tasks:write` and at least one `ready` **video** preview on the task (the newest becomes the submission's video). `note` becomes the submission note. |
+        | `submitted` | `approved` | Accept the work (terminal) | Needs `tasks:review` and a **user-delegated** credential (integration credentials cannot review); acting user/principal must supervise the task's department. |
+        | `submitted` | `claimed` | Request revision | Needs `tasks:review` and a user-delegated credential; `note` is **required** and is shown to the assignee. |
+
+        Use `If-Match` with the task `ETag` to avoid overwriting a concurrent change. The call is idempotent when a task
+        is already in the requested status with the same assignee (returns `200` and the current task).
+      security:
+        - oidc: [tasks:write]
+        - clientCredentials: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetStatusRequest" }
+            examples:
+              claim:
+                summary: Assign a task
+                value: { status: claimed, assigneeId: 3f1d6a54-6c0e-4a52-9a10-2b8f2f7e4b11 }
+              submit:
+                summary: Submit for review
+                value: { status: submitted, note: First pass, all previews attached. }
+              revision:
+                summary: Request revision
+                value: { status: claimed, note: Timing feels rushed between frames 40 and 60. }
+      responses:
+        "200":
+          description: Status changed (or already in that state).
+          headers: &writeHeaders
+            ETag: { $ref: "#/components/headers/ETag" }
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  /whoami:
+    get:
+      tags: [Session]
+      operationId: whoami
+      summary: Describe the calling credential.
+      description: |
+        Returns the credential kind (`user` or `integration`), the effective scopes, the owning client, and project and
+        department visibility. Use it to verify an integration during onboarding. **External Developer** accounts can
+        create sandbox clients and `stw_test_` API keys on the dev API (`/api/v1/integrations`) and call every endpoint
+        here with the non-review scopes (`catalog:read`, `tasks:read`, `tasks:write`, `comments:write`, `files:write`,
+        `offline_access`).
+      responses:
+        "200":
+          description: The calling credential.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /webhooks:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhooks
+      summary: List webhook subscriptions of the calling client.
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
+      responses:
+        "200":
+          description: Subscriptions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Webhooks]
+      operationId: createWebhook
+      summary: Create a webhook subscription.
+      description: |
+        The URL must be `https`, resolve to a public address (private, loopback, link-local and internal hosts are rejected)
+        and use port 443 or a port of 1024 and above. The signing `secret` is returned **once**. Each delivery carries
+        `X-Stairway-Timestamp` and `X-Stairway-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>">`. Failed
+        deliveries are retried with backoff up to 8 attempts; a subscription is disabled after 25 consecutive failures.
+        Events: `task.status_changed`, `task.updated`, `comment.created`, `preview.attached`. A client only receives
+        events for tasks it can see.
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookCreate" }
+      responses:
+        "201":
+          description: Created. Includes the one-time `secret`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Webhook" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /webhooks/{webhookId}:
+    parameters:
+      - name: webhookId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Webhooks]
+      operationId: getWebhook
+      summary: Get a subscription.
+      responses:
+        "200":
+          description: The subscription.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Webhook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Webhooks]
+      operationId: updateWebhook
+      summary: Update URL, events or enabled state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookUpdate" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Webhook" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [Webhooks]
+      operationId: deleteWebhook
+      summary: Delete a subscription.
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /webhooks/{webhookId}/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listWebhookDeliveries
+      summary: Delivery log of a subscription (newest first).
+      parameters:
+        - name: webhookId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deliveries.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # -------------------------------------------------------------- Comments
+  /tasks/{taskId}/comments:
+    get:
+      tags: [Comments]
+      operationId: listTaskComments
+      summary: List comments on a task, oldest first.
+      security: *tasksRead
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: createdSince
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: A page of comments.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    post:
+      tags: [Comments]
+      operationId: createTaskComment
+      summary: Post a comment, optionally with preview attachments.
+      description: |
+        The author is the authenticated user, or the integration principal when the credential is not user-delegated.
+        Integrations may set `onBehalfOf` so that Stairway shows "Jane Doe via Clustta"; this is attribution only and
+        confers no permissions.
+
+        Attachments reference upload sessions created with `POST /uploads` that are already `ready`. Each upload can be
+        attached once. When attachments are included, they also become task previews.
+
+        Requires `comments:write`; `files:write` is additionally required only when attachments are sent.
+      security:
+        - oidc: [comments:write]
+        - clientCredentials: [comments:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCommentRequest" }
+      responses:
+        "201":
+          description: Comment created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/comments/{commentId}:
+    get:
+      tags: [Comments]
+      operationId: getTaskComment
+      summary: Get a comment.
+      security: *tasksRead
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/CommentId"
+      responses:
+        "200":
+          description: The comment.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+  # -------------------------------------------------------------- Previews
+  /uploads:
+    post:
+      tags: [Previews]
+      operationId: createUpload
+      summary: Start an upload session for a preview file.
+      description: |
+        Files never pass through the JSON API. This returns a **pre-signed `PUT`** URL (valid 15 minutes, single use,
+        bound to the declared `contentType`, `sizeBytes` and a server-chosen object key). Flow:
+
+        1. `POST /uploads` with file metadata and, optionally, a `sha256` for integrity checking.
+        2. `PUT` the bytes to `upload.url` with exactly the returned `upload.headers`. No `Authorization` header.
+        3. `POST /uploads/{uploadId}/complete`. Stairway verifies size, magic bytes and (if supplied) checksum, then
+           scans for malware synchronously and answers `202` with the final `status` (`ready` or `rejected`). If the bytes
+           have not arrived yet the answer is `422 UPLOAD_MISSING`; PUT again and retry. `GET /uploads/{uploadId}` returns
+           the same state later. An unsupported content type, or an extension that does not match it, is
+           `422 UNSUPPORTED_MEDIA_TYPE`; upload quota exhaustion is `429` with `Retry-After`. Another principal's upload is `404`.
+        4. Attach with `POST /tasks/{taskId}/previews` or as a comment attachment.
+
+        Accepted types: `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`,
+        `video/quicktime`, `application/pdf`. Maximum size is returned in each error and in `limits`. Unaccepted
+        types (including executables, archives, `.blend`) are `422 UNSUPPORTED_MEDIA_TYPE`.
+
+        Quota: at most 50 open (not yet ready) sessions and 20 GiB of ready-but-unattached data per principal.
+        Unattached uploads are deleted after 24 h.
+      security: &filesWrite
+        - oidc: [files:write]
+        - clientCredentials: [files:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUploadRequest" }
+      responses:
+        "201":
+          description: Upload session created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /uploads/{uploadId}:
+    get:
+      tags: [Previews]
+      operationId: getUpload
+      summary: Get an upload session and its processing status.
+      description: Only the principal that created the session may read it.
+      security: *filesWrite
+      parameters:
+        - $ref: "#/components/parameters/UploadId"
+      responses:
+        "200":
+          description: The upload session.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /uploads/{uploadId}/complete:
+    post:
+      tags: [Previews]
+      operationId: completeUpload
+      summary: Tell Stairway the bytes were uploaded, and start verification.
+      description: Idempotent. Returns `202`; the session moves to `processing` and then `ready` or `rejected`.
+      security: *filesWrite
+      parameters:
+        - $ref: "#/components/parameters/UploadId"
+      responses:
+        "202":
+          description: Verification started.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/previews:
+    get:
+      tags: [Previews]
+      operationId: listTaskPreviews
+      summary: List preview files attached to a task, newest first.
+      security: *tasksRead
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: A page of previews. `url` is a short-lived signed download URL.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    post:
+      tags: [Previews]
+      operationId: attachTaskPreview
+      summary: Attach a ready upload to a task as a preview.
+      description: |
+        The upload must belong to the caller, be `ready`, and not already be attached. Allowed while the task is
+        `claimed` or `submitted` (a preview on an `available` or `approved` task is `409 INVALID_STATUS_TRANSITION`).
+        Attaching to a task the principal is not allowed to work on is `403`. A comment can be created in the same step
+        with `comment`; that additionally requires `comments:write`.
+      security:
+        - oidc: [files:write, tasks:write]
+        - clientCredentials: [files:write, tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttachPreviewRequest" }
+      responses:
+        "201":
+          description: Preview attached.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/previews/{previewId}:
+    get:
+      tags: [Previews]
+      operationId: getTaskPreview
+      summary: Get one preview, with a fresh signed download URL.
+      security: *tasksRead
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/PreviewId"
+      responses:
+        "200":
+          description: The preview.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://api.projectstairway.net/.well-known/openid-configuration
+      description: |
+        User-delegated access via OpenID Connect Authorization Code flow with mandatory PKCE (S256).
+        Send `Authorization: Bearer <access_token>`. Scopes are requested at the authorization endpoint.
+    clientCredentials:
+      type: oauth2
+      description: |
+        Server-to-server access for a registered integration. Authenticate at the token endpoint with `private_key_jwt`
+        (preferred) or a client secret. Send `Authorization: Bearer <access_token>`.
+      flows:
+        clientCredentials:
+          tokenUrl: https://api.projectstairway.net/oauth/token
+          scopes: &scopes
+            catalog:read: Read projects, scenes, task types, statuses, departments, difficulties
+            tasks:read: Read tasks, comments and previews
+            tasks:write: Claim, release and submit tasks; attach previews
+            tasks:review: Approve a task or request revision (in addition to tasks:write)
+            comments:write: Post comments
+            files:write: Create upload sessions
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: |
+        Integration API key (`stw_live_...`). Scopes, project allow-list and expiry are fixed when the key is issued.
+        Never send keys in URLs or request bodies.
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from `page.nextCursor`. Must be used with the same filters and sort.
+      schema: { type: string, maxLength: 512 }
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: Task UUID, or the task key (shot code) such as `S012-A`.
+      schema:
+        oneOf:
+          - { type: string, format: uuid }
+          - { type: string, pattern: "^[A-Za-z0-9._-]{1,16}$" }
+    CommentId:
+      name: commentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PreviewId:
+      name: previewId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    UploadId:
+      name: uploadId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: The task `ETag`. Recommended; mismatches return `412`.
+      schema: { type: string, maxLength: 128 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-generated key (16-64 chars) making the request safely retryable for 24 h.
+      schema: { type: string, minLength: 16, maxLength: 64, pattern: "^[A-Za-z0-9._:-]+$" }
+
+  headers:
+    IdempotentReplayed:
+      description: "`true` when this response replays an earlier request that used the same Idempotency-Key."
+      schema: { type: string, enum: ["true"] }
+    ETag:
+      description: Entity tag of the returned resource.
+      schema: { type: string }
+    RequestId:
+      description: Correlation id; equals `traceId` in problem responses.
+      schema: { type: string }
+    RateLimitLimit:
+      description: Requests allowed in the current window.
+      schema: { type: integer }
+    RateLimitRemaining:
+      description: Requests left in the current window.
+      schema: { type: integer }
+    RateLimitReset:
+      description: Seconds until the window resets.
+      schema: { type: integer }
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: { type: integer }
+
+  responses:
+    NotModified:
+      description: The `If-None-Match` ETag matches; no body.
+    BadRequest:
+      description: Malformed request or invalid parameter (`BAD_REQUEST`, `VALIDATION_FAILED`).
+      content: &problemContent
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: Missing, expired, revoked or invalid credential (`UNAUTHORIZED`).
+      headers:
+        WWW-Authenticate:
+          description: '`Bearer realm="stairway", error="invalid_token"` or `ApiKey`.'
+          schema: { type: string }
+      content: *problemContent
+    Forbidden:
+      description: |
+        The credential is valid but not allowed (`FORBIDDEN`, `INSUFFICIENT_SCOPE`, `INSUFFICIENT_ROLE`,
+        `UNAUTHORIZED_DEPARTMENT`, `SPECIALTY_REQUIRED`, `USER_BLACKLISTED`). `INSUFFICIENT_SCOPE` lists the missing scopes in `errors`.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, example: 'Bearer error="insufficient_scope", scope="tasks:write"' }
+      content: *problemContent
+    NotFound:
+      description: |
+        Resource does not exist **or is outside the credential's visibility** (`NOT_FOUND`). The two cases are
+        deliberately indistinguishable.
+      content: *problemContent
+    Conflict:
+      description: |
+        State conflict (`INVALID_STATUS_TRANSITION`, `ACTIVE_CLAIM_EXISTS`, `SHOT_UNAVAILABLE`,
+        `SENIOR_PRIORITY_LOCK`, `UPLOAD_NOT_READY`, `UPLOAD_ALREADY_ATTACHED`, `REQUEST_IN_PROGRESS`).
+      content: *problemContent
+    PreconditionFailed:
+      description: "`If-Match` did not match the current ETag (`PRECONDITION_FAILED`). Re-fetch and retry."
+      content: *problemContent
+    PreconditionRequired:
+      description: "`If-Match` is required for this credential (`PRECONDITION_REQUIRED`); returned only when the integration is configured for strict concurrency."
+      content: *problemContent
+    PayloadTooLarge:
+      description: Declared size exceeds the limit (`PAYLOAD_TOO_LARGE`).
+      content: *problemContent
+    Unprocessable:
+      description: |
+        Well-formed but semantically invalid (`VALIDATION_FAILED`, `UNSUPPORTED_MEDIA_TYPE`, `UPLOAD_MISSING`,
+        `UPLOAD_REJECTED`, `PREVIEW_REQUIRED`, `NOTE_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`).
+      content: *problemContent
+    TooManyRequests:
+      description: Rate limit exceeded (`TOO_MANY_REQUESTS`).
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+        RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+        RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+        RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+      content: *problemContent
+    ServiceUnavailable:
+      description: Temporary failure or maintenance (`SERVICE_UNAVAILABLE`). Retry with backoff; honour `Retry-After`.
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content: *problemContent
+
+  schemas:
+    # ---------------------------------------------------------- primitives
+    TaskStatus:
+      type: string
+      enum: [available, claimed, submitted, approved]
+    Difficulty:
+      type: string
+      enum: [easy, medium, hard, complex]
+    TaskTypeId:
+      type: string
+      description: Stable slug of a task type.
+      enum: [3d_modelling, rigging, animation, vfx, surface_texture_art, lighting, concept_art, video_editing, sound_design, voice_acting]
+    PreviewKind:
+      type: string
+      enum: [image, video, document]
+    UploadStatus:
+      type: string
+      description: "`pending` (awaiting bytes), `processing` (verifying and scanning), `ready`, `rejected`, `expired`."
+      enum: [pending, processing, ready, rejected, expired]
+    Timestamp:
+      type: string
+      format: date-time
+    ErrorCode:
+      type: string
+      description: Stable machine-readable error code. New codes may be added; clients must tolerate unknown values.
+      examples: [VALIDATION_FAILED, UNAUTHORIZED, INSUFFICIENT_SCOPE, NOT_FOUND, INVALID_STATUS_TRANSITION]
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status, detail, instance, code, traceId]
+      properties:
+        type: { type: string, format: uri-reference, examples: ["urn:platform:problem:invalid-status-transition"] }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, description: "Request path." }
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        traceId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [message]
+            properties:
+              path: { type: string, examples: ["query.status", "body.note"] }
+              code: { type: string }
+              message: { type: string }
+      additionalProperties: false
+
+    PageInfo:
+      type: object
+      required: [limit, hasMore, nextCursor]
+      properties:
+        limit: { type: integer }
+        hasMore: { type: boolean }
+        nextCursor:
+          type: [string, "null"]
+          description: Pass as `cursor` for the next page; `null` on the last page.
+
+    UserSummary:
+      type: object
+      description: Public identity of a Stairway user. No e-mail or Discord identifiers.
+      required: [id, username, avatarUrl]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        avatarUrl: { type: [string, "null"], format: uri }
+
+    Actor:
+      type: object
+      description: Who performed an action.
+      required: [type, id, displayName]
+      properties:
+        type: { type: string, enum: [user, integration] }
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        onBehalfOf:
+          oneOf:
+            - { $ref: "#/components/schemas/OnBehalfOf" }
+            - { type: "null" }
+
+    OnBehalfOf:
+      type: object
+      description: Attribution of an action performed by an integration for one of its own users.
+      additionalProperties: false
+      required: [externalId, displayName]
+      properties:
+        externalId: { type: string, minLength: 1, maxLength: 128 }
+        displayName: { type: string, minLength: 1, maxLength: 80, pattern: "^[^\\p{Cc}]+$" }
+
+    # ------------------------------------------------------------- catalog
+    Project:
+      type: object
+      required: [id, slug, name, description, taskCounts, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, pattern: "^[a-z0-9-]{1,40}$" }
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        taskCounts:
+          type: object
+          description: Number of tasks per status (only tasks the credential can see).
+          required: [available, claimed, submitted, approved]
+          properties:
+            available: { type: integer, minimum: 0 }
+            claimed: { type: integer, minimum: 0 }
+            submitted: { type: integer, minimum: 0 }
+            approved: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    Scene:
+      type: object
+      required: [id, projectId, number, title, description, sortOrder, taskCounts, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid, description: Stable identifier. }
+        projectId: { type: string, format: uuid }
+        number: { type: integer, minimum: 1, maximum: 100000, description: Unique within the project. }
+        title: { type: [string, "null"], maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        sortOrder: { type: integer, description: Display order within the project (ties broken by number). }
+        taskCounts:
+          type: object
+          required: [available, claimed, submitted, approved]
+          properties:
+            available: { type: integer, minimum: 0 }
+            claimed: { type: integer, minimum: 0 }
+            submitted: { type: integer, minimum: 0 }
+            approved: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    SceneResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Scene" } }
+    TaskType:
+      type: object
+      required: [id, name, departmentId]
+      properties:
+        id: { $ref: "#/components/schemas/TaskTypeId" }
+        name: { type: string, examples: ["3D Modelling"] }
+        departmentId: { type: [string, "null"], format: uuid }
+    Status:
+      type: object
+      required: [id, name, description, terminal, transitions]
+      properties:
+        id: { $ref: "#/components/schemas/TaskStatus" }
+        name: { type: string }
+        description: { type: string }
+        terminal: { type: boolean }
+        transitions:
+          type: array
+          description: Statuses reachable from this one, subject to per-task authorisation.
+          items:
+            type: object
+            required: [to, requiredScopes]
+            properties:
+              to: { $ref: "#/components/schemas/TaskStatus" }
+              requiredScopes:
+                type: array
+                items: { type: string }
+              noteRequired: { type: boolean, default: false }
+    Department:
+      type: object
+      required: [id, slug, name, taskTypes]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, enum: [art-and-writing, assets, animation, lighting-and-vfx, post-production] }
+        name: { type: string }
+        taskTypes:
+          type: array
+          items: { $ref: "#/components/schemas/TaskTypeId" }
+    DifficultyTier:
+      type: object
+      required: [id, name, deadlineDays, seniorPriority]
+      properties:
+        id: { $ref: "#/components/schemas/Difficulty" }
+        name: { type: string }
+        deadlineDays: { type: integer, minimum: 1, description: "Days from claim to deadline." }
+        seniorPriority:
+          { type: boolean, description: "Newly created tasks of this tier may be reserved for senior contributors for a period." }
+
+    # --------------------------------------------------------------- tasks
+    Task:
+      type: object
+      required:
+        - id
+        - key
+        - projectId
+        - sceneId
+        - sceneNumber
+        - title
+        - description
+        - taskType
+        - departmentId
+        - status
+        - difficulty
+        - assignee
+        - claimedAt
+        - deadlineAt
+        - seniorLockedUntil
+        - referenceImages
+        - previewCount
+        - commentCount
+        - allowedTransitions
+        - version
+        - createdAt
+        - updatedAt
+        - deletedAt
+      properties:
+        id: { type: string, format: uuid }
+        key:
+          {
+            type: string,
+            maxLength: 16,
+            description: "Human-friendly unique code (shot code). Immutable once published.",
+            examples: ["S012-A"]
+          }
+        projectId: { type: string, format: uuid }
+        sceneId: { type: string, format: uuid }
+        sceneNumber: { type: integer, minimum: 1, description: Read-only convenience copy of the scene's number. }
+        title: { type: string, maxLength: 80 }
+        description: { type: [string, "null"], maxLength: 5000 }
+        taskType: { $ref: "#/components/schemas/TaskTypeId" }
+        departmentId: { type: [string, "null"], format: uuid }
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        assignee:
+          oneOf:
+            - { $ref: "#/components/schemas/UserSummary" }
+            - { type: "null" }
+        claimedAt: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        deadlineAt: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        seniorLockedUntil:
+          oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
+          description: While in the future, only senior contributors may claim this task.
+        referenceImages:
+          type: array
+          maxItems: 4
+          description: Reference images supplied with the task. URLs are short-lived and signed.
+          items: { $ref: "#/components/schemas/SignedFile" }
+        previewCount: { type: integer, minimum: 0 }
+        latestPreview:
+          oneOf: [{ $ref: "#/components/schemas/Preview" }, { type: "null" }]
+        commentCount: { type: integer, minimum: 0 }
+        allowedTransitions:
+          type: array
+          description: Transitions this credential could perform now (cheap hint; the server re-checks on write).
+          items: { $ref: "#/components/schemas/TaskStatus" }
+        version: { type: integer, minimum: 1, description: "Increments on every change; mirrored by the ETag." }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+        deletedAt:
+          oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }]
+          description: Set only on tombstones (`include=deleted`).
+    SignedFile:
+      type: object
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri }
+        expiresAt: { $ref: "#/components/schemas/Timestamp" }
+    SetStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/TaskStatus" }
+        assigneeId:
+          type: string
+          format: uuid
+          description: Only for `available → claimed`. Must be a user the credential may assign to (a user-delegated credential may only assign itself).
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Submission note, release reason or revision feedback (required for revision requests). Plain text.
+        onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+
+    # ------------------------------------------------------------ comments
+    Comment:
+      type: object
+      required: [id, taskId, author, body, attachments, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        author: { $ref: "#/components/schemas/Actor" }
+        body: { type: string, maxLength: 4000 }
+        attachments:
+          type: array
+          items: { $ref: "#/components/schemas/Preview" }
+        source:
+          type: string
+          enum: [stairway, external]
+          description: "`external` for comments created through this API."
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+    CreateCommentRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Plain text. Control characters other than newline and tab are rejected; HTML is shown literally.
+        attachmentUploadIds:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: Ready uploads to attach. They also become task previews.
+          items: { type: string, format: uuid }
+        onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+
+    # ------------------------------------------------------------- previews
+    Preview:
+      type: object
+      required: [id, taskId, kind, fileName, contentType, sizeBytes, url, expiresAt, uploadedBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/PreviewKind" }
+        fileName: { type: string, maxLength: 100 }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        sha256: { type: [string, "null"], pattern: "^[a-f0-9]{64}$" }
+        width: { type: [integer, "null"] }
+        height: { type: [integer, "null"] }
+        durationSeconds: { type: [number, "null"] }
+        url: { type: string, format: uri, description: "Signed, expires at `expiresAt`. Do not store." }
+        thumbnailUrl: { type: [string, "null"], format: uri }
+        expiresAt: { $ref: "#/components/schemas/Timestamp" }
+        uploadedBy: { $ref: "#/components/schemas/Actor" }
+        commentId: { type: [string, "null"], format: uuid }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+    CreateUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [fileName, contentType, sizeBytes]
+      properties:
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Path separators and non-portable characters are stripped; the stored name is returned on the preview.
+        contentType:
+          type: string
+          enum:
+            - image/png
+            - image/jpeg
+            - image/webp
+            - image/gif
+            - video/mp4
+            - video/webm
+            - video/quicktime
+            - application/pdf
+        sizeBytes: { type: integer, format: int64, minimum: 1, maximum: 5368709120 }
+        sha256:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+          description: Optional hex SHA-256 of the file; verified on completion.
+        taskId:
+          type: string
+          format: uuid
+          description: Optional. When given, the credential must be allowed to attach to this task, and the session is bound to it.
+    Upload:
+      type: object
+      required: [id, status, fileName, contentType, sizeBytes, expiresAt, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/UploadStatus" }
+        fileName: { type: string }
+        contentType: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        rejectionReason:
+          type: [string, "null"]
+          enum: [size_mismatch, checksum_mismatch, content_type_mismatch, malware_detected, unsupported_format, null]
+        upload:
+          description: Present only while `status` is `pending`.
+          oneOf:
+            - $ref: "#/components/schemas/PresignedPut"
+            - type: "null"
+        expiresAt: { $ref: "#/components/schemas/Timestamp" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+    PresignedPut:
+      type: object
+      required: [method, url, headers, expiresAt]
+      properties:
+        method: { type: string, enum: [PUT] }
+        url: { type: string, format: uri }
+        headers:
+          type: object
+          description: Send exactly these headers with the PUT (they are part of the signature).
+          additionalProperties: { type: string }
+        expiresAt: { $ref: "#/components/schemas/Timestamp" }
+    AttachPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [uploadId]
+      properties:
+        uploadId: { type: string, format: uuid }
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: Optional comment posted with the preview (requires `comments:write`).
+        onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+
+    # ------------------------------------------------ response envelopes
+    ProjectResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Project" } }
+    ProjectList:
+      type: object
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    SceneList:
+      type: object
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Scene" } }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    TaskTypeList:
+      type: object
+      required: [data]
+      properties: { data: { type: array, items: { $ref: "#/components/schemas/TaskType" } } }
+    StatusList:
+      type: object
+      required: [data]
+      properties: { data: { type: array, items: { $ref: "#/components/schemas/Status" } } }
+    DepartmentList:
+      type: object
+      required: [data]
+      properties: { data: { type: array, items: { $ref: "#/components/schemas/Department" } } }
+    DifficultyList:
+      type: object
+      required: [data]
+      properties: { data: { type: array, items: { $ref: "#/components/schemas/DifficultyTier" } } }
+    TaskResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Task" } }
+    TaskList:
+      type: object
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Task" } }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    CommentResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Comment" } }
+    CommentList:
+      type: object
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    PreviewResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Preview" } }
+    PreviewList:
+      type: object
+      required: [data, page]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Preview" } }
+        page: { $ref: "#/components/schemas/PageInfo" }
+    UploadResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Upload" } }
+
+    # --------------------------------------------------------------- OIDC
+    OpenIdConfiguration:
+      type: object
+      required:
+        - issuer
+        - authorization_endpoint
+        - token_endpoint
+        - jwks_uri
+        - response_types_supported
+        - subject_types_supported
+        - id_token_signing_alg_values_supported
+      properties:
+        issuer: { type: string, format: uri }
+        authorization_endpoint: { type: string, format: uri }
+        token_endpoint: { type: string, format: uri }
+        userinfo_endpoint: { type: string, format: uri }
+        jwks_uri: { type: string, format: uri }
+        revocation_endpoint: { type: string, format: uri }
+        introspection_endpoint: { type: string, format: uri }
+        scopes_supported: { type: array, items: { type: string } }
+        response_types_supported: { type: array, items: { type: string, enum: [code] } }
+        response_modes_supported: { type: array, items: { type: string, enum: [query] } }
+        grant_types_supported:
+          type: array
+          items: { type: string, enum: [authorization_code, refresh_token, client_credentials] }
+        subject_types_supported: { type: array, items: { type: string, enum: [pairwise] } }
+        id_token_signing_alg_values_supported: { type: array, items: { type: string, enum: [RS256, ES256] } }
+        token_endpoint_auth_methods_supported:
+          type: array
+          items: { type: string, enum: [private_key_jwt, client_secret_basic, none] }
+        token_endpoint_auth_signing_alg_values_supported: { type: array, items: { type: string } }
+        code_challenge_methods_supported: { type: array, items: { type: string, enum: [S256] } }
+        claims_supported: { type: array, items: { type: string } }
+        authorization_response_iss_parameter_supported: { type: boolean }
+    JsonWebKeySet:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required: [kty, kid, use, alg]
+            properties:
+              kty: { type: string, enum: [RSA, EC] }
+              kid: { type: string }
+              use: { type: string, enum: [sig] }
+              alg: { type: string, enum: [RS256, ES256] }
+              n: { type: string }
+              e: { type: string }
+              crv: { type: string, enum: [P-256] }
+              x: { type: string }
+              y: { type: string }
+    TokenRequest:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type: { type: string, enum: [authorization_code, refresh_token, client_credentials] }
+        code: { type: string, description: "Required for `authorization_code`." }
+        redirect_uri: { type: string, format: uri, description: "Required for `authorization_code`; must equal the authorize request." }
+        code_verifier: { type: string, minLength: 43, maxLength: 128, description: "Required for `authorization_code`." }
+        refresh_token: { type: string, description: "Required for `refresh_token`." }
+        scope: { type: string, description: "Space-delimited; may only narrow a prior grant." }
+        resource: { type: string, format: uri }
+        client_id: { type: string }
+        client_secret:
+          {
+            type: string,
+            description: "Only with the `client_secret_post` method if enabled for the client; prefer Basic auth or `private_key_jwt`."
+          }
+        client_assertion_type: { type: string, enum: ["urn:ietf:params:oauth:client-assertion-type:jwt-bearer"] }
+        client_assertion:
+          { type: string, description: "Signed JWT (`iss`=`sub`=client_id, `aud`=token endpoint, `exp` ≤ 5 min, unique `jti`)." }
+    TokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, scope]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, examples: [600] }
+        scope: { type: string }
+        refresh_token:
+          { type: string, description: "Only with `offline_access`. Single-use; replace it with the one returned on each refresh." }
+        id_token: { type: string, description: "Present for `authorization_code` with `openid`." }
+    WebhookEvent:
+      type: string
+      enum: [task.status_changed, task.updated, comment.created, preview.attached]
+    WebhookCreate:
+      type: object
+      required: [url, events]
+      properties:
+        url: { type: string, format: uri }
+        events: { type: array, minItems: 1, items: { $ref: "#/components/schemas/WebhookEvent" } }
+        description: { type: string, maxLength: 200 }
+    WebhookUpdate:
+      type: object
+      properties:
+        url: { type: string, format: uri }
+        events: { type: array, minItems: 1, items: { $ref: "#/components/schemas/WebhookEvent" } }
+        enabled: { type: boolean }
+    Webhook:
+      type: object
+      required: [id, url, events]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri }
+        events: { type: array, items: { $ref: "#/components/schemas/WebhookEvent" } }
+        enabled: { type: boolean }
+        secret: { type: string, description: "Only present in the create response." }
+        createdAt: { type: string, format: date-time }
+    WebhookList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Webhook" } }
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum:
+            [
+              invalid_request,
+              invalid_client,
+              invalid_grant,
+              unauthorized_client,
+              unsupported_grant_type,
+              invalid_scope,
+              temporarily_unavailable
+            ]
+        error_description: { type: string }
+    Introspection:
+      type: object
+      required: [active]
+      properties:
+        active: { type: boolean }
+        scope: { type: string }
+        client_id: { type: string }
+        sub: { type: string }
+        aud: { type: string }
+        iss: { type: string }
+        exp: { type: integer }
+        iat: { type: integer }
+        token_type: { type: string }
+    UserInfo:
+      type: object
+      required: [sub]
+      properties:
+        sub: { type: string, description: "Pairwise, per-client subject identifier." }
+        preferred_username: { type: string }
+        updated_at: { type: integer }

@@ -21,12 +21,7 @@ import {
     ClaActorKind,
     ClaEventType,
     ClaStatus,
-    type DepartmentSlug,
-    StudioInviteStatus,
-    type WorkspaceAccessOverride,
-    type WorkspaceRootKind,
-    WorkspaceUploadRequestStatus,
-    type WorkspaceManifestFileDto
+    StudioInviteStatus
 } from "@platform/contracts";
 import {
     ApplicationStage,
@@ -124,7 +119,6 @@ export const accessTokens = pgTable(
             .notNull()
             .references(() => users.id, { onDelete: "cascade" }),
         tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
-        scope: varchar("scope", { length: 24 }).notNull().default("full"),
         expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
         lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
@@ -261,9 +255,6 @@ export const departments = pgTable("departments", {
         .array()
         .notNull()
         .default(sql`'{}'::shot_type[]`),
-    workspaceDirectUploadLimitBytes: bigint("workspace_direct_upload_limit_bytes", { mode: "number" }),
-    workspaceHardMaxFileBytes: bigint("workspace_hard_max_file_bytes", { mode: "number" }),
-    contributorsCanReadPeerWip: boolean("contributors_can_read_peer_wip").notNull().default(false),
     ...timestamps
 });
 
@@ -300,6 +291,11 @@ export const shots = pgTable(
         claimedAt: timestamp("claimed_at", { withTimezone: true }),
         deadlineAt: timestamp("deadline_at", { withTimezone: true }),
         seniorPriorityUntil: timestamp("senior_priority_until", { withTimezone: true }),
+        // filled by the shots_resolve_scene trigger when omitted
+        projectId: uuid("project_id").references(() => projects.id, { onDelete: "restrict" }),
+        sceneId: uuid("scene_id").references(() => scenes.id, { onDelete: "set null" }),
+        // bumped by the shots_touch trigger on every update; backs the external API ETag
+        version: integer("version").notNull().default(1),
         imageKeys: text("image_keys")
             .array()
             .notNull()
@@ -309,6 +305,8 @@ export const shots = pgTable(
     (table) => [
         index("shots_listing_idx").on(table.sceneNumber, table.shotCode),
         index("shots_status_idx").on(table.status),
+        index("shots_project_scene_idx").on(table.projectId, table.sceneId),
+        index("shots_updated_idx").on(table.updatedAt, table.id),
         index("shots_deadline_idx")
             .on(table.deadlineAt)
             .where(sql`${table.status} = 'claimed'`),
@@ -321,138 +319,6 @@ export const shots = pgTable(
             "shots_active_claim_consistency",
             sql`${table.status} NOT IN ('claimed', 'submitted') OR (${table.claimedBy} IS NOT NULL AND ${table.claimedAt} IS NOT NULL)`
         )
-    ]
-);
-
-export const workspaceObjects = pgTable("workspace_objects", {
-    sha256: varchar("sha256", { length: 64 }).primaryKey(),
-    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
-    contentType: varchar("content_type", { length: 255 }).notNull(),
-    storageKey: varchar("storage_key", { length: 512 }).notNull().unique(),
-    shaVerified: boolean("sha_verified").notNull().default(true),
-    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-});
-
-export const workspaceSettings = pgTable(
-    "workspace_settings",
-    {
-        id: integer("id").primaryKey().default(1),
-        directUploadLimitBytes: bigint("direct_upload_limit_bytes", { mode: "number" })
-            .notNull()
-            .default(25 * 1024 * 1024),
-        hardMaxFileBytes: bigint("hard_max_file_bytes", { mode: "number" })
-            .notNull()
-            .default(2 * 1024 * 1024 * 1024),
-        requiredBlenderVersion: varchar("required_blender_version", { length: 16 }),
-        enforceLinkChecks: boolean("enforce_link_checks").notNull().default(false),
-        ...timestamps
-    },
-    (table) => [
-        check("workspace_settings_singleton", sql`${table.id} = 1`),
-        check("workspace_settings_direct_limit_min", sql`${table.directUploadLimitBytes} >= 1048576`),
-        check("workspace_settings_hard_limit_min", sql`${table.hardMaxFileBytes} >= 1048576`)
-    ]
-);
-
-export const workspaceUserPolicies = pgTable(
-    "workspace_user_policies",
-    {
-        userId: uuid("user_id")
-            .primaryKey()
-            .references(() => users.id, { onDelete: "cascade" }),
-        isFrozen: boolean("is_frozen").notNull().default(false),
-        writeAssetsAccess: varchar("write_assets_access", { length: 16 }).$type<WorkspaceAccessOverride>().notNull().default("inherit"),
-        bypassApprovalAccess: varchar("bypass_approval_access", { length: 16 })
-            .$type<WorkspaceAccessOverride>()
-            .notNull()
-            .default("inherit"),
-        readAllDeptsAccess: varchar("read_all_depts_access", { length: 16 }).$type<WorkspaceAccessOverride>().notNull().default("inherit"),
-        directUploadLimitBytes: bigint("direct_upload_limit_bytes", { mode: "number" }),
-        hardMaxFileBytes: bigint("hard_max_file_bytes", { mode: "number" }),
-        updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
-        ...timestamps
-    },
-    (table) => [
-        check(
-            "workspace_user_policies_direct_limit_min",
-            sql`${table.directUploadLimitBytes} IS NULL OR ${table.directUploadLimitBytes} >= 1048576`
-        ),
-        check("workspace_user_policies_hard_limit_min", sql`${table.hardMaxFileBytes} IS NULL OR ${table.hardMaxFileBytes} >= 1048576`)
-    ]
-);
-
-export const workspaceEntries = pgTable(
-    "workspace_entries",
-    {
-        path: varchar("path", { length: 512 }).primaryKey(),
-        rootKind: varchar("root_kind", { length: 16 }).$type<WorkspaceRootKind>().notNull(),
-        departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>(),
-        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
-        objectSha256: varchar("object_sha256", { length: 64 })
-            .notNull()
-            .references(() => workspaceObjects.sha256, { onDelete: "restrict" }),
-        sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
-        version: integer("version").notNull().default(1),
-        isDeleted: boolean("is_deleted").notNull().default(false),
-        updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
-        ...timestamps
-    },
-    (table) => [
-        index("workspace_entries_root_dept_idx").on(table.rootKind, table.departmentSlug),
-        index("workspace_entries_shot_idx").on(table.shotId),
-        index("workspace_entries_updated_idx").on(table.updatedAt.desc())
-    ]
-);
-
-export const workspaceCheckpoints = pgTable(
-    "workspace_checkpoints",
-    {
-        id: uuid("id").primaryKey().defaultRandom(),
-        authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
-        departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>(),
-        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
-        uploadRequestId: uuid("upload_request_id").references(() => workspaceUploadRequests.id, { onDelete: "set null" }),
-        newBytes: bigint("new_bytes", { mode: "number" }).notNull().default(0),
-        message: varchar("message", { length: 500 }).notNull(),
-        files: jsonb("files")
-            .$type<{ path: string; sha256: string; sizeBytes: number; version: number; action: "upsert" | "delete" }[]>()
-            .notNull(),
-        warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
-        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-    },
-    (table) => [
-        index("workspace_checkpoints_shot_idx").on(table.shotId, table.createdAt.desc()),
-        index("workspace_checkpoints_author_idx").on(table.authorId, table.createdAt.desc()),
-        index("workspace_checkpoints_created_idx").on(table.createdAt.desc())
-    ]
-);
-
-export const workspaceUploadRequests = pgTable(
-    "workspace_upload_requests",
-    {
-        id: uuid("id").primaryKey().defaultRandom(),
-        requesterId: uuid("requester_id")
-            .notNull()
-            .references(() => users.id, { onDelete: "cascade" }),
-        departmentSlug: varchar("department_slug", { length: 64 }).$type<DepartmentSlug>().notNull(),
-        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "set null" }),
-        totalBytes: bigint("total_bytes", { mode: "number" }).notNull(),
-        note: varchar("note", { length: 500 }),
-        manifest: jsonb("manifest").$type<WorkspaceManifestFileDto[]>().notNull(),
-        status: varchar("status", { length: 24 })
-            .$type<WorkspaceUploadRequestStatus>()
-            .notNull()
-            .default(WorkspaceUploadRequestStatus.Pending),
-        decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
-        decidedAt: timestamp("decided_at", { withTimezone: true }),
-        decisionNote: varchar("decision_note", { length: 500 }),
-        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-        ...timestamps
-    },
-    (table) => [
-        index("workspace_upload_requests_requester_idx").on(table.requesterId, table.createdAt.desc()),
-        index("workspace_upload_requests_status_idx").on(table.status, table.departmentSlug)
     ]
 );
 
@@ -469,7 +335,6 @@ export const submissions = pgTable(
         version: integer("version").notNull(),
         videoKey: varchar("video_key", { length: 512 }),
         blendKey: varchar("blend_key", { length: 512 }),
-        checkpointId: uuid("checkpoint_id").references(() => workspaceCheckpoints.id, { onDelete: "set null" }),
         notes: varchar("notes", { length: 2000 }),
         status: submissionStatusEnum("status").notNull().default(SubmissionStatus.PendingReview),
         supervisorNotes: varchar("supervisor_notes", { length: 2000 }),
@@ -484,7 +349,7 @@ export const submissions = pgTable(
         index("submissions_contributor_idx").on(table.contributorId),
         check(
             "submissions_has_deliverable",
-            sql`${table.videoKey} IS NOT NULL OR ${table.blendKey} IS NOT NULL OR ${table.checkpointId} IS NOT NULL`
+            sql`${table.videoKey} IS NOT NULL OR ${table.blendKey} IS NOT NULL`
         )
     ]
 );
@@ -1171,9 +1036,293 @@ export type FeedbackSettingsRecord = typeof feedbackSettings.$inferSelect;
 export type FeedbackSubjectRecord = typeof feedbackSubjects.$inferSelect;
 export type FeedbackSurveyRecord = typeof feedbackSurveys.$inferSelect;
 export type FeedbackResponseRecord = typeof feedbackResponses.$inferSelect;
-export type WorkspaceObjectRecord = typeof workspaceObjects.$inferSelect;
-export type WorkspaceEntryRecord = typeof workspaceEntries.$inferSelect;
-export type WorkspaceCheckpointRecord = typeof workspaceCheckpoints.$inferSelect;
-export type WorkspaceUploadRequestRecord = typeof workspaceUploadRequests.$inferSelect;
-export type WorkspaceSettingsRecord = typeof workspaceSettings.$inferSelect;
-export type WorkspaceUserPolicyRecord = typeof workspaceUserPolicies.$inferSelect;
+
+// ---------------------------------------------------------------- external API
+
+export const projects = pgTable("projects", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: varchar("slug", { length: 40 }).notNull().unique(),
+    name: varchar("name", { length: 120 }).notNull(),
+    description: varchar("description", { length: 2000 }),
+    ...timestamps
+});
+
+export const scenes = pgTable(
+    "scenes",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
+        number: integer("number").notNull(),
+        title: varchar("title", { length: 120 }),
+        description: varchar("description", { length: 2000 }),
+        sortOrder: integer("sort_order").notNull().default(0),
+        ...timestamps
+    },
+    (table) => [
+        unique("scenes_project_number_unique").on(table.projectId, table.number),
+        index("scenes_project_order_idx").on(table.projectId, table.sortOrder, table.number),
+        check("scenes_number_positive", sql`${table.number} > 0`)
+    ]
+);
+
+export const shotTombstones = pgTable(
+    "shot_tombstones",
+    {
+        shotId: uuid("shot_id").primaryKey(),
+        shotCode: varchar("shot_code", { length: 50 }).notNull(),
+        projectId: uuid("project_id"),
+        departmentId: uuid("department_id"),
+        deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [index("shot_tombstones_deleted_idx").on(table.deletedAt)]
+);
+
+export const integrationClients = pgTable(
+    "integration_clients",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        clientId: varchar("client_id", { length: 64 }).notNull().unique(),
+        name: varchar("name", { length: 120 }).notNull(),
+        ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+        kind: varchar("kind", { length: 16 }).$type<"confidential" | "public">().notNull().default("confidential"),
+        secretHash: varchar("secret_hash", { length: 64 }),
+        jwks: jsonb("jwks").$type<{ keys: Record<string, unknown>[] }>(),
+        redirectUris: text("redirect_uris")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        allowedScopes: text("allowed_scopes")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        allowedGrants: text("allowed_grants")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        projectIds: uuid("project_ids")
+            .array()
+            .notNull()
+            .default(sql`'{}'::uuid[]`),
+        departmentIds: uuid("department_ids")
+            .array()
+            .notNull()
+            .default(sql`'{}'::uuid[]`),
+        isSandbox: boolean("is_sandbox").notNull().default(false),
+        requireIfMatch: boolean("require_if_match").notNull().default(false),
+        revokedAt: timestamp("revoked_at", { withTimezone: true }),
+        ...timestamps
+    },
+    (table) => [index("integration_clients_owner_idx").on(table.ownerUserId)]
+);
+
+export const integrationApiKeys = pgTable(
+    "integration_api_keys",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        clientId: uuid("client_id")
+            .notNull()
+            .references(() => integrationClients.id, { onDelete: "cascade" }),
+        keyId: varchar("key_id", { length: 12 }).notNull().unique(),
+        keyHash: varchar("key_hash", { length: 64 }).notNull(),
+        label: varchar("label", { length: 80 }).notNull(),
+        scopes: text("scopes").array().notNull(),
+        cidrs: text("cidrs")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+        lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+        revokedAt: timestamp("revoked_at", { withTimezone: true }),
+        createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [index("integration_api_keys_client_idx").on(table.clientId)]
+);
+
+export const oidcSigningKeys = pgTable("oidc_signing_keys", {
+    kid: varchar("kid", { length: 32 }).primaryKey(),
+    alg: varchar("alg", { length: 8 }).notNull(),
+    publicJwk: jsonb("public_jwk").$type<Record<string, unknown>>().notNull(),
+    privateKeyEncrypted: text("private_key_encrypted").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // after this instant the key no longer signs but is still published for verification
+    retireAt: timestamp("retire_at", { withTimezone: true }).notNull(),
+    // after this instant the key is no longer published
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
+});
+
+export const oidcRefreshTokens = pgTable(
+    "oidc_refresh_tokens",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        familyId: uuid("family_id").notNull(),
+        tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+        clientId: uuid("client_id")
+            .notNull()
+            .references(() => integrationClients.id, { onDelete: "cascade" }),
+        userId: uuid("user_id")
+            .notNull()
+            .references(() => users.id, { onDelete: "cascade" }),
+        scopes: text("scopes").array().notNull(),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+        idleExpiresAt: timestamp("idle_expires_at", { withTimezone: true }).notNull(),
+        absoluteExpiresAt: timestamp("absolute_expires_at", { withTimezone: true }).notNull(),
+        usedAt: timestamp("used_at", { withTimezone: true }),
+        revokedAt: timestamp("revoked_at", { withTimezone: true })
+    },
+    (table) => [index("oidc_refresh_tokens_family_idx").on(table.familyId), index("oidc_refresh_tokens_user_idx").on(table.userId)]
+);
+
+export const taskComments = pgTable(
+    "task_comments",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        shotId: uuid("shot_id")
+            .notNull()
+            .references(() => shots.id, { onDelete: "cascade" }),
+        authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
+        authorClientId: uuid("author_client_id").references(() => integrationClients.id, { onDelete: "set null" }),
+        authorName: varchar("author_name", { length: 80 }).notNull(),
+        onBehalfOfExternalId: varchar("on_behalf_of_external_id", { length: 128 }),
+        onBehalfOfName: varchar("on_behalf_of_name", { length: 80 }),
+        body: varchar("body", { length: 4000 }).notNull(),
+        source: varchar("source", { length: 16 }).$type<"stairway" | "external">().notNull().default("external"),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [index("task_comments_shot_idx").on(table.shotId, table.createdAt, table.id)]
+);
+
+export const externalUploads = pgTable(
+    "external_uploads",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        ownerKey: varchar("owner_key", { length: 80 }).notNull(),
+        ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+        ownerClientId: uuid("owner_client_id").references(() => integrationClients.id, { onDelete: "set null" }),
+        shotId: uuid("shot_id").references(() => shots.id, { onDelete: "cascade" }),
+        fileName: varchar("file_name", { length: 120 }).notNull(),
+        contentType: varchar("content_type", { length: 127 }).notNull(),
+        sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+        sha256: varchar("sha256", { length: 64 }),
+        storageKey: varchar("storage_key", { length: 512 }).notNull(),
+        status: varchar("status", { length: 16 }).$type<"pending" | "processing" | "ready" | "rejected" | "expired">().notNull().default("pending"),
+        rejectionReason: varchar("rejection_reason", { length: 32 }),
+        attachedAt: timestamp("attached_at", { withTimezone: true }),
+        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+        ...timestamps
+    },
+    (table) => [index("external_uploads_owner_idx").on(table.ownerKey, table.status), index("external_uploads_expiry_idx").on(table.expiresAt)]
+);
+
+export const taskPreviews = pgTable(
+    "task_previews",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        shotId: uuid("shot_id")
+            .notNull()
+            .references(() => shots.id, { onDelete: "cascade" }),
+        uploadId: uuid("upload_id")
+            .notNull()
+            .unique()
+            .references(() => externalUploads.id, { onDelete: "cascade" }),
+        commentId: uuid("comment_id").references(() => taskComments.id, { onDelete: "set null" }),
+        kind: varchar("kind", { length: 16 }).$type<"image" | "video" | "document">().notNull(),
+        fileName: varchar("file_name", { length: 120 }).notNull(),
+        contentType: varchar("content_type", { length: 127 }).notNull(),
+        sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+        sha256: varchar("sha256", { length: 64 }),
+        storageKey: varchar("storage_key", { length: 512 }).notNull(),
+        uploadedByUserId: uuid("uploaded_by_user_id").references(() => users.id, { onDelete: "set null" }),
+        uploadedByClientId: uuid("uploaded_by_client_id").references(() => integrationClients.id, { onDelete: "set null" }),
+        uploadedByName: varchar("uploaded_by_name", { length: 80 }).notNull(),
+        onBehalfOfExternalId: varchar("on_behalf_of_external_id", { length: 128 }),
+        onBehalfOfName: varchar("on_behalf_of_name", { length: 80 }),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [index("task_previews_shot_idx").on(table.shotId, table.createdAt, table.id)]
+);
+
+export const idempotencyRecords = pgTable(
+    "idempotency_records",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        principalKey: varchar("principal_key", { length: 80 }).notNull(),
+        idempotencyKey: varchar("idempotency_key", { length: 64 }).notNull(),
+        requestHash: varchar("request_hash", { length: 64 }).notNull(),
+        state: varchar("state", { length: 12 }).$type<"pending" | "done">().notNull().default("pending"),
+        responseStatus: integer("response_status"),
+        responseBody: jsonb("response_body").$type<unknown>(),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
+    },
+    (table) => [unique("idempotency_principal_key_unique").on(table.principalKey, table.idempotencyKey), index("idempotency_expiry_idx").on(table.expiresAt)]
+);
+
+export const externalAuditLog = pgTable(
+    "external_audit_log",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        principalKind: varchar("principal_kind", { length: 16 }).notNull(),
+        principalId: varchar("principal_id", { length: 64 }).notNull(),
+        clientId: uuid("client_id"),
+        action: varchar("action", { length: 64 }).notNull(),
+        targetType: varchar("target_type", { length: 32 }),
+        targetId: varchar("target_id", { length: 64 }),
+        ip: varchar("ip", { length: 64 }),
+        requestId: varchar("request_id", { length: 128 }),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [index("external_audit_created_idx").on(table.createdAt), index("external_audit_client_idx").on(table.clientId, table.createdAt)]
+);
+
+export const webhookSubscriptions = pgTable(
+    "webhook_subscriptions",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        clientId: uuid("client_id")
+            .notNull()
+            .references(() => integrationClients.id, { onDelete: "cascade" }),
+        url: varchar("url", { length: 2048 }).notNull(),
+        secretEncrypted: text("secret_encrypted").notNull(),
+        events: text("events").array().notNull(),
+        isActive: boolean("is_active").notNull().default(true),
+        consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+        disabledAt: timestamp("disabled_at", { withTimezone: true }),
+        ...timestamps
+    },
+    (table) => [index("webhook_subscriptions_client_idx").on(table.clientId)]
+);
+
+export const webhookDeliveries = pgTable(
+    "webhook_deliveries",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        subscriptionId: uuid("subscription_id")
+            .notNull()
+            .references(() => webhookSubscriptions.id, { onDelete: "cascade" }),
+        eventId: uuid("event_id").notNull(),
+        eventType: varchar("event_type", { length: 48 }).notNull(),
+        payload: jsonb("payload").$type<unknown>().notNull(),
+        status: varchar("status", { length: 12 }).$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+        attempts: integer("attempts").notNull().default(0),
+        nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+        lastError: varchar("last_error", { length: 200 }),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+        deliveredAt: timestamp("delivered_at", { withTimezone: true })
+    },
+    (table) => [index("webhook_deliveries_due_idx").on(table.status, table.nextAttemptAt)]
+);
+
+export type ProjectRecord = typeof projects.$inferSelect;
+export type SceneRecord = typeof scenes.$inferSelect;
+export type IntegrationClientRecord = typeof integrationClients.$inferSelect;
+export type IntegrationApiKeyRecord = typeof integrationApiKeys.$inferSelect;
+export type OidcSigningKeyRecord = typeof oidcSigningKeys.$inferSelect;
+export type OidcRefreshTokenRecord = typeof oidcRefreshTokens.$inferSelect;
+export type TaskCommentRecord = typeof taskComments.$inferSelect;
+export type ExternalUploadRecord = typeof externalUploads.$inferSelect;
+export type TaskPreviewRecord = typeof taskPreviews.$inferSelect;
+export type WebhookSubscriptionRecord = typeof webhookSubscriptions.$inferSelect;
+export type WebhookDeliveryRecord = typeof webhookDeliveries.$inferSelect;

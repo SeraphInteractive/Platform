@@ -21,7 +21,7 @@ async function main(): Promise<void> {
         services.feedbackService,
         services.keyValueStore,
         logger,
-        services.workspaceService
+        services.external
     );
 
     let shuttingDown = false;

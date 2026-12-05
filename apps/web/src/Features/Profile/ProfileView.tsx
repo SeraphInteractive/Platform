@@ -3,23 +3,18 @@
 import {
     PollType,
     RoundStatus,
-    Role,
     type EntryDto,
     type RoundDto,
     type ShotDto,
     type UserDto,
     type UserModerationRecordDto
 } from "@platform/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
     AlertTriangle,
     ArrowRight,
     BadgeCheck,
     CheckCircle2,
-    Clock,
-    Download,
-    FolderOpen,
-    LogOut,
     Mail,
     ShieldAlert,
     ShieldCheck,
@@ -28,8 +23,6 @@ import {
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
-import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { CountdownTimer } from "@/Components/Common/CountdownTimer";
@@ -47,7 +40,7 @@ import { useMyShots } from "@/Features/Grabbox/UseMyShots";
 import { EntryMedia } from "@/Features/Voting/EntryMedia";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, pollTypeLabels, specialtyLabel } from "@/Lib/Format";
-import { hasAtLeast, roleLabels } from "@/Lib/Roles";
+import { roleLabels } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
 
 function Identity({ user }: { readonly user: UserDto }): ReactNode {
@@ -471,75 +464,6 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
     );
 }
 
-function WorkspaceSection({ user }: { readonly user: UserDto }): ReactNode {
-    const queryClient = useQueryClient();
-    const eligible = hasAtLeast(user, Role.Contributor);
-    const sessions = useQuery({
-        queryKey: queryKeys.addonSessions,
-        queryFn: () => platformApi.addonSessions(),
-        enabled: eligible
-    });
-    const revokeAll = useMutation({
-        mutationFn: () => platformApi.revokeAddonSessions(),
-        onSuccess: (res) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.addonSessions });
-            toast.success(
-                res.revokedCount > 0 ? `Signed out ${res.revokedCount} Blender session(s).` : "No active Blender sessions to sign out."
-            );
-        },
-        onError: (err) => {
-            toast.error(describeError(err));
-        }
-    });
-
-    if (!eligible) {
-        return null;
-    }
-    const activeCount = sessions.data?.length ?? 0;
-
-    return (
-        <Section title="Studio workspace & Blender add-on">
-            <Card>
-                <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-1">
-                        <p className="text-sm font-medium">Project Stairway Sync (Blender 4 & 5)</p>
-                        <p className="text-muted-foreground text-xs">
-                            Keep shared Assets and your active shot folder synced under your local ~/Stairway/ directory, or browse and
-                            upload files in the web workspace.
-                        </p>
-                        {sessions.data !== undefined && (
-                            <p className="text-muted-foreground text-xs">Connected Blender sessions: {activeCount}</p>
-                        )}
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <Button asChild size="sm" variant="outline">
-                            <a href="/api/v1/workspace/addon" download>
-                                <Download />
-                                Download add-on (.zip)
-                            </a>
-                        </Button>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={activeCount === 0 || revokeAll.isPending}
-                            onClick={() => revokeAll.mutate()}
-                        >
-                            <LogOut />
-                            {revokeAll.isPending ? "Signing out..." : "Sign out Blender devices"}
-                        </Button>
-                        <Button asChild size="sm">
-                            <Link href="/profile/files">
-                                <FolderOpen />
-                                Workspace files
-                            </Link>
-                        </Button>
-                    </div>
-                </CardContent>
-            </Card>
-        </Section>
-    );
-}
-
 export function ProfileView(): ReactNode {
     const { user, isLoading } = useSession();
     if (isLoading) {
@@ -582,7 +506,6 @@ export function ProfileView(): ReactNode {
 
                 <SpecialtiesSection user={user} />
                 <StandingSection user={user} />
-                <WorkspaceSection user={user} />
                 <TasksSection user={user} />
                 <UserEntriesSection />
                 <ActiveAndUpcomingRoundsSection />
