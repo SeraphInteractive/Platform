@@ -108,6 +108,7 @@ function CreateClientForm({
 }): ReactNode {
     const queryClient = useQueryClient();
     const [name, setName] = useState("");
+    const [kind, setKind] = useState<"confidential" | "public">("confidential");
     const [redirects, setRedirects] = useState("");
     const [scopes, setScopes] = useState<string[]>(capabilities.scopes.filter((scope) => scope !== "offline_access"));
     const [grants, setGrants] = useState<string[]>(capabilities.grants);
@@ -117,13 +118,13 @@ function CreateClientForm({
                 method: "POST",
                 body: {
                     name,
-                    kind: "confidential",
+                    kind,
                     redirectUris: redirects
                         .split(/\s+/u)
                         .map((item) => item.trim())
                         .filter((item) => item !== ""),
                     allowedScopes: scopes,
-                    allowedGrants: grants,
+                    allowedGrants: kind === "public" ? grants.filter((grant) => grant !== "client_credentials") : grants,
                     isSandbox: capabilities.mode === "developer"
                 }
             }),
@@ -154,6 +155,34 @@ function CreateClientForm({
                     setName(event.target.value);
                 }}
             />
+            <fieldset>
+                <legend className="mb-1 text-xs font-medium">Client type</legend>
+                <div className="flex flex-wrap gap-4 text-sm">
+                    <label className="flex items-center gap-1.5">
+                        <input
+                            type="radio"
+                            name="client-kind"
+                            checked={kind === "confidential"}
+                            onChange={() => {
+                                setKind("confidential");
+                            }}
+                        />
+                        Confidential (client secret or signed assertion)
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                        <input
+                            type="radio"
+                            name="client-kind"
+                            checked={kind === "public"}
+                            onChange={() => {
+                                setKind("public");
+                                setGrants(grants.filter((grant) => grant !== "client_credentials"));
+                            }}
+                        />
+                        Public (no secret, PKCE only, authorization code)
+                    </label>
+                </div>
+            </fieldset>
             <textarea
                 className="border-input bg-background w-full rounded-md border p-2 font-mono text-xs"
                 rows={3}
@@ -166,17 +195,19 @@ function CreateClientForm({
             <fieldset>
                 <legend className="mb-1 text-xs font-medium">Grants</legend>
                 <div className="flex flex-wrap gap-3 text-sm">
-                    {capabilities.grants.map((grant) => (
-                        <label key={grant} className="flex items-center gap-1.5">
-                            <Checkbox
-                                checked={grants.includes(grant)}
-                                onCheckedChange={(checked) => {
-                                    setGrants(toggle(grants, grant, checked === true));
-                                }}
-                            />
-                            <span className="font-mono text-xs">{grant}</span>
-                        </label>
-                    ))}
+                    {capabilities.grants
+                        .filter((grant) => kind !== "public" || grant !== "client_credentials")
+                        .map((grant) => (
+                            <label key={grant} className="flex items-center gap-1.5">
+                                <Checkbox
+                                    checked={grants.includes(grant)}
+                                    onCheckedChange={(checked) => {
+                                        setGrants(toggle(grants, grant, checked === true));
+                                    }}
+                                />
+                                <span className="font-mono text-xs">{grant}</span>
+                            </label>
+                        ))}
                 </div>
             </fieldset>
             <fieldset>
@@ -388,6 +419,7 @@ function ClientsPanel({ capabilities }: { readonly capabilities: Capabilities })
                             ) : null}
                         </div>
                         <p className="text-muted-foreground mt-1 font-mono text-xs">client_id: {client.clientId}</p>
+                        <p className="text-muted-foreground text-xs">Type: {client.kind}</p>
                         <p className="text-muted-foreground mt-1 text-xs">Scopes: {client.allowedScopes.join(", ") || "none"}</p>
                         <p className="text-muted-foreground text-xs">Grants: {client.allowedGrants.join(", ")}</p>
                         {client.redirectUris.length > 0 ? (

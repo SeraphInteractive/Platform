@@ -605,7 +605,8 @@ export class OidcService implements AccessTokenVerifier {
             });
         }
         const challenge: Record<string, string> = usedBasic ? { "WWW-Authenticate": 'Basic realm="oauth", charset="UTF-8"' } : {};
-        const reject = async (): Promise<never> => {
+        const reject = async (reason: string): Promise<never> => {
+            this.logger.warn({ clientId, endpoint, reason, ip: request.ip }, "oauth client authentication failed");
             await this.store.incrementWithin(ipKey, ipFailureWindowSeconds);
             await this.store.incrementWithin(clientKey, clientFailureWindowSeconds);
             throw new OAuthError(401, "invalid_client", "Client authentication failed.", challenge);
@@ -613,20 +614,28 @@ export class OidcService implements AccessTokenVerifier {
 
         const client = await this.findClient(clientId);
         if (client === null) {
-            return reject();
+            return reject("unknown or revoked client_id");
         }
         if (client.kind === "public") {
             // public clients prove nothing; PKCE protects their codes. They cannot introspect.
             if (secret !== undefined || assertion !== undefined || endpoint === "introspection") {
-                return reject();
+                return reject("public client presented a secret or assertion, or called introspection");
             }
             return client;
         }
         if (assertion !== undefined) {
-            return (await this.verifyClientAssertion(client, assertion, endpoint)) ? client : reject();
+            return (await this.verifyClientAssertion(client, assertion, endpoint))
+                ? client
+                : reject("client assertion invalid, expired, replayed or no matching jwks key");
         }
-        if (secret === undefined || client.secretHash === null || !constantTimeEquals(sha256Hex(secret), client.secretHash)) {
-            return reject();
+        if (secret === undefined) {
+            return reject("confidential client sent no secret or assertion");
+        }
+        if (client.secretHash === null) {
+            return reject("client has no secret (registered for private_key_jwt only)");
+        }
+        if (!constantTimeEquals(sha256Hex(secret), client.secretHash)) {
+            return reject("client secret mismatch");
         }
         return client;
     }
