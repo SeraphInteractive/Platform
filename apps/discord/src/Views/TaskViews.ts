@@ -19,7 +19,8 @@ import {
     panel,
     person,
     plain,
-    quote,
+    richMarkdown,
+    richQuote,
     when,
     type V2Message
 } from "../Discord/Ui.js";
@@ -44,7 +45,7 @@ export function threadStarter(shot: ShotReference, description: string | null): 
                 `**${plain(shot.title, 200)}**`,
                 `-# ${plain(shot.code, 50)}`,
                 details,
-                description === null ? null : plain(description, 1500),
+                description === null ? null : richMarkdown(description, 1500),
                 "-# Click Claim Task or use /take-task to claim."
             ]
                 .filter((line): line is string => line !== null)
@@ -77,7 +78,7 @@ export function threadUpdate(
                     null,
                     [
                         `Released by ${person(notification.actor)}. The task is open again.`,
-                        notification.reason === null ? null : quote(notification.reason, 500)
+                        notification.reason === null ? null : richQuote(notification.reason, 500)
                     ]
                         .filter((line): line is string => line !== null)
                         .join("\n")
@@ -98,7 +99,7 @@ export function threadUpdate(
                     null,
                     [
                         `${person(notification.contributor)} submitted version ${notification.version} for review.`,
-                        notification.notes === null ? null : quote(notification.notes, 800)
+                        notification.notes === null ? null : richQuote(notification.notes, 800)
                     ]
                         .filter((line): line is string => line !== null)
                         .join("\n")
@@ -113,7 +114,7 @@ export function threadUpdate(
             return message(
                 panel(
                     approved ? Accent.Success : Accent.Warning,
-                    [headline, notification.notes === null ? null : quote(notification.notes, 1000), next]
+                    [headline, notification.notes === null ? null : richQuote(notification.notes, 1000), next]
                         .filter((line): line is string => line !== null)
                         .join("\n")
                 )
@@ -127,7 +128,7 @@ export function reviewCard(notification: NotificationOf<NotificationType.Submiss
         `**${plain(notification.shot.code, 50)}, version ${notification.version}**`,
         plain(notification.shot.title, 200),
         `Submitted by ${person(notification.contributor)}${threadId === undefined ? "" : ` in <#${threadId}>`}`,
-        notification.notes === null ? null : quote(notification.notes, 800)
+        notification.notes === null ? null : richQuote(notification.notes, 800)
     ].filter((line): line is string => line !== null);
     return message(
         panel(Accent.Info, lines.join("\n")),

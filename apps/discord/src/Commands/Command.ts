@@ -1,4 +1,4 @@
-import { Role } from "@platform/contracts";
+import { rankOfRole, type Role } from "@platform/contracts";
 import {
     PermissionFlagsBits,
     type AutocompleteInteraction,
@@ -59,18 +59,8 @@ export interface ComponentHandler {
 
 export class UserFacingError extends Error {}
 
-const roleOrder: readonly Role[] = [
-    Role.Member,
-    Role.Voter,
-    Role.Contributor,
-    Role.SeniorContributor,
-    Role.Supervisor,
-    Role.Admin,
-    Role.SuperAdmin
-];
-
 export function hasAtLeast(role: Role, required: Role): boolean {
-    return roleOrder.indexOf(role) >= roleOrder.indexOf(required);
+    return rankOfRole(role) >= rankOfRole(required);
 }
 
 export function identityOf(user: User): DiscordIdentity {

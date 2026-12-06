@@ -1,4 +1,4 @@
-import { rankOfRole } from "@platform/contracts";
+import { rankOfRole, Role } from "@platform/contracts";
 import type { Client, Guild, SendableChannels } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
@@ -61,22 +61,33 @@ export class RoleReconciliationService {
 
                     // sync manual discord role assignments back to api if member holds extra or higher studio roles
                     const mapped = studioRoleAndSpecialtiesOf(member);
-                    const hasHigherRole = rankOfRole(mapped.role) > rankOfRole(user.role);
+                    const hasHigherRole =
+                        rankOfRole(mapped.role) > rankOfRole(user.role) ||
+                        // external developer shares rank 0 with member, still treat manual role grant as an upgrade
+                        (mapped.role === Role.ExternalDeveloper && user.role === Role.Member);
                     const hasAdditionalSpecialties = mapped.specialties.some((s) => !user.specialties.includes(s));
+                    let effectiveRole = user.role;
+                    let effectiveSpecialties = user.specialties;
                     if (hasHigherRole || hasAdditionalSpecialties) {
                         const mergedRole = hasHigherRole ? mapped.role : user.role;
                         const mergedSpecialties = Array.from(new Set([...user.specialties, ...mapped.specialties]));
-                        await this.api
+                        const syncedToApi = await this.api
                             .setRole(member.id, mergedRole, mergedSpecialties, member.user.globalName ?? member.user.username)
+                            .then(() => true)
                             .catch((err: unknown) => {
                                 this.logger.warn({ err, memberId: member.id }, "failed to sync manual discord roles to api");
+                                return false;
                             });
+                        if (syncedToApi) {
+                            effectiveRole = mergedRole;
+                            effectiveSpecialties = mergedSpecialties;
+                        }
                     }
 
                     const result = await syncMemberStudioRoles(
                         member,
-                        user.role,
-                        user.specialties,
+                        effectiveRole,
+                        effectiveSpecialties,
                         trigger === "scheduled" ? "Scheduled role reconciliation" : "Manual role hierarchy sync",
                         { preserveAssignedRoles: true }
                     );

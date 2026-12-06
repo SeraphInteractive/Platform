@@ -44,7 +44,9 @@ function ListSection({ title, items }: { readonly title: string; readonly items:
             <h3 className="text-sm font-semibold">{title}</h3>
             <ul className="list-disc space-y-0.5 pl-5 text-sm">
                 {items.map((item) => (
-                    <li key={item}>{item}</li>
+                    <li key={item}>
+                        <MarkdownText className="space-y-1">{item}</MarkdownText>
+                    </li>
                 ))}
             </ul>
         </section>
@@ -82,7 +84,7 @@ function PositionCard({ position }: { readonly position: PublicPositionDto }): R
                             </Badge>
                         </div>
                         {position.description !== null && (
-                            <p className="text-muted-foreground text-xs leading-relaxed">{position.description}</p>
+                            <MarkdownText className="text-muted-foreground text-xs leading-relaxed">{position.description}</MarkdownText>
                         )}
                     </div>
                     {isOpen ? (

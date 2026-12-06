@@ -13,7 +13,7 @@ import {
 } from "@platform/contracts";
 import type { MediaGalleryBuilder } from "discord.js";
 import { ChannelPurpose } from "../State/SettingsStore.js";
-import { Accent, capitalize, image, message, panel, person, plain, quote, when, type V2Message } from "../Discord/Ui.js";
+import { Accent, capitalize, image, message, panel, person, plain, quote, richQuote, when, type V2Message } from "../Discord/Ui.js";
 
 export interface RenderedNotification {
     readonly purpose: ChannelPurpose;
@@ -363,7 +363,7 @@ export function renderNotification(notification: PlatformNotification, context: 
         }
         case NotificationType.ShotReleased: {
             const link = taskLink(notification.shot.code, context.webAppUrl);
-            const reasonLine = notification.reason ? `\n> ${plain(notification.reason)}` : "";
+            const reasonLine = notification.reason ? `\n${richQuote(notification.reason)}` : "";
             return [
                 post(
                     taskLogs,
@@ -387,7 +387,7 @@ export function renderNotification(notification: PlatformNotification, context: 
         }
         case NotificationType.SubmissionCreated: {
             const link = taskLink(notification.shot.code, context.webAppUrl);
-            const notesLine = notification.notes ? `\n> ${plain(notification.notes)}` : "";
+            const notesLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
             return [
                 post(
                     taskLogs,
@@ -402,7 +402,7 @@ export function renderNotification(notification: PlatformNotification, context: 
             const approved = notification.decision === ReviewDecision.Approved;
             const accent = approved ? Accent.Success : Accent.Warning;
             const title = approved ? "Deliverable approved" : "Changes requested";
-            const notesLine = notification.notes ? `\n> ${plain(notification.notes)}` : "";
+            const notesLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
             return [
                 post(
                     taskLogs,

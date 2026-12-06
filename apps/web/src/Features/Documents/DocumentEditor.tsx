@@ -21,6 +21,7 @@ import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { ErrorState, LoadingRows, RequireRole } from "@/Components/Common/States";
@@ -257,7 +258,7 @@ function RevisionHistory({ slug, current, isDirty, onLoad }: RevisionHistoryProp
                 {item.author?.username ?? "Unknown"} · <RelativeTime value={item.createdAt} />
                 {item.requiresReacceptance && " · required re-acceptance"}
             </p>
-            {item.note !== null && item.note.length > 0 && <p className="text-xs">{item.note}</p>}
+            {item.note !== null && item.note.length > 0 && <MarkdownText className="text-xs">{item.note}</MarkdownText>}
         </li>
     );
 

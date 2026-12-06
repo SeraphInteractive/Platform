@@ -370,4 +370,79 @@ describe("RoleReconciliationService", () => {
             "scheduled role reconciliation clean, no drift detected"
         );
     });
+
+    it("syncs manual External Developers assignment back to API and grants missing External Developers role from API", async () => {
+        const guildRoles = new Map<string, DiscordRole>([
+            ["1", createMockDiscordRole("1", "External Developers")],
+            ["2", createMockDiscordRole("2", "Members")]
+        ]);
+
+        const manualMemberRoles = new Map<string, DiscordRole>([["1", createMockDiscordRole("1", "External Developers")]]);
+        const { member: manualMember } = createMockMember("111222333444555666", manualMemberRoles, guildRoles);
+
+        const apiMemberRoles = new Map<string, DiscordRole>();
+        const { member: apiMember } = createMockMember("222333444555666777", apiMemberRoles, guildRoles);
+
+        const membersMap = new Map([
+            ["111222333444555666", manualMember],
+            ["222333444555666777", apiMember]
+        ]);
+        const mockGuild = {
+            id: "guild-123",
+            members: {
+                cache: membersMap,
+                fetch: vi.fn(async (id?: string) => (id === undefined ? membersMap : (membersMap.get(id) ?? null)))
+            }
+        } as unknown as Guild;
+
+        const mockClient = {
+            channels: {
+                fetch: vi.fn(async () => null)
+            }
+        } as unknown as Client;
+
+        const setRoleSpy = vi.fn(async () => undefined);
+        const mockApi = {
+            listAllUsers: vi.fn(async () => [
+                {
+                    id: "user-1",
+                    discordId: "111222333444555666",
+                    role: Role.Member,
+                    specialties: []
+                },
+                {
+                    id: "user-2",
+                    discordId: "222333444555666777",
+                    role: Role.ExternalDeveloper,
+                    specialties: []
+                }
+            ]),
+            setRole: setRoleSpy
+        } as unknown as PlatformApiClient;
+
+        const mockProvisioner = {
+            enforceRoleHierarchy: vi.fn(async () => 0)
+        } as unknown as ServerProvisioner;
+
+        const mockSettings = {
+            channel: () => undefined
+        } as unknown as SettingsStore;
+
+        const mockLogger = {
+            info: vi.fn(),
+            warn: vi.fn(),
+            error: vi.fn()
+        } as unknown as Logger;
+
+        const service = new RoleReconciliationService(mockApi, mockProvisioner, mockSettings, mockClient, mockLogger);
+        const summary = await service.reconcile(mockGuild, "scheduled");
+
+        expect(summary.totalUsersChecked).toBe(2);
+        expect(summary.driftedMembersSynced).toBe(1);
+        expect(setRoleSpy).toHaveBeenCalledTimes(1);
+        expect(setRoleSpy).toHaveBeenCalledWith("111222333444555666", Role.ExternalDeveloper, [], "Test User");
+        expect(manualMemberRoles.has("1")).toBe(true);
+        expect(manualMemberRoles.has("2")).toBe(false);
+        expect(apiMemberRoles.has("1")).toBe(true);
+    });
 });

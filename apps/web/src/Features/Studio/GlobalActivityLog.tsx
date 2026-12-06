@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { Tone, ToneBadge } from "@/Components/Common/StatusBadge";
 import { Button } from "@/Components/Ui/button";
@@ -529,7 +530,9 @@ export function GlobalActivityLog(): ReactNode {
                                             )}
                                         </div>
                                         {presentation.detail && (
-                                            <p className="text-muted-foreground truncate max-w-xl">{presentation.detail}</p>
+                                            <MarkdownText compact disableLinks className="text-muted-foreground line-clamp-1 max-w-xl">
+                                                {presentation.detail}
+                                            </MarkdownText>
                                         )}
                                     </div>
                                 </div>

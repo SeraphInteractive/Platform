@@ -264,9 +264,18 @@
     .md-text code {
         @apply bg-muted rounded px-1 py-0.5 font-mono text-[0.9em] break-all;
     }
+    .md-text pre {
+        @apply bg-muted max-w-full overflow-x-auto rounded p-2.5;
+    }
+    .md-text pre code {
+        @apply bg-transparent p-0 break-normal [overflow-wrap:normal];
+    }
+    .md-text hr {
+        @apply border-border/70 my-3;
+    }
     /* keep card previews strictly line-clamped even when markdown contains blockquotes or multiple paragraphs */
     .md-text-compact {
-        @apply line-clamp-2 space-y-0;
+        @apply space-y-0;
     }
     .md-text-compact > *,
     .md-text-compact blockquote > *,
@@ -275,6 +284,12 @@
     }
     .md-text-compact > blockquote {
         @apply border-primary/45 border-l-2 pl-2;
+    }
+    .md-text-compact > pre {
+        @apply inline bg-transparent p-0;
+    }
+    .md-text-compact > hr {
+        @apply hidden;
     }
     .md-text-compact > ul,
     .md-text-compact > ol {

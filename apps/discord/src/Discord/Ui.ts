@@ -38,6 +38,23 @@ const textDisplayLimit = 4000;
 
 const markdownEscapes = { heading: true, bulletedList: true, numberedList: true, maskedLink: true } as const;
 
+const richMarkdownEscapes = {
+    codeBlock: false,
+    inlineCode: false,
+    bold: false,
+    italic: false,
+    underline: false,
+    strikethrough: false,
+    spoiler: false,
+    codeBlockContent: false,
+    inlineCodeContent: false,
+    escape: false,
+    heading: true,
+    bulletedList: false,
+    numberedList: false,
+    maskedLink: false
+} as const;
+
 export function text(content: string): TextDisplayBuilder {
     const trimmed = content.length > textDisplayLimit ? `${content.slice(0, textDisplayLimit - 3)}...` : content;
     return new TextDisplayBuilder().setContent(trimmed);
@@ -131,9 +148,26 @@ export function quote(value: string, maximumLength = 1000): string {
         .map(
             (line) =>
                 `> ${escapeMarkdown(line, markdownEscapes)
-                    .replace(/@/gu, "@​")
-                    .replace(/<(?=[@#:&])/gu, "<​")}`
+                    .replace(/@/gu, "@\u200b")
+                    .replace(/<(?=[@#:&])/gu, "<\u200b")}`
         )
+        .join("\n");
+}
+
+export function richMarkdown(value: string, maximumLength = 1500): string {
+    const trimmed = value.trim();
+    const shortened = trimmed.length > maximumLength ? `${trimmed.slice(0, maximumLength - 1)}…` : trimmed;
+    return escapeMarkdown(shortened, richMarkdownEscapes)
+        .replace(/@/gu, "@\u200b")
+        .replace(/<(?=[@#:&])/gu, "<\u200b");
+}
+
+export function richQuote(value: string, maximumLength = 1000): string {
+    const trimmed = value.trim();
+    const shortened = trimmed.length > maximumLength ? `${trimmed.slice(0, maximumLength - 1)}…` : trimmed;
+    return shortened
+        .split(/\r?\n/u)
+        .map((line) => `> ${richMarkdown(line, maximumLength)}`)
         .join("\n");
 }
 

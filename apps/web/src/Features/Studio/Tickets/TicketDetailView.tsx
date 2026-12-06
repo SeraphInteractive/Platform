@@ -227,7 +227,7 @@ function EventItem({ event }: { readonly event: TicketEventDto }): ReactNode {
                         <RelativeTime value={event.createdAt} />
                     </span>
                 </div>
-                <p className="text-sm whitespace-pre-wrap">{event.note}</p>
+                {event.note !== null && <MarkdownText className="text-sm">{event.note}</MarkdownText>}
             </li>
         );
     }
@@ -237,7 +237,9 @@ function EventItem({ event }: { readonly event: TicketEventDto }): ReactNode {
             <span>
                 <RelativeTime value={event.createdAt} />
             </span>
-            {event.note !== null && <p className="text-foreground/80 basis-full pt-0.5 whitespace-pre-wrap">“{event.note}”</p>}
+            {event.note !== null && (
+                <MarkdownText className="text-foreground/80 basis-full border-l-2 pl-2 pt-0.5 text-xs">{event.note}</MarkdownText>
+            )}
         </li>
     );
 }
@@ -423,7 +425,9 @@ function Actions({ ticket, config }: { readonly ticket: TicketDto; readonly conf
                             {ticket.decidedAt !== null && <> | {formatDateTime(ticket.decidedAt)}</>}
                         </p>
                     )}
-                    {ticket.decisionNote !== null && <p className="text-sm whitespace-pre-wrap">“{ticket.decisionNote}”</p>}
+                    {ticket.decisionNote !== null && (
+                        <MarkdownText className="border-l-2 pl-2.5 text-sm">{ticket.decisionNote}</MarkdownText>
+                    )}
                     {isOpen && next.length > 0 && (
                         <div className="flex flex-wrap gap-2">
                             {isOwn && <p className="text-muted-foreground text-xs">You cannot review your own application.</p>}
@@ -519,10 +523,12 @@ function Actions({ ticket, config }: { readonly ticket: TicketDto; readonly conf
                     />
                 )}
                 {ticket.closedBy !== null && (
-                    <p className="text-muted-foreground text-xs">
-                        Closed by {ticket.closedBy.username}
-                        {ticket.closeReason !== null && <>: “{ticket.closeReason}”</>}
-                    </p>
+                    <div className="space-y-1 text-xs">
+                        <p className="text-muted-foreground">Closed by {ticket.closedBy.username}</p>
+                        {ticket.closeReason !== null && (
+                            <MarkdownText className="text-muted-foreground border-l-2 pl-2 text-xs">{ticket.closeReason}</MarkdownText>
+                        )}
+                    </div>
                 )}
             </SideSection>
         </div>
@@ -616,7 +622,9 @@ function TicketDetailContent({ ticketId }: { readonly ticketId: string }): React
                                 {ticket.answers.map((answer) => (
                                     <div key={answer.questionId}>
                                         <dt className="text-sm font-medium">{answer.label}</dt>
-                                        <dd className="text-muted-foreground text-sm whitespace-pre-wrap">{answer.value}</dd>
+                                        <dd className="text-muted-foreground text-sm">
+                                            <MarkdownText>{answer.value}</MarkdownText>
+                                        </dd>
                                     </div>
                                 ))}
                             </dl>

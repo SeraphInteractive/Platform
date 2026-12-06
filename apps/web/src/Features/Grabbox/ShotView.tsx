@@ -314,7 +314,7 @@ function SubmissionTimeline({
                             <p className="text-muted-foreground mb-1 text-xs">
                                 Feedback from {submission.reviewer?.username ?? "the reviewer"}
                             </p>
-                            <p className="whitespace-pre-line">{submission.supervisorNotes}</p>
+                            <MarkdownText>{submission.supervisorNotes}</MarkdownText>
                         </div>
                     )}
                     {isStaff && (

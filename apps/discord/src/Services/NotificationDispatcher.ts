@@ -22,7 +22,7 @@ import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
 import { BoundRole, ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
 import { resolveBotAvatarUrl } from "../Discord/BotAvatar.js";
-import { Accent, capitalize, message, panel, person, plain, when } from "../Discord/Ui.js";
+import { Accent, capitalize, message, panel, person, plain, richQuote, when } from "../Discord/Ui.js";
 import { discordRestOptions, isSafeDiscordWebhookUrl } from "../Discord/Rest.js";
 import { renderNotification } from "../Views/NotificationViews.js";
 import { reviewCard, threadUpdate } from "../Views/TaskViews.js";
@@ -420,7 +420,7 @@ export class NotificationDispatcher {
             case NotificationType.ShotReleased: {
                 await this.forum.setStatus(notification.shot.id, ShotStatus.Available);
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
-                const reasonLine = notification.reason ? `\n> ${plain(notification.reason)}` : "";
+                const reasonLine = notification.reason ? `\n${richQuote(notification.reason)}` : "";
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
                     panel(
@@ -467,7 +467,7 @@ export class NotificationDispatcher {
                 const approved = notification.decision === ReviewDecision.Approved;
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
                 await this.forum.setStatus(notification.shot.id, approved ? ShotStatus.Approved : ShotStatus.Claimed);
-                const noteLine = notification.notes ? `\n> ${plain(notification.notes)}` : "";
+                const noteLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
                     panel(
@@ -480,7 +480,7 @@ export class NotificationDispatcher {
                 if (notification.contributor.discordId !== null) {
                     try {
                         const user = await this.client.users.fetch(notification.contributor.discordId);
-                        const note = notification.notes ? `\n\n> ${plain(notification.notes)}` : "";
+                        const note = notification.notes ? `\n\n${richQuote(notification.notes)}` : "";
                         if (approved) {
                             await user.send(
                                 message(

@@ -12,6 +12,7 @@ import { platformApi, type ShotQuery } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { CountdownTimer } from "@/Components/Common/CountdownTimer";
 import { Toolbar } from "@/Components/Common/DataList";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { Pagination } from "@/Components/Common/Pagination";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
@@ -151,7 +152,9 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
                 </h3>
 
                 {shot.description !== null && (
-                    <p className="line-clamp-3 text-xs sm:text-sm text-muted-foreground/80 leading-relaxed">{shot.description}</p>
+                    <MarkdownText compact disableLinks className="line-clamp-3 text-xs sm:text-sm text-muted-foreground/80 leading-relaxed">
+                        {shot.description}
+                    </MarkdownText>
                 )}
 
                 <div className="mt-auto pt-4 border-t flex items-center justify-between text-xs sm:text-sm text-muted-foreground gap-2">

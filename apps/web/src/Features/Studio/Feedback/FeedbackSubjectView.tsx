@@ -262,8 +262,8 @@ function Results({ surveyId }: { readonly surveyId: string }): ReactNode {
                             ) : (
                                 <ul className="space-y-2">
                                     {comment.answers.map((answer, index) => (
-                                        <li key={index} className="bg-muted/40 rounded-md px-3 py-2 text-sm whitespace-pre-wrap">
-                                            {answer}
+                                        <li key={index} className="bg-muted/40 rounded-md px-3 py-2 text-sm">
+                                            <MarkdownText>{answer}</MarkdownText>
                                         </li>
                                     ))}
                                 </ul>
@@ -295,7 +295,7 @@ function Results({ surveyId }: { readonly surveyId: string }): ReactNode {
                     {survey.internalNote !== null && (
                         <div className="space-y-1">
                             <p className="text-muted-foreground text-xs">Leadership note</p>
-                            <p className="text-sm whitespace-pre-wrap">{survey.internalNote}</p>
+                            <MarkdownText className="text-sm">{survey.internalNote}</MarkdownText>
                         </div>
                     )}
                 </section>

@@ -13,6 +13,7 @@ export interface StudioRole {
     readonly tier: StudioTier;
     readonly color: number;
     readonly specialty?: Specialty;
+    readonly platformRole?: Role;
 }
 
 export const memberPermissions = [
@@ -88,8 +89,9 @@ export const studioRoles: readonly StudioRole[] = Object.freeze([
     { name: "Sound Designers", tier: StudioTier.Contributor, color: 0x17a2b8, specialty: Specialty.SoundDesigner },
     { name: "Video Editors", tier: StudioTier.Contributor, color: 0x6f42c1, specialty: Specialty.VideoEditor },
     { name: "General Contributors", tier: StudioTier.Contributor, color: 0x3498db },
-    { name: "Voters", tier: StudioTier.Community, color: 0x34495e },
-    { name: "Members", tier: StudioTier.Community, color: 0x95a5a6 }
+    { name: "Voters", tier: StudioTier.Community, color: 0x34495e, platformRole: Role.Voter },
+    { name: "External Developers", tier: StudioTier.Community, color: 0x5865f2, platformRole: Role.ExternalDeveloper },
+    { name: "Members", tier: StudioTier.Community, color: 0x95a5a6, platformRole: Role.Member }
 ]);
 
 export const contributorRoleName = "General Contributors";
@@ -115,6 +117,10 @@ export const roleAliases: Readonly<Record<string, string>> = {
     generalcontributor: "General Contributors",
     voter: "Voters",
     voters: "Voters",
+    externaldeveloper: "External Developers",
+    externaldevelopers: "External Developers",
+    extdev: "External Developers",
+    extdevs: "External Developers",
     member: "Members",
     members: "Members",
     animator: "Animators",
@@ -211,6 +217,10 @@ export function platformRoleFor(tier: StudioTier): Role {
     }
 }
 
+export function platformRoleOf(role: StudioRole): Role {
+    return role.platformRole ?? platformRoleFor(role.tier);
+}
+
 export function isLeadership(tier: StudioTier): boolean {
     return tier === StudioTier.Executive || tier === StudioTier.Department;
 }
@@ -220,7 +230,7 @@ export function isExecutive(tier: StudioTier): boolean {
 }
 
 export function permissionsForRole(role: StudioRole): readonly bigint[] {
-    if (role.name === "Members") {
+    if (role.name === "Members" || role.name === "External Developers") {
         return memberPermissions;
     }
     if (role.name === "Voters") {
@@ -259,6 +269,11 @@ export function targetStudioRoleNames(role: Role, specialties: readonly Specialt
 
     if (role === Role.Voter) {
         names.add("Voters");
+        return names;
+    }
+
+    if (role === Role.ExternalDeveloper) {
+        names.add("External Developers");
         return names;
     }
 
@@ -311,6 +326,8 @@ export function studioRoleAndSpecialtiesOf(member: GuildMember): { role: Role; s
         role = Role.Contributor;
     } else if (heldStudio.some((r) => r.name === "Voters")) {
         role = Role.Voter;
+    } else if (heldStudio.some((r) => r.name === "External Developers")) {
+        role = Role.ExternalDeveloper;
     }
 
     const targetTier =

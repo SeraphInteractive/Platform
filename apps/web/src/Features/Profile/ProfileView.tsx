@@ -10,16 +10,7 @@ import {
     type UserModerationRecordDto
 } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
-import {
-    AlertTriangle,
-    ArrowRight,
-    BadgeCheck,
-    CheckCircle2,
-    Mail,
-    ShieldAlert,
-    ShieldCheck,
-    Sparkles
-} from "lucide-react";
+import { AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, Mail, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -182,7 +173,9 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                             {timeouts.map((t) => (
                                 <div key={t.id} className="flex items-center justify-between p-3">
                                     <div className="space-y-0.5">
-                                        <p className="font-medium text-foreground">{t.reason}</p>
+                                        <MarkdownText compact disableLinks className="font-medium text-foreground">
+                                            {t.reason}
+                                        </MarkdownText>
                                         <p className="text-muted-foreground text-[11px]">
                                             Level {t.level} - {Math.round(t.durationMs / 60_000)} min duration
                                         </p>
@@ -202,8 +195,10 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                         <div className="divide-y rounded-md border bg-card text-xs">
                             {infractions.map((item) => (
                                 <div key={item.id} className="space-y-1 p-3">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-medium text-foreground">{item.reason}</span>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <MarkdownText compact disableLinks className="font-medium text-foreground">
+                                            {item.reason}
+                                        </MarkdownText>
                                         <span className="text-muted-foreground font-mono text-[11px]">
                                             <RelativeTime value={item.timestamp} />
                                         </span>

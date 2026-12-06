@@ -25,7 +25,7 @@ import {
     renderRulesMessage,
     type RenderedNotification
 } from "../src/Views/NotificationViews.js";
-import { deliverableLinks, reviewCard, threadUpdate } from "../src/Views/TaskViews.js";
+import { deliverableLinks, reviewCard, threadStarter, threadUpdate } from "../src/Views/TaskViews.js";
 
 const occurredAt = "2026-09-27T01:08:00.000Z";
 const round = { id: "5d2d7d9a-2c1f-4d4e-9d7e-0a7b3c1f9e11", title: "Binary Test Round", pollType: PollType.Binary };
@@ -747,5 +747,29 @@ describe("optional video links", () => {
             "22222222-2222-4222-8222-222222222222"
         );
         expect(texts(links).join("\n")).toContain("version 1");
+    });
+
+    it("preserves italics and bold in task descriptions and review notes while blocking pings", () => {
+        const starter = threadStarter(shot, "*You wanted more tasks didn't you?*\n**Bold note** # heading @everyone");
+        const starterText = texts(starter).join("\n");
+        expect(starterText).toContain("*You wanted more tasks didn't you?*");
+        expect(starterText).toContain("**Bold note**");
+        expect(starterText).not.toContain("\\*");
+        expect(starterText).not.toContain("@everyone");
+
+        const update = threadUpdate({
+            type: NotificationType.SubmissionReviewed,
+            occurredAt,
+            shot,
+            submissionId: shot.id,
+            version: 1,
+            decision: ReviewDecision.RevisionRequested,
+            contributor: voter,
+            reviewer: supervisor,
+            notes: "*Tighten* line one\n**Check** line two"
+        });
+        const updateText = texts(update).join("\n");
+        expect(updateText).toContain("> *Tighten* line one");
+        expect(updateText).toContain("> **Check** line two");
     });
 });

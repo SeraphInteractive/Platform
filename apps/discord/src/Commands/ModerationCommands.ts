@@ -1,7 +1,7 @@
 import { Role, type Specialty } from "@platform/contracts";
 import { MessageFlags, PermissionFlagsBits, SlashCommandBuilder, type ChatInputCommandInteraction, type GuildMember } from "discord.js";
 import { asEdit, ephemeral, message, panel, plain } from "../Discord/Ui.js";
-import { findStudioRole, isLeadership, platformRoleFor, StudioTier, syncMemberStudioRoles } from "../Services/StudioRoles.js";
+import { findStudioRole, isLeadership, platformRoleOf, StudioTier, syncMemberStudioRoles } from "../Services/StudioRoles.js";
 import { actingAs, requirePlatformRole, UserFacingError, type BotContext, type SlashCommand } from "./Command.js";
 
 export const blacklistCommand: SlashCommand = {
@@ -76,7 +76,7 @@ export const assignRoleCommand: SlashCommand = {
             return [...new Set(extra === undefined ? specialties : [extra, ...specialties])].slice(0, 2);
         };
 
-        const targetRole = platformRoleFor(studio.tier);
+        const targetRole = platformRoleOf(studio);
         const isCommunity = studio.tier === StudioTier.Community;
         const targetSpecialties = isCommunity
             ? []

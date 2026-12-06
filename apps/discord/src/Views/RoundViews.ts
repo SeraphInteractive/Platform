@@ -26,6 +26,7 @@ import {
     panel,
     plain,
     pluralize,
+    richMarkdown,
     truncate,
     when,
     type V2Message
@@ -130,7 +131,7 @@ export function entryPage(round: RoundDetailDto, entries: readonly EntryDto[], i
     const status = entry.isQuarantined ? "quarantined" : entry.status === EntryStatus.Approved ? null : entry.status.replace(/_/gu, " ");
     const blocks = [
         `## ${plain(entry.title, 200)}`,
-        entry.description === null ? "-# No description" : plain(entry.description, 1500),
+        entry.description === null ? "-# No description" : richMarkdown(entry.description, 1500),
         `-# ${plain(round.title, 100)}, entry ${index + 1} of ${entries.length}, submitted ${when(entry.createdAt)}${status === null ? "" : `, ${status}`}`
     ].join("\n");
     const media = entry.mediaUrl !== null && /\.(png|jpe?g|gif|webp)$/iu.test(entry.mediaUrl) ? [image(entry.mediaUrl, entry.title)] : [];

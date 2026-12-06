@@ -27,6 +27,7 @@ import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { Toolbar } from "@/Components/Common/DataList";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { Pagination } from "@/Components/Common/Pagination";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
@@ -537,7 +538,7 @@ function TypeRow({ category, type }: { readonly category: TicketCategoryDto; rea
                     {type.emoji !== null && <span className="mr-1">{type.emoji}</span>}
                     {type.name}
                 </div>
-                {type.description !== null && <div className="text-muted-foreground text-xs">{type.description}</div>}
+                {type.description !== null && <MarkdownText className="text-muted-foreground text-xs">{type.description}</MarkdownText>}
             </TableCell>
             <TableCell className="hidden sm:table-cell">{type.kind === TicketKind.Application ? "Application" : "Support"}</TableCell>
             <TableCell>
@@ -614,7 +615,9 @@ function CategoryCard({ category }: { readonly category: TicketCategoryDto }): R
                         {!category.isEnabled && <ToneBadge tone={Tone.Neutral}>Hidden</ToneBadge>}
                         {missing.length > 0 && <ToneBadge tone={Tone.Warning}>Needs {missing.join(" and ")}</ToneBadge>}
                     </div>
-                    {category.description !== null && <p className="text-muted-foreground text-xs">{category.description}</p>}
+                    {category.description !== null && (
+                        <MarkdownText className="text-muted-foreground text-xs">{category.description}</MarkdownText>
+                    )}
                     <dl className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
                         <dt>Tickets</dt>
                         <dd>

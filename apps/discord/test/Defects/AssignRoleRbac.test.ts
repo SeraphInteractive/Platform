@@ -230,4 +230,69 @@ describe("b9: assignRoleCommand RBAC permission enforcement", () => {
         expect(mockApi.setRole).toHaveBeenCalledWith(targetUser.id, Role.Admin, [], "New Admin");
         expect(otherAdmin.roles.remove).not.toHaveBeenCalled();
     });
+
+    it("maps External Developers community role to Role.ExternalDeveloper", async () => {
+        const targetUser = { id: "target-extdev-id", username: "extdev", globalName: "External Dev" };
+        const mockRoles = [
+            { id: "role-extdev-id", name: "External Developers", members: new Collection() },
+            { id: "role-members-id", name: "Members", members: new Collection() }
+        ];
+
+        const mockTargetMember = {
+            id: targetUser.id,
+            user: targetUser,
+            roles: {
+                cache: new Collection([[mockRoles[1]!.id, mockRoles[1]!]]),
+                add: vi.fn().mockResolvedValue(undefined),
+                remove: vi.fn().mockResolvedValue(undefined)
+            },
+            guild: null as unknown
+        };
+
+        const mockGuild = {
+            id: "guild-1",
+            roles: {
+                fetch: vi.fn(async (id?: string) => {
+                    if (id) {
+                        return mockRoles.find((r) => r.id === id) ?? null;
+                    }
+                    return new Collection(mockRoles.map((r) => [r.id, r]));
+                }),
+                create: vi.fn()
+            },
+            members: {
+                fetch: vi.fn().mockResolvedValue(mockTargetMember)
+            }
+        };
+        mockTargetMember.guild = mockGuild;
+
+        const mockInteraction = {
+            guild: mockGuild,
+            user: { id: "admin-id", username: "admin" },
+            member: {
+                id: "admin-id",
+                permissions: { has: vi.fn().mockReturnValue(true) }
+            },
+            options: {
+                getRole: vi.fn().mockReturnValue(mockRoles[0]),
+                getUser: vi.fn().mockReturnValue(targetUser),
+                getString: vi.fn().mockReturnValue("Assign external developer")
+            },
+            deferReply: vi.fn().mockResolvedValue(undefined),
+            editReply: vi.fn().mockResolvedValue(undefined)
+        } as unknown as ChatInputCommandInteraction;
+
+        const mockApi = {
+            as: vi.fn(),
+            me: vi.fn().mockResolvedValue({ id: "admin-id", role: Role.Admin }),
+            setRole: vi.fn().mockResolvedValue({ id: targetUser.id, role: Role.ExternalDeveloper, specialties: [] })
+        };
+        mockApi.as.mockReturnValue(mockApi);
+
+        await assignRoleCommand.execute(mockInteraction, { api: mockApi, configuration: { guildId: "guild-1" } } as never);
+
+        expect(mockApi.setRole).toHaveBeenCalledWith(targetUser.id, Role.ExternalDeveloper, [], "External Dev");
+        expect(mockTargetMember.roles.add).toHaveBeenCalledWith(["role-extdev-id"], expect.any(String));
+        expect(mockTargetMember.roles.remove).toHaveBeenCalledWith(["role-members-id"], expect.any(String));
+    });
 });

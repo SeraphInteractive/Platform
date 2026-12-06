@@ -3,8 +3,13 @@ import type { Collection, GuildMember, Role as DiscordRole } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
 import { NotificationDispatcher } from "../src/Services/NotificationDispatcher.js";
 import { ServerProvisioner } from "../src/Services/ServerProvisioner.js";
+import { hasAtLeast } from "../src/Commands/Command.js";
 import {
     contributorRoleName,
+    findStudioRole,
+    memberPermissions,
+    permissionsForRole,
+    platformRoleOf,
     studioRoleAndSpecialtiesOf,
     syncMemberStudioRoles,
     targetStudioRoleNames
@@ -70,6 +75,11 @@ describe("targetStudioRoleNames", () => {
     it("returns Voters for verified voters and ignores craft specialties", () => {
         const names = targetStudioRoleNames(Role.Voter, [Specialty.Animator, Specialty.Modeler3d]);
         expect(names).toEqual(new Set(["Voters"]));
+    });
+
+    it("returns External Developers for external developers and ignores craft specialties", () => {
+        const names = targetStudioRoleNames(Role.ExternalDeveloper, [Specialty.Animator]);
+        expect(names).toEqual(new Set(["External Developers"]));
     });
 
     it("returns General Contributors plus craft specialty roles for contributors", () => {
@@ -177,6 +187,27 @@ describe("studioRoleAndSpecialtiesOf", () => {
             }
         } as unknown as GuildMember;
         expect(studioRoleAndSpecialtiesOf(baseMember)).toEqual({ role: Role.Member, specialties: [] });
+
+        const externalDevMember = {
+            roles: {
+                cache: {
+                    map: (fn: (r: DiscordRole) => unknown) =>
+                        [createMockDiscordRole("1", "Members"), createMockDiscordRole("2", "External Developers")].map(fn)
+                }
+            }
+        } as unknown as GuildMember;
+        expect(studioRoleAndSpecialtiesOf(externalDevMember)).toEqual({ role: Role.ExternalDeveloper, specialties: [] });
+    });
+
+    it("resolves External Developers metadata, aliases, permissions, and rank gating", () => {
+        const externalDev = findStudioRole("extdev");
+        expect(externalDev?.name).toBe("External Developers");
+        expect(findStudioRole("externaldeveloper")?.name).toBe("External Developers");
+        expect(externalDev ? platformRoleOf(externalDev) : undefined).toBe(Role.ExternalDeveloper);
+        expect(externalDev ? permissionsForRole(externalDev) : undefined).toEqual(memberPermissions);
+        expect(hasAtLeast(Role.ExternalDeveloper, Role.Member)).toBe(true);
+        expect(hasAtLeast(Role.ExternalDeveloper, Role.ExternalDeveloper)).toBe(true);
+        expect(hasAtLeast(Role.ExternalDeveloper, Role.Voter)).toBe(false);
     });
 });
 
@@ -331,6 +362,29 @@ describe("syncMemberStudioRoles", () => {
         expect(added).toEqual(["1"]);
         expect(heldRoles.has("99")).toBe(true);
     });
+
+    it("syncs External Developers role cleanly and strips Members without touching non-studio roles", async () => {
+        const guildRoles = new Map<string, DiscordRole>([
+            ["1", createMockDiscordRole("1", "Members")],
+            ["2", createMockDiscordRole("2", "External Developers")],
+            ["3", createMockDiscordRole("3", "Voters")],
+            ["99", createMockDiscordRole("99", "Server Booster")]
+        ]);
+
+        const heldRoles = new Map<string, DiscordRole>([
+            ["1", guildRoles.get("1")!],
+            ["3", guildRoles.get("3")!],
+            ["99", guildRoles.get("99")!]
+        ]);
+
+        const { member, added, removed } = createMockMember(heldRoles, guildRoles);
+
+        await syncMemberStudioRoles(member, Role.ExternalDeveloper, []);
+
+        expect(new Set(removed)).toEqual(new Set(["1", "3"]));
+        expect(added).toEqual(["2"]);
+        expect(heldRoles.has("99")).toBe(true);
+    });
 });
 
 describe("NotificationDispatcher moderation and role sync side effects", () => {
@@ -474,6 +528,32 @@ describe("ServerProvisioner hierarchy", () => {
         const posMap = new Map(positions.map((p) => [p.role, p.position]));
 
         // supervisor > media team > animators
+        expect(posMap.get("1")!).toBeGreaterThan(posMap.get("2")!);
+        expect(posMap.get("2")!).toBeGreaterThan(posMap.get("3")!);
+    });
+
+    it("orders External Developers under Voters and above Members", async () => {
+        const setPositionsFn = vi.fn(async (_positions: { role: string; position: number }[]) => undefined);
+        const guildRoles = new Map<string, DiscordRole>([
+            ["1", createMockDiscordRole("1", "Voters")],
+            ["2", createMockDiscordRole("2", "External Developers")],
+            ["3", createMockDiscordRole("3", "Members")]
+        ]);
+
+        const mockGuild = {
+            roles: {
+                fetch: vi.fn(async () => guildRoles),
+                setPositions: setPositionsFn
+            }
+        };
+
+        const settings = new SettingsStore("/tmp/test-settings-extdev-hierarchy");
+        const provisioner = new ServerProvisioner(settings, { warn: vi.fn(), info: vi.fn() } as any);
+
+        await provisioner.enforceRoleHierarchy(mockGuild as any);
+        const positions = setPositionsFn.mock.calls[0]![0] as { role: string; position: number }[];
+        const posMap = new Map(positions.map((p) => [p.role, p.position]));
+
         expect(posMap.get("1")!).toBeGreaterThan(posMap.get("2")!);
         expect(posMap.get("2")!).toBeGreaterThan(posMap.get("3")!);
     });
