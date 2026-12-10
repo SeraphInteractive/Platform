@@ -7,6 +7,7 @@ import {
     ShotStatus,
     ShotType,
     shotTypeToDepartment,
+    type TaskStatus,
     type ShotDetailDto
 } from "@platform/contracts";
 import {
@@ -97,10 +98,7 @@ export const createTaskCommand: SlashCommand = {
                     { name: "Surface / Texture Art", value: ShotType.SurfaceTextureArt },
                     { name: "Lighting", value: ShotType.Lighting },
                     { name: "VFX", value: ShotType.Vfx },
-                    { name: "Concept Art", value: ShotType.ConceptArt },
-                    { name: "Video Editing", value: ShotType.VideoEditing },
-                    { name: "Sound Design", value: ShotType.SoundDesign },
-                    { name: "Voice Acting", value: ShotType.VoiceActing }
+                    { name: "Concept Art", value: ShotType.ConceptArt }
                 )
         )
         .addStringOption((option) => option.setName("code").setDescription("Shot code, generated if empty").setMaxLength(50))
@@ -131,7 +129,7 @@ export const createTaskCommand: SlashCommand = {
             seniorPriorityHours: interaction.options.getInteger("senior_hours") ?? 0,
             shotType
         });
-        const threadId = await context.forum.ensureThread(referenceOf(shot), shot.description, shot.status);
+        const threadId = await context.forum.ensureThread(referenceOf(shot), shot.description, shot.status as unknown as TaskStatus);
         const where = threadId === null ? "Set up the task forum with /setup-forum to give it a post." : `Its post is <#${threadId}>.`;
         await interaction.editReply(asEdit(ephemeral(panel(null, `Created **${plain(shot.shotCode, 50)}**. ${where}`))));
     }
@@ -262,7 +260,7 @@ export const submitTaskCommand: SlashCommand = {
                         `### Deliverable Submission: **${plain(shot.shotCode, 50)}**\n` +
                             `To prevent Discord file size limits and relay failures, submit full video renders and Blender project files directly through the Grab-Box UI.\n\n` +
                             `- **Task:** ${plain(shot.title, 100)}\n` +
-                            `- **Status:** ${capitalize(shot.status)}\n` +
+                            `- **Status:** ${shot.isRetake ? "Retake" : capitalize(shot.status)}\n` +
                             `- **Claimant:** <@${claimantDiscordId}>`,
                         divider(),
                         buttons(linkButton("Open Grab-Box & Submit", grabboxUrl))
@@ -329,7 +327,8 @@ export const availableTasksCommand: SlashCommand = {
 
         const lines = available.slice(0, 15).map((shot) => {
             const threadId = context.forum.threadFor(shot.id);
-            const destination = threadId !== undefined ? `<#${threadId}>` : `Scene ${shot.sceneNumber}`;
+            const destination =
+                threadId !== undefined ? `<#${threadId}>` : shot.sceneNumber === null ? "Entity Task" : `Scene ${shot.sceneNumber}`;
             return `• **${plain(shot.shotCode, 50)}** - ${plain(shot.title, 80)} (${capitalize(shot.difficultyTier)})\n  ↳ ${destination}`;
         });
 

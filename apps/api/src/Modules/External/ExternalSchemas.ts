@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { DifficultyTier, ShotStatus, ShotType } from "../../Domain/Enums.js";
+import { DifficultyTier, ShotType, TaskStatus } from "../../Domain/Enums.js";
 
-export const taskStatusSchema = z.enum(ShotStatus);
+export const taskStatusSchema = z.enum(TaskStatus);
 export const difficultySchema = z.enum(DifficultyTier);
 export const taskTypeIdSchema = z.enum(ShotType);
 
@@ -46,12 +46,23 @@ export const previewSchema = z.object({
     createdAt: z.string()
 });
 
+export const entitySummarySchema = z.object({
+    id: z.uuid(),
+    type: z.string(),
+    name: z.string()
+});
+
+export const taskActionSchema = z.enum(["claim", "assign", "release", "submit", "approve", "request-revision"]);
+export type TaskAction = z.infer<typeof taskActionSchema>;
+
 export const taskSchema = z.object({
     id: z.uuid(),
     key: z.string(),
     projectId: z.uuid(),
-    sceneId: z.uuid(),
-    sceneNumber: z.number().int(),
+    sceneId: z.uuid().nullable(),
+    sceneNumber: z.number().int().nullable(),
+    entityId: z.uuid().nullable(),
+    entity: entitySummarySchema.nullable(),
     title: z.string(),
     description: z.string().nullable(),
     taskType: taskTypeIdSchema,
@@ -63,10 +74,14 @@ export const taskSchema = z.object({
     deadlineAt: z.string().nullable(),
     seniorLockedUntil: z.string().nullable(),
     referenceImages: z.array(signedFileSchema),
+    starterFileName: z.string().nullable(),
+    starterFileUrl: z.string().nullable(),
+    latestReviewNote: z.string().nullable(),
     previewCount: z.number().int(),
     latestPreview: previewSchema.nullable(),
     commentCount: z.number().int(),
     allowedTransitions: z.array(taskStatusSchema),
+    allowedActions: z.array(taskActionSchema),
     version: z.number().int(),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -106,7 +121,14 @@ export const uploadSchema = z.object({
     createdAt: z.string()
 });
 
-export const webhookEventSchema = z.enum(["task.status_changed", "comment.created", "preview.attached", "task.updated"]);
+export const webhookEventSchema = z.enum([
+    "task.status_changed",
+    "task.assigned",
+    "comment.created",
+    "preview.attached",
+    "task.updated",
+    "entity.updated"
+]);
 
 export const webhookSchema = z.object({
     id: z.uuid(),
@@ -135,6 +157,7 @@ export const webhookDeliverySchema = z.object({
 export const projectCountsSchema = z.object({
     available: z.number().int(),
     claimed: z.number().int(),
+    retake: z.number().int(),
     submitted: z.number().int(),
     approved: z.number().int()
 });
@@ -161,7 +184,46 @@ export const sceneSchema = z.object({
     updatedAt: z.string()
 });
 
-export const taskTypeSchema = z.object({ id: taskTypeIdSchema, name: z.string(), departmentId: z.uuid().nullable() });
+export const taskTypeEntitySchema = z.enum(["shot", "asset", "sequence"]);
+
+export const taskTypeSchema = z.object({
+    id: taskTypeIdSchema,
+    name: z.string(),
+    departmentId: z.uuid().nullable(),
+    forEntity: taskTypeEntitySchema,
+    grabBoxEnabled: z.boolean()
+});
+
+export const entityTypeSchema = z.object({
+    id: z.string(),
+    name: z.string(),
+    allowedParents: z.array(z.string())
+});
+
+export const entitySchema = z.object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    type: z.string(),
+    name: z.string(),
+    parentId: z.uuid().nullable(),
+    parent: entitySummarySchema.nullable().optional(),
+    description: z.string().nullable(),
+    data: z.record(z.string(), z.unknown()),
+    taskCount: z.number().int(),
+    taskCounts: projectCountsSchema,
+    version: z.number().int(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    deletedAt: z.string().nullable()
+});
+
+export const entityTombstoneSchema = z.object({
+    id: z.uuid(),
+    projectId: z.uuid().nullable(),
+    type: z.string().nullable(),
+    name: z.string(),
+    deletedAt: z.string()
+});
 
 export const statusSchema = z.object({
     id: taskStatusSchema,

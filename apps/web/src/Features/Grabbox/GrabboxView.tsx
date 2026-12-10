@@ -1,6 +1,14 @@
 "use client";
 
-import { departmentDefinitions, DifficultyTier, ShotStatus, ShotType, type ShotDto } from "@platform/contracts";
+import {
+    departmentDefinitions,
+    DifficultyTier,
+    grabBoxShotTypes,
+    isGrabBoxShotType,
+    ShotStatus,
+    type ShotType,
+    type ShotDto
+} from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Film, Images } from "lucide-react";
 import type { Route } from "next";
@@ -82,7 +90,7 @@ export function LoadingCards({ count = 4 }: { readonly count?: number }): ReactN
     );
 }
 
-function ShotThumbnail({ src, sceneNumber }: { readonly src?: string; readonly sceneNumber: number }): ReactNode {
+function ShotThumbnail({ src, sceneNumber }: { readonly src?: string; readonly sceneNumber: number | null }): ReactNode {
     const [imgFailed, setImgFailed] = useState(false);
     const validUrl = safeHttpUrl(src ?? null);
 
@@ -90,7 +98,9 @@ function ShotThumbnail({ src, sceneNumber }: { readonly src?: string; readonly s
         return (
             <div className="bg-muted/30 text-muted-foreground/40 flex size-full flex-col items-center justify-center gap-2">
                 <Film className="size-12 stroke-[1.25]" aria-hidden="true" />
-                <span className="font-mono text-xs font-medium tracking-wide">Scene {sceneNumber}</span>
+                <span className="font-mono text-xs font-medium tracking-wide">
+                    {sceneNumber === null ? "Asset" : `Scene ${sceneNumber}`}
+                </span>
             </div>
         );
     }
@@ -141,7 +151,7 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
 
             <div className="flex flex-1 flex-col p-5 sm:p-6 gap-3">
                 <div className="flex items-center justify-between text-xs sm:text-sm text-muted-foreground">
-                    <span className="font-medium">Scene {shot.sceneNumber}</span>
+                    <span className="font-medium">{shot.sceneNumber === null ? "Asset" : `Scene ${shot.sceneNumber}`}</span>
                     <span className="font-medium">
                         {difficultyLabels[shot.difficultyTier]} · {shot.tierDays}d
                     </span>
@@ -227,12 +237,13 @@ export function GrabboxView(): ReactNode {
     }, [hasSelectedDept, recommendedDepartment, departmentId]);
 
     const activeDepartment = departmentId === anyValue ? undefined : departments.data?.find((d) => d.id === departmentId);
-    const activeDeptShotTypes =
+    const rawDeptShotTypes =
         activeDepartment?.shotTypes && activeDepartment.shotTypes.length > 0
             ? activeDepartment.shotTypes
             : departmentDefinitions.find((def) => def.slug === activeDepartment?.slug)?.shotTypes;
+    const activeDeptShotTypes = rawDeptShotTypes?.filter(isGrabBoxShotType);
     const availableShotTypes: readonly ShotType[] =
-        activeDeptShotTypes && activeDeptShotTypes.length > 0 ? activeDeptShotTypes : Object.values(ShotType);
+        activeDeptShotTypes && activeDeptShotTypes.length > 0 ? activeDeptShotTypes : grabBoxShotTypes;
 
     const sceneNumber = /^\d{1,6}$/u.test(scene) && Number(scene) > 0 ? Number(scene) : undefined;
     const query: ShotQuery = {
@@ -279,19 +290,21 @@ export function GrabboxView(): ReactNode {
                             <TabsTrigger value={anyValue} className="shrink-0">
                                 All departments
                             </TabsTrigger>
-                            {departments.data.map((dept) => {
-                                const isRecommended = recommendedDepartment?.id === dept.id;
-                                return (
-                                    <TabsTrigger key={dept.id} value={dept.id} className="gap-1.5 shrink-0">
-                                        <span>{dept.name}</span>
-                                        {isRecommended && (
-                                            <span className="rounded-full bg-primary/10 text-primary px-1.5 py-0.5 text-[10px] font-medium leading-none">
-                                                For you
-                                            </span>
-                                        )}
-                                    </TabsTrigger>
-                                );
-                            })}
+                            {departments.data
+                                .filter((dept) => dept.shotTypes.some(isGrabBoxShotType))
+                                .map((dept) => {
+                                    const isRecommended = recommendedDepartment?.id === dept.id;
+                                    return (
+                                        <TabsTrigger key={dept.id} value={dept.id} className="gap-1.5 shrink-0">
+                                            <span>{dept.name}</span>
+                                            {isRecommended && (
+                                                <span className="rounded-full bg-primary/10 text-primary px-1.5 py-0.5 text-[10px] font-medium leading-none">
+                                                    For you
+                                                </span>
+                                            )}
+                                        </TabsTrigger>
+                                    );
+                                })}
                         </TabsList>
                     </Tabs>
                 </div>

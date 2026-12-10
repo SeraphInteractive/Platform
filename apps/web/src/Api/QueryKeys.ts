@@ -55,5 +55,10 @@ export const queryKeys = {
     feedbackSubjects: ["feedback", "subjects"] as const,
     feedbackSurveys: (subjectId: string) => ["feedback", "subjects", subjectId, "surveys"] as const,
     feedbackResults: (surveyId: string) => ["feedback", "surveys", surveyId] as const,
-    feedbackAll: ["feedback"] as const
+    feedbackAll: ["feedback"] as const,
+    projects: ["projects"] as const,
+    permissionOverrides: (projectId: string, userId?: string) =>
+        ["projects", projectId, "permissions", "overrides", userId ?? "all"] as const,
+    effectivePermissions: (projectId: string, userId: string) => ["projects", projectId, "permissions", "effective", userId] as const,
+    permissionsAll: (projectId: string) => ["projects", projectId, "permissions"] as const
 };

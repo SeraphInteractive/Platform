@@ -97,7 +97,14 @@ import {
     type AutoModRuleDto,
     type CreateAutoModRuleDto,
     discordDirectorySchema,
+    effectivePermissionsSchema,
     feedbackSettingsSchema,
+    projectSummarySchema,
+    projectUserPermissionOverrideSchema,
+    type EffectivePermissionsDto,
+    type ProjectSummaryDto,
+    type ProjectUserPermissionOverrideDto,
+    type UpsertPermissionOverrideDto,
     feedbackSubjectSchema,
     feedbackSurveyDetailSchema,
     feedbackSurveySchema,
@@ -217,6 +224,8 @@ export interface CreateShotInput {
     readonly shotType?: ShotType;
     readonly departmentId?: string | null;
     readonly imageKeys?: readonly string[];
+    readonly starterFileKey?: string | null;
+    readonly starterFileName?: string | null;
 }
 
 export interface ShotQuery extends PageQuery {
@@ -239,6 +248,8 @@ export interface DeliverableUploadInput {
     readonly contentType: string;
     readonly sizeBytes: number;
 }
+
+export type StarterUploadInput = Omit<DeliverableUploadInput, "kind">;
 
 export type PipelineUpdateInput = Omit<PipelineProgressDto, "updatedAt">;
 
@@ -370,6 +381,10 @@ export class PlatformApi {
 
     public async releaseShot(shotId: string, reason: string | null): Promise<ShotDto> {
         return (await request(`/shots/${segment(shotId)}/release`, dataEnvelope(shotSchema), { method: "POST", body: { reason } })).data;
+    }
+
+    public async requestStarterUpload(input: StarterUploadInput): Promise<PresignedUploadDto> {
+        return (await request("/shots/starter-uploads", dataEnvelope(presignedUploadSchema), { method: "POST", body: input })).data;
     }
 
     public async requestDeliverableUpload(shotId: string, input: DeliverableUploadInput): Promise<PresignedUploadDto> {
@@ -740,6 +755,49 @@ export class PlatformApi {
 
     public async positions(): Promise<PublicPositionsDto> {
         return (await request("/positions", dataEnvelope(publicPositionsSchema))).data;
+    }
+
+    public async projects(): Promise<readonly ProjectSummaryDto[]> {
+        return (await request("/projects", dataEnvelope(z.array(projectSummarySchema)))).data;
+    }
+
+    public async permissionOverrides(projectId: string, userId?: string): Promise<readonly ProjectUserPermissionOverrideDto[]> {
+        return (
+            await request(
+                `/projects/${segment(projectId)}/permissions/overrides`,
+                dataEnvelope(z.array(projectUserPermissionOverrideSchema)),
+                {
+                    query: userId ? { userId } : undefined
+                }
+            )
+        ).data;
+    }
+
+    public async effectivePermissions(projectId: string, userId: string): Promise<EffectivePermissionsDto> {
+        return (
+            await request(
+                `/projects/${segment(projectId)}/permissions/effective/${segment(userId)}`,
+                dataEnvelope(effectivePermissionsSchema)
+            )
+        ).data;
+    }
+
+    public async upsertPermissionOverride(
+        projectId: string,
+        userId: string,
+        input: UpsertPermissionOverrideDto
+    ): Promise<ProjectUserPermissionOverrideDto> {
+        return (
+            await request(
+                `/projects/${segment(projectId)}/permissions/overrides/${segment(userId)}`,
+                dataEnvelope(projectUserPermissionOverrideSchema),
+                { method: "PUT", body: input }
+            )
+        ).data;
+    }
+
+    public async deletePermissionOverride(projectId: string, userId: string): Promise<void> {
+        await requestNoContent(`/projects/${segment(projectId)}/permissions/overrides/${segment(userId)}`, { method: "DELETE" });
     }
 }
 

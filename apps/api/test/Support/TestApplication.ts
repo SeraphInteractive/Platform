@@ -235,7 +235,11 @@ export async function createTestContext(): Promise<TestContext> {
             if (client === undefined) {
                 throw new Error("client insert failed");
             }
-            const keyId = randomBytes(6).toString("base64url").replace(/[^A-Za-z0-9]/gu, "a").slice(0, 8).padEnd(8, "a");
+            const keyId = randomBytes(6)
+                .toString("base64url")
+                .replace(/[^A-Za-z0-9]/gu, "a")
+                .slice(0, 8)
+                .padEnd(8, "a");
             const apiKey = `stw_live_${keyId}_${randomBytes(32).toString("base64url")}`;
             await database.insert(schema.integrationApiKeys).values({
                 clientId: client.id,

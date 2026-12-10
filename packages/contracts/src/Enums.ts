@@ -74,7 +74,10 @@ export enum Specialty {
     Voter = "voter",
     MediaTeam = "media_team",
     ModelingAndSurfacingLead = "modeling_and_surfacing_lead",
-    LightingAndVfxLead = "lighting_and_vfx_lead"
+    LightingAndVfxLead = "lighting_and_vfx_lead",
+    ModelingAndSurfacingSupervisor = "modeling_and_surfacing_supervisor",
+    LayoutPrevisSupervisor = "layout_previs_supervisor",
+    SoundSupervisor = "sound_supervisor"
 }
 
 export const maximumSpecialties = 2;
@@ -121,33 +124,28 @@ export const departmentDefinitions: readonly DepartmentDefinition[] = Object.fre
     {
         slug: DepartmentSlug.Assets,
         name: "Assets",
-        supervisorSpecialties: [
-            Specialty.ModelingAndSurfacingLead,
-            Specialty.ModellingSupervisor,
-            Specialty.RiggingSupervisor,
-            Specialty.SurfacingLookDevLead
-        ],
+        supervisorSpecialties: [Specialty.ModelingAndSurfacingSupervisor, Specialty.RiggingSupervisor],
         contributorSpecialties: [Specialty.Modeler3d, Specialty.SurfaceTextureArtist, Specialty.Rigger],
         shotTypes: [ShotType.Modelling3d, ShotType.Rigging, ShotType.SurfaceTextureArt]
     },
     {
         slug: DepartmentSlug.Animation,
         name: "Animation",
-        supervisorSpecialties: [Specialty.LayoutPrevisLead, Specialty.AnimationSupervisor],
+        supervisorSpecialties: [Specialty.LayoutPrevisSupervisor, Specialty.AnimationSupervisor],
         contributorSpecialties: [Specialty.LayoutArtist, Specialty.Animator],
         shotTypes: [ShotType.Animation]
     },
     {
         slug: DepartmentSlug.LightingAndVfx,
         name: "Lighting and VFX",
-        supervisorSpecialties: [Specialty.LightingAndVfxLead, Specialty.CfxVfxSupervisor, Specialty.LightingCompositingSupervisor],
+        supervisorSpecialties: [Specialty.CfxVfxSupervisor, Specialty.LightingCompositingSupervisor],
         contributorSpecialties: [Specialty.LightingArtist, Specialty.VfxArtist],
         shotTypes: [ShotType.Lighting, ShotType.Vfx]
     },
     {
         slug: DepartmentSlug.PostProduction,
         name: "Post-Production",
-        supervisorSpecialties: [Specialty.EditorialSupervisor, Specialty.SoundDirector],
+        supervisorSpecialties: [Specialty.EditorialSupervisor, Specialty.SoundSupervisor],
         contributorSpecialties: [Specialty.VideoEditor, Specialty.SoundDesigner, Specialty.VoiceActor],
         shotTypes: [ShotType.VideoEditing, ShotType.SoundDesign, ShotType.VoiceActing]
     }
@@ -165,6 +163,22 @@ export const shotTypeToDepartment: Readonly<Record<ShotType, DepartmentSlug>> = 
     [ShotType.SoundDesign]: DepartmentSlug.PostProduction,
     [ShotType.VoiceActing]: DepartmentSlug.PostProduction
 });
+
+export const grabBoxShotTypes: readonly ShotType[] = [
+    ShotType.ConceptArt,
+    ShotType.Modelling3d,
+    ShotType.SurfaceTextureArt,
+    ShotType.Rigging,
+    ShotType.Animation,
+    ShotType.Lighting,
+    ShotType.Vfx
+];
+
+export const internalShotTypes: readonly ShotType[] = [ShotType.VideoEditing, ShotType.SoundDesign, ShotType.VoiceActing];
+
+export function isGrabBoxShotType(shotType: ShotType): boolean {
+    return grabBoxShotTypes.includes(shotType);
+}
 
 export const blenderShotTypes: readonly ShotType[] = [
     ShotType.Modelling3d,
@@ -207,17 +221,14 @@ export const shotTypeRequiredSpecialties: Readonly<Record<ShotType, readonly Spe
 
 export const supervisorGrantableSpecialties: Readonly<Partial<Record<Specialty, readonly Specialty[]>>> = Object.freeze({
     [Specialty.ArtDirector]: [Specialty.ConceptArtist, Specialty.Screenwriter],
-    [Specialty.ModelingAndSurfacingLead]: [Specialty.SurfaceTextureArtist, Specialty.Modeler3d, Specialty.Rigger],
-    [Specialty.ModellingSupervisor]: [Specialty.Modeler3d],
-    [Specialty.RiggingSupervisor]: [Specialty.Rigger, Specialty.Modeler3d],
-    [Specialty.SurfacingLookDevLead]: [Specialty.SurfaceTextureArtist, Specialty.Modeler3d, Specialty.Rigger],
-    [Specialty.LayoutPrevisLead]: [Specialty.LayoutArtist, Specialty.Animator],
-    [Specialty.AnimationSupervisor]: [Specialty.Animator, Specialty.LayoutArtist, Specialty.VideoEditor],
-    [Specialty.LightingAndVfxLead]: [Specialty.LightingArtist, Specialty.VfxArtist],
-    [Specialty.CfxVfxSupervisor]: [Specialty.VfxArtist],
+    [Specialty.ModelingAndSurfacingSupervisor]: [Specialty.Modeler3d, Specialty.SurfaceTextureArtist, Specialty.Rigger],
+    [Specialty.RiggingSupervisor]: [Specialty.Modeler3d, Specialty.Rigger],
+    [Specialty.LayoutPrevisSupervisor]: [Specialty.LayoutArtist],
+    [Specialty.AnimationSupervisor]: [Specialty.Animator, Specialty.VoiceActor],
+    [Specialty.CfxVfxSupervisor]: [Specialty.LightingArtist, Specialty.VfxArtist],
     [Specialty.LightingCompositingSupervisor]: [Specialty.LightingArtist, Specialty.VfxArtist],
     [Specialty.EditorialSupervisor]: [Specialty.VideoEditor],
-    [Specialty.SoundDirector]: [Specialty.SoundDesigner, Specialty.VoiceActor]
+    [Specialty.SoundSupervisor]: [Specialty.SoundDesigner, Specialty.VoiceActor]
 });
 
 export const initialTermsVersion = "2026-09-27";
@@ -241,7 +252,7 @@ export const documentLimits = {
 
 export const emailCodeLength = 6;
 
-export const selfSelectableSpecialties: readonly Specialty[] = [
+export const grabBoxContributorSpecialties: readonly Specialty[] = [
     Specialty.Animator,
     Specialty.LayoutArtist,
     Specialty.Modeler3d,
@@ -249,14 +260,20 @@ export const selfSelectableSpecialties: readonly Specialty[] = [
     Specialty.SurfaceTextureArtist,
     Specialty.LightingArtist,
     Specialty.VfxArtist,
-    Specialty.ConceptArtist,
+    Specialty.ConceptArtist
+];
+
+export const internalContributorSpecialties: readonly Specialty[] = [
     Specialty.Screenwriter,
     Specialty.VoiceActor,
     Specialty.SoundDesigner,
     Specialty.VideoEditor
 ];
 
-export const contributorSpecialties: readonly Specialty[] = selfSelectableSpecialties;
+// internal crafts (screenwriter, video editor, sound designer, voice actor) are supervisor-granted, not self-selected
+export const selfSelectableSpecialties: readonly Specialty[] = grabBoxContributorSpecialties;
+
+export const contributorSpecialties: readonly Specialty[] = [...grabBoxContributorSpecialties, ...internalContributorSpecialties];
 
 export const adminSpecialties: readonly Specialty[] = [
     Specialty.Producer,
@@ -267,13 +284,14 @@ export const adminSpecialties: readonly Specialty[] = [
 
 export const supervisorSpecialties: readonly Specialty[] = [
     Specialty.ArtDirector,
-    Specialty.ModelingAndSurfacingLead,
+    Specialty.ModelingAndSurfacingSupervisor,
     Specialty.RiggingSupervisor,
-    Specialty.LayoutPrevisLead,
+    Specialty.LayoutPrevisSupervisor,
     Specialty.AnimationSupervisor,
-    Specialty.LightingAndVfxLead,
+    Specialty.CfxVfxSupervisor,
+    Specialty.LightingCompositingSupervisor,
     Specialty.EditorialSupervisor,
-    Specialty.SoundDirector
+    Specialty.SoundSupervisor
 ];
 
 export const exclusiveSpecialties: readonly Specialty[] = [...adminSpecialties, ...supervisorSpecialties];
@@ -285,6 +303,16 @@ export const assignableSpecialties: readonly Specialty[] = [
     ...supervisorSpecialties,
     ...teamSpecialties,
     ...contributorSpecialties
+];
+
+export const legacySpecialties: readonly Specialty[] = [
+    Specialty.GeneralContributor,
+    Specialty.LayoutPrevisLead,
+    Specialty.ModellingSupervisor,
+    Specialty.SurfacingLookDevLead,
+    Specialty.SoundDirector,
+    Specialty.ModelingAndSurfacingLead,
+    Specialty.LightingAndVfxLead
 ];
 
 export function allowedSpecialtiesForRole(role: Role): readonly Specialty[] {
@@ -304,14 +332,29 @@ export function allowedSpecialtiesForRole(role: Role): readonly Specialty[] {
     }
 }
 
+const specialtyLabelOverrides: Readonly<Partial<Record<Specialty, string>>> = {
+    [Specialty.ModelingAndSurfacingSupervisor]: "Modeling and Surfacing Supervisor",
+    [Specialty.LayoutPrevisSupervisor]: "Layout / Previs Supervisor",
+    [Specialty.CfxVfxSupervisor]: "CFX and VFX Supervisor",
+    [Specialty.LightingCompositingSupervisor]: "Lighting and Compositing Supervisor",
+    [Specialty.LightingAndVfxLead]: "Lighting and VFX Lead",
+    [Specialty.ModelingAndSurfacingLead]: "Modeling and Surfacing Lead"
+};
+
 export function specialtyLabel(specialty: Specialty): string {
-    if (specialty === Specialty.LightingAndVfxLead) {
-        return "Lighting and VFX Lead";
+    const override = specialtyLabelOverrides[specialty];
+    if (override !== undefined) {
+        return override;
     }
-    if (specialty === Specialty.ModelingAndSurfacingLead) {
-        return "Modeling and Surfacing Lead";
-    }
-    const words = specialty.split("_").map((word) => (word === "3d" ? "3D" : `${word.charAt(0).toUpperCase()}${word.slice(1)}`));
+    const words = specialty.split("_").map((word) => {
+        if (word === "3d") {
+            return "3D";
+        }
+        if (word === "cfx" || word === "vfx") {
+            return word.toUpperCase();
+        }
+        return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+    });
     return words.join(" ");
 }
 
@@ -339,6 +382,14 @@ export enum DifficultyTier {
 export enum ShotStatus {
     Available = "available",
     Claimed = "claimed",
+    Submitted = "submitted",
+    Approved = "approved"
+}
+
+export enum TaskStatus {
+    Available = "available",
+    Claimed = "claimed",
+    Retake = "retake",
     Submitted = "submitted",
     Approved = "approved"
 }

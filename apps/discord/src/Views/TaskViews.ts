@@ -37,7 +37,8 @@ const tierDays: Readonly<Record<DifficultyTier, number>> = {
 };
 
 export function threadStarter(shot: ShotReference, description: string | null): V2Message {
-    const details = `${capitalize(shot.difficulty)}, scene ${shot.sceneNumber}, ${tierDays[shot.difficulty]} days once claimed`;
+    const scope = shot.sceneNumber === null ? "asset task" : `scene ${shot.sceneNumber}`;
+    const details = `${capitalize(shot.difficulty)}, ${scope}, ${tierDays[shot.difficulty]} days once claimed`;
     return message(
         panel(
             null,

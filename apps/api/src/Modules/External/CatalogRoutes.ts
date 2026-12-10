@@ -92,11 +92,15 @@ export const catalogRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
             schema: {
                 tags: tag,
                 summary: "List task types.",
-                querystring: z.object({ departmentId: z.uuid().optional() }),
+                querystring: z.object({
+                    departmentId: z.uuid().optional(),
+                    forEntity: z.enum(["shot", "asset", "sequence", "character", "prop", "environment"]).optional()
+                }),
                 response: { 200: z.object({ data: z.array(taskTypeSchema) }), ...errorResponses }
             }
         },
-        async (request, reply) => sendCacheable(request, reply, { data: await catalog.taskTypes(request.query.departmentId) })
+        async (request, reply) =>
+            sendCacheable(request, reply, { data: await catalog.taskTypes(request.query.departmentId, request.query.forEntity) })
     );
 
     application.get(

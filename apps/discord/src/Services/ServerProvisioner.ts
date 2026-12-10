@@ -1,4 +1,4 @@
-import { DepartmentSlug, ShotStatus } from "@platform/contracts";
+import { DepartmentSlug, TaskStatus } from "@platform/contracts";
 import {
     ChannelType,
     PermissionFlagsBits,
@@ -158,11 +158,12 @@ export interface ServerProvisionerWebhooks {
     readonly systemLogs?: string;
 }
 
-export const forumTagNames: Readonly<Record<ShotStatus, string>> = {
-    [ShotStatus.Available]: "Available",
-    [ShotStatus.Claimed]: "Claimed",
-    [ShotStatus.Submitted]: "Submitted",
-    [ShotStatus.Approved]: "Approved"
+export const forumTagNames: Readonly<Record<TaskStatus, string>> = {
+    [TaskStatus.Available]: "Available",
+    [TaskStatus.Claimed]: "Claimed",
+    [TaskStatus.Retake]: "Retake",
+    [TaskStatus.Submitted]: "Submitted",
+    [TaskStatus.Approved]: "Approved"
 };
 
 type SystemChannelPurpose =
@@ -427,7 +428,7 @@ export class ServerProvisioner {
 
                         if (deptForum.type === ChannelType.GuildForum && Array.isArray(deptForum.availableTags)) {
                             await this.settings.update((settings) => {
-                                for (const status of Object.values(ShotStatus)) {
+                                for (const status of Object.values(TaskStatus)) {
                                     const tag = deptForum.availableTags.find((candidate) => candidate.name === forumTagNames[status]);
                                     if (tag !== undefined) {
                                         settings.forumTags[status] ??= tag.id;
@@ -1379,7 +1380,7 @@ export class ServerProvisioner {
     }
 
     public async ensureForumTags(forum: ForumChannel, isDefaultTaskForum = true): Promise<ForumChannel> {
-        const missing = Object.values(ShotStatus).filter(
+        const missing = Object.values(TaskStatus).filter(
             (status) => !forum.availableTags.some((tag) => tag.name === forumTagNames[status])
         );
         let updated = forum;
@@ -1395,7 +1396,7 @@ export class ServerProvisioner {
         }
         if (isDefaultTaskForum) {
             await this.settings.update((settings) => {
-                for (const status of Object.values(ShotStatus)) {
+                for (const status of Object.values(TaskStatus)) {
                     const tag = updated.availableTags.find((candidate) => candidate.name === forumTagNames[status]);
                     if (tag !== undefined) {
                         settings.forumTags[status] = tag.id;

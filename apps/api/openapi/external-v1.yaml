@@ -51,9 +51,10 @@ info:
 
     | Scope | Grants |
     |---|---|
-    | `catalog:read` | Projects, scenes, task types, statuses, departments, difficulties |
+    | `catalog:read` | Projects, scenes, entities, entity types, task types, statuses, departments, difficulties, and effective permissions |
+    | `entities:write` | Create and update production entities (characters, props, environments, sequences, shots) and entity tasks |
     | `tasks:read` | Tasks, comments, previews |
-    | `tasks:write` | Change a task's status (claim, release, submit) |
+    | `tasks:write` | Change a task's status (claim, assign, release, submit) |
     | `tasks:review` | Additionally required to move a task to `approved` or to send it back for revision |
     | `comments:write` | Post comments |
     | `files:write` | Create upload sessions and attach previews |
@@ -109,6 +110,8 @@ tags:
     description: OpenID Connect provider endpoints. These live on the issuer origin, not under `/external/v1`.
   - name: Catalog
     description: Reference data used to filter and interpret tasks. Cacheable.
+  - name: Entities
+    description: Hierarchical production entities (sequences, shots, characters, props, environments) synced with Stairway scenes/shots.
   - name: Tasks
     description: GrabBox tasks.
   - name: Comments
@@ -454,6 +457,9 @@ paths:
         - name: departmentId
           in: query
           schema: { type: string, format: uuid }
+        - name: forEntity
+          in: query
+          schema: { $ref: "#/components/schemas/TaskTypeEntity" }
       responses:
         "200":
           description: All task types (small, fixed set; not paginated).
@@ -521,6 +527,227 @@ paths:
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
+  # -------------------------------------------------------------- Entities
+  /entity-types:
+    get:
+      tags: [Catalog, Entities]
+      operationId: listEntityTypes
+      summary: List supported production entity types and allowed hierarchy rules.
+      security: *catalogRead
+      responses:
+        "200":
+          description: Entity types (fixed set; not paginated).
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EntityTypeList" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /projects/{projectId}/entities:
+    get:
+      tags: [Entities]
+      operationId: listProjectEntities
+      summary: List entities (shots, sequences, characters, props, environments) in a project.
+      security: *catalogRead
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: type
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 32 } }
+        - name: parentId
+          in: query
+          description: Filter by parent entity UUID, or `root` for top-level entities.
+          schema:
+            oneOf:
+              - { type: string, enum: [root] }
+              - { type: string, format: uuid }
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 120 }
+        - name: updatedSince
+          in: query
+          schema: { type: string, format: date-time }
+        - name: include
+          in: query
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 2, items: { type: string, enum: [deleted] } }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, "-name", updatedAt, "-updatedAt"]
+            default: name
+      responses:
+        "200":
+          description: A page of entities (and tombstones when `include=deleted`).
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EntityList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    post:
+      tags: [Entities]
+      operationId: createProjectEntity
+      summary: Create a production entity inside a project.
+      security:
+        - oidc: [entities:write]
+        - clientCredentials: [entities:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateEntityRequest" }
+      responses:
+        "201":
+          description: Entity created.
+          headers: &writeHeaders
+            ETag: { $ref: "#/components/headers/ETag" }
+            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
+            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
+            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
+            X-Request-Id: { $ref: "#/components/headers/RequestId" }
+            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EntityResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /entities/{entityId}:
+    get:
+      tags: [Entities]
+      operationId: getEntity
+      summary: Get an entity with parent summary and task counts.
+      security: *catalogRead
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+      responses:
+        "200":
+          description: Entity details.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EntityResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    patch:
+      tags: [Entities]
+      operationId: updateEntity
+      summary: Update an entity's name, parent link, description, or metadata.
+      security:
+        - oidc: [entities:write]
+        - clientCredentials: [entities:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateEntityRequest" }
+      responses:
+        "200":
+          description: Updated entity.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EntityResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /entities/{entityId}/tasks:
+    get:
+      tags: [Entities, Tasks]
+      operationId: listEntityTasks
+      summary: List tasks belonging to an entity (optionally including descendant entities).
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: includeDescendants
+          in: query
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Tasks on the entity.
+          headers: *readHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    post:
+      tags: [Entities, Tasks]
+      operationId: createEntityTask
+      summary: Create a work task linked to an entity.
+      security:
+        - oidc: [entities:write]
+        - clientCredentials: [entities:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateEntityTaskRequest" }
+      responses:
+        "201":
+          description: Task created.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+
   # ----------------------------------------------------------------- Tasks
   /tasks:
     get:
@@ -549,6 +776,12 @@ paths:
           style: form
           explode: false
           schema: { type: array, maxItems: 20, items: { type: string, format: uuid } }
+        - name: entityId
+          in: query
+          description: One or more entity ids (see `GET /projects/{projectId}/entities`).
+          style: form
+          explode: false
+          schema: { type: array, maxItems: 20, items: { type: string, format: uuid } }
         - name: taskType
           in: query
           description: One or more task type ids (see `GET /task-types`).
@@ -559,7 +792,7 @@ paths:
           in: query
           style: form
           explode: false
-          schema: { type: array, maxItems: 4, items: { $ref: "#/components/schemas/TaskStatus" } }
+          schema: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/TaskStatus" } }
         - name: difficulty
           in: query
           style: form
@@ -627,7 +860,10 @@ paths:
       operationId: getTask
       summary: Get a task.
       description: Also accepts the task key (e.g. `S012-A`) in place of the UUID.
-      security: *tasksRead
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
       parameters:
         - $ref: "#/components/parameters/TaskId"
       responses:
@@ -655,8 +891,10 @@ paths:
         | `available` | `claimed` | Assign the task | `assigneeId` (defaults to the acting user). Assignee must hold the specialty and department for the task type and have no other active claim. Needs `tasks:write`. Deadline is set from the difficulty tier. |
         | `claimed` | `available` | Release to the pool | Needs `tasks:write`; `note` optional. |
         | `claimed` | `submitted` | Hand in for review | Needs `tasks:write` and at least one `ready` **video** preview on the task (the newest becomes the submission's video). `note` becomes the submission note. |
+        | `retake` | `available` | Release to the pool | Needs `tasks:write`; `note` optional. |
+        | `retake` | `submitted` | Resubmit for review | Needs `tasks:write` and at least one `ready` **video** preview on the task. `note` becomes the submission note. |
         | `submitted` | `approved` | Accept the work (terminal) | Needs `tasks:review` and a **user-delegated** credential (integration credentials cannot review); acting user/principal must supervise the task's department. |
-        | `submitted` | `claimed` | Request revision | Needs `tasks:review` and a user-delegated credential; `note` is **required** and is shown to the assignee. |
+        | `submitted` | `retake` | Request revision | Needs `tasks:review` and a user-delegated credential; `note` is **required** and is shown to the assignee. (`claimed` is also accepted for backwards compatibility.) |
 
         Use `If-Match` with the task `ETag` to avoid overwriting a concurrent change. The call is idempotent when a task
         is already in the requested status with the same assignee (returns `200` and the current task).
@@ -682,17 +920,209 @@ paths:
                 value: { status: submitted, note: First pass, all previews attached. }
               revision:
                 summary: Request revision
-                value: { status: claimed, note: Timing feels rushed between frames 40 and 60. }
+                value: { status: retake, note: Timing feels rushed between frames 40 and 60. }
       responses:
         "200":
           description: Status changed (or already in that state).
-          headers: &writeHeaders
-            ETag: { $ref: "#/components/headers/ETag" }
-            RateLimit-Limit: { $ref: "#/components/headers/RateLimitLimit" }
-            RateLimit-Remaining: { $ref: "#/components/headers/RateLimitRemaining" }
-            RateLimit-Reset: { $ref: "#/components/headers/RateLimitReset" }
-            X-Request-Id: { $ref: "#/components/headers/RequestId" }
-            Idempotent-Replayed: { $ref: "#/components/headers/IdempotentReplayed" }
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/claim:
+    post:
+      tags: [Tasks]
+      operationId: claimTask
+      summary: Claim an available task for the authenticated user.
+      security:
+        - oidc: [tasks:write]
+        - clientCredentials: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Task claimed.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/assign:
+    post:
+      tags: [Tasks]
+      operationId: assignTask
+      summary: Assign, reassign, or unassign a task (supervisors, admins, or integration credentials).
+      security:
+        - oidc: [tasks:write]
+        - clientCredentials: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssignTaskRequest" }
+      responses:
+        "200":
+          description: Task assignment updated.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/release:
+    post:
+      tags: [Tasks]
+      operationId: releaseTask
+      summary: Release a claimed task back to the available pool.
+      security:
+        - oidc: [tasks:write]
+        - clientCredentials: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OptionalNoteRequest" }
+      responses:
+        "200":
+          description: Task released.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/submit:
+    post:
+      tags: [Tasks]
+      operationId: submitTask
+      summary: Submit a claimed task for supervisor review (requires an attached video preview).
+      security:
+        - oidc: [tasks:write]
+        - clientCredentials: [tasks:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OptionalNoteRequest" }
+      responses:
+        "200":
+          description: Task submitted.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/approve:
+    post:
+      tags: [Tasks]
+      operationId: approveTask
+      summary: Approve a submitted task.
+      security:
+        - oidc: [tasks:write, tasks:review]
+        - clientCredentials: [tasks:write, tasks:review]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OptionalNoteRequest" }
+      responses:
+        "200":
+          description: Task approved.
+          headers: *writeHeaders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+  /tasks/{taskId}/request-revision:
+    post:
+      tags: [Tasks]
+      operationId: requestTaskRevision
+      summary: Send a submitted task back for revision with a required note.
+      security:
+        - oidc: [tasks:write, tasks:review]
+        - clientCredentials: [tasks:write, tasks:review]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisionRequest" }
+      responses:
+        "200":
+          description: Revision requested; task moved to `retake`.
+          headers: *writeHeaders
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TaskResponse" }
@@ -727,6 +1157,33 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /projects/{projectId}/permissions/effective:
+    get:
+      tags: [Session]
+      operationId: getEffectivePermissions
+      summary: Resolve effective Clustta/Stairway permissions for a user on a project.
+      description: |
+        Computes role defaults, department inheritance, active claims, and per-project user ID overrides (Explicit Deny > Explicit Allow).
+        User-delegated credentials default to the authenticated user; supervisors, admins, and machine credentials may pass `userId`.
+      security: *catalogRead
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: userId
+          in: query
+          description: Target user UUID (optional for OIDC user tokens; required for integration credentials).
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Resolved effective permissions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EffectivePermissionsResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   /webhooks:
     get:
       tags: [Webhooks]
@@ -753,8 +1210,8 @@ paths:
         and use port 443 or a port of 1024 and above. The signing `secret` is returned **once**. Each delivery carries
         `X-Stairway-Timestamp` and `X-Stairway-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>">`. Failed
         deliveries are retried with backoff up to 8 attempts; a subscription is disabled after 25 consecutive failures.
-        Events: `task.status_changed`, `task.updated`, `comment.created`, `preview.attached`. A client only receives
-        events for tasks it can see.
+        Events: `task.status_changed`, `task.assigned`, `task.updated`, `comment.created`, `preview.attached`, `entity.updated`. A client only receives
+        events for tasks or entities it can see.
       security:
         - oidc: [tasks:read]
         - clientCredentials: [tasks:read]
@@ -842,7 +1299,10 @@ paths:
       tags: [Comments]
       operationId: listTaskComments
       summary: List comments on a task, oldest first.
-      security: *tasksRead
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
       parameters:
         - $ref: "#/components/parameters/TaskId"
         - $ref: "#/components/parameters/Limit"
@@ -916,7 +1376,10 @@ paths:
       tags: [Comments]
       operationId: getTaskComment
       summary: Get a comment.
-      security: *tasksRead
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
       parameters:
         - $ref: "#/components/parameters/TaskId"
         - $ref: "#/components/parameters/CommentId"
@@ -1040,7 +1503,10 @@ paths:
       tags: [Previews]
       operationId: listTaskPreviews
       summary: List preview files attached to a task, newest first.
-      security: *tasksRead
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
       parameters:
         - $ref: "#/components/parameters/TaskId"
         - $ref: "#/components/parameters/Limit"
@@ -1064,7 +1530,7 @@ paths:
       summary: Attach a ready upload to a task as a preview.
       description: |
         The upload must belong to the caller, be `ready`, and not already be attached. Allowed while the task is
-        `claimed` or `submitted` (a preview on an `available` or `approved` task is `409 INVALID_STATUS_TRANSITION`).
+        `claimed`, `retake`, or `submitted` (a preview on an `available` or `approved` task is `409 INVALID_STATUS_TRANSITION`).
         Attaching to a task the principal is not allowed to work on is `403`. A comment can be created in the same step
         with `comment`; that additionally requires `comments:write`.
       security:
@@ -1107,7 +1573,10 @@ paths:
       tags: [Previews]
       operationId: getTaskPreview
       summary: Get one preview, with a fresh signed download URL.
-      security: *tasksRead
+      security:
+        - oidc: [tasks:read]
+        - clientCredentials: [tasks:read]
+        - apiKey: []
       parameters:
         - $ref: "#/components/parameters/TaskId"
         - $ref: "#/components/parameters/PreviewId"
@@ -1168,6 +1637,11 @@ components:
       schema: { type: string, maxLength: 512 }
     ProjectId:
       name: projectId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    EntityId:
+      name: entityId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -1296,7 +1770,7 @@ components:
     # ---------------------------------------------------------- primitives
     TaskStatus:
       type: string
-      enum: [available, claimed, submitted, approved]
+      enum: [available, claimed, retake, submitted, approved]
     Difficulty:
       type: string
       enum: [easy, medium, hard, complex]
@@ -1384,6 +1858,15 @@ components:
         displayName: { type: string, minLength: 1, maxLength: 80, pattern: "^[^\\p{Cc}]+$" }
 
     # ------------------------------------------------------------- catalog
+    TaskCounts:
+      type: object
+      required: [available, claimed, retake, submitted, approved]
+      properties:
+        available: { type: integer, minimum: 0 }
+        claimed: { type: integer, minimum: 0 }
+        retake: { type: integer, minimum: 0 }
+        submitted: { type: integer, minimum: 0 }
+        approved: { type: integer, minimum: 0 }
     Project:
       type: object
       required: [id, slug, name, description, taskCounts, createdAt, updatedAt]
@@ -1395,10 +1878,11 @@ components:
         taskCounts:
           type: object
           description: Number of tasks per status (only tasks the credential can see).
-          required: [available, claimed, submitted, approved]
+          required: [available, claimed, retake, submitted, approved]
           properties:
             available: { type: integer, minimum: 0 }
             claimed: { type: integer, minimum: 0 }
+            retake: { type: integer, minimum: 0 }
             submitted: { type: integer, minimum: 0 }
             approved: { type: integer, minimum: 0 }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -1415,10 +1899,11 @@ components:
         sortOrder: { type: integer, description: Display order within the project (ties broken by number). }
         taskCounts:
           type: object
-          required: [available, claimed, submitted, approved]
+          required: [available, claimed, retake, submitted, approved]
           properties:
             available: { type: integer, minimum: 0 }
             claimed: { type: integer, minimum: 0 }
+            retake: { type: integer, minimum: 0 }
             submitted: { type: integer, minimum: 0 }
             approved: { type: integer, minimum: 0 }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -1427,13 +1912,117 @@ components:
       type: object
       required: [data]
       properties: { data: { $ref: "#/components/schemas/Scene" } }
+    TaskTypeEntity:
+      type: string
+      enum: [shot, asset, sequence]
     TaskType:
       type: object
-      required: [id, name, departmentId]
+      required: [id, name, departmentId, forEntity, grabBoxEnabled]
       properties:
         id: { $ref: "#/components/schemas/TaskTypeId" }
         name: { type: string, examples: ["3D Modelling"] }
         departmentId: { type: [string, "null"], format: uuid }
+        forEntity: { $ref: "#/components/schemas/TaskTypeEntity" }
+        grabBoxEnabled: { type: boolean }
+    EntityType:
+      type: object
+      required: [id, name, allowedParents]
+      properties:
+        id: { type: string, examples: ["character", "shot", "sequence"] }
+        name: { type: string, examples: ["Character"] }
+        allowedParents:
+          type: array
+          items: { type: string }
+    EntitySummary:
+      type: object
+      required: [id, type, name]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string }
+        name: { type: string }
+    Entity:
+      type: object
+      required: [id, projectId, type, name, parentId, description, data, taskCount, taskCounts, version, createdAt, updatedAt, deletedAt]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid }
+        type: { type: string }
+        name: { type: string }
+        parentId: { type: [string, "null"], format: uuid }
+        parent:
+          oneOf:
+            - { $ref: "#/components/schemas/EntitySummary" }
+            - { type: "null" }
+        description: { type: [string, "null"] }
+        data: { type: object, additionalProperties: true }
+        taskCount: { type: integer, minimum: 0 }
+        taskCounts: { $ref: "#/components/schemas/TaskCounts" }
+        version: { type: integer, minimum: 1 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+        deletedAt:
+          oneOf:
+            - { $ref: "#/components/schemas/Timestamp" }
+            - { type: "null" }
+    EntityTombstone:
+      type: object
+      required: [id, projectId, type, name, deletedAt]
+      properties:
+        id: { type: string, format: uuid }
+        projectId: { type: [string, "null"], format: uuid }
+        type: { type: [string, "null"] }
+        name: { type: string }
+        deletedAt: { $ref: "#/components/schemas/Timestamp" }
+    CreateEntityRequest:
+      type: object
+      additionalProperties: false
+      required: [type, name]
+      properties:
+        type: { type: string, minLength: 1, maxLength: 32 }
+        name: { type: string, minLength: 1, maxLength: 160 }
+        parentId: { type: [string, "null"], format: uuid }
+        description: { type: [string, "null"], maxLength: 5000 }
+        data: { type: object, additionalProperties: true }
+    UpdateEntityRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 160 }
+        parentId: { type: [string, "null"], format: uuid }
+        description: { type: [string, "null"], maxLength: 5000 }
+        data: { type: object, additionalProperties: true }
+    CreateEntityTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [taskType]
+      properties:
+        taskType: { $ref: "#/components/schemas/TaskTypeId" }
+        title: { type: string, minLength: 1, maxLength: 255 }
+        key: { type: string, minLength: 1, maxLength: 50 }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        description: { type: [string, "null"], maxLength: 5000 }
+        departmentId: { type: [string, "null"], format: uuid }
+        sceneNumber: { type: [integer, "null"], minimum: 1, maximum: 100000 }
+    EntityTypeList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/EntityType" } }
+    EntityResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/Entity" } }
+    EntityList:
+      type: object
+      required: [data, page]
+      properties:
+        data:
+          type: array
+          items:
+            oneOf:
+              - { $ref: "#/components/schemas/Entity" }
+              - { $ref: "#/components/schemas/EntityTombstone" }
+        page: { $ref: "#/components/schemas/PageInfo" }
     Status:
       type: object
       required: [id, name, description, terminal, transitions]
@@ -1483,6 +2072,8 @@ components:
         - projectId
         - sceneId
         - sceneNumber
+        - entityId
+        - entity
         - title
         - description
         - taskType
@@ -1494,25 +2085,29 @@ components:
         - deadlineAt
         - seniorLockedUntil
         - referenceImages
+        - starterFileName
+        - starterFileUrl
+        - latestReviewNote
         - previewCount
         - commentCount
         - allowedTransitions
+        - allowedActions
         - version
         - createdAt
         - updatedAt
         - deletedAt
       properties:
         id: { type: string, format: uuid }
-        key:
-          {
-            type: string,
-            maxLength: 16,
-            description: "Human-friendly unique code (shot code). Immutable once published.",
-            examples: ["S012-A"]
-          }
+        key: { type: string, maxLength: 50, description: "Human-friendly unique code (shot code).", examples: ["S012-A"] }
         projectId: { type: string, format: uuid }
-        sceneId: { type: string, format: uuid }
-        sceneNumber: { type: integer, minimum: 1, description: Read-only convenience copy of the scene's number. }
+        sceneId: { type: [string, "null"], format: uuid }
+        sceneNumber:
+          { type: [integer, "null"], minimum: 1, description: "Scene number when linked to a scene; null for non-scene entity tasks." }
+        entityId: { type: [string, "null"], format: uuid }
+        entity:
+          oneOf:
+            - { $ref: "#/components/schemas/EntitySummary" }
+            - { type: "null" }
         title: { type: string, maxLength: 80 }
         description: { type: [string, "null"], maxLength: 5000 }
         taskType: { $ref: "#/components/schemas/TaskTypeId" }
@@ -1533,6 +2128,9 @@ components:
           maxItems: 4
           description: Reference images supplied with the task. URLs are short-lived and signed.
           items: { $ref: "#/components/schemas/SignedFile" }
+        starterFileName: { type: [string, "null"] }
+        starterFileUrl: { type: [string, "null"], format: uri }
+        latestReviewNote: { type: [string, "null"] }
         previewCount: { type: integer, minimum: 0 }
         latestPreview:
           oneOf: [{ $ref: "#/components/schemas/Preview" }, { type: "null" }]
@@ -1541,6 +2139,9 @@ components:
           type: array
           description: Transitions this credential could perform now (cheap hint; the server re-checks on write).
           items: { $ref: "#/components/schemas/TaskStatus" }
+        allowedActions:
+          type: array
+          items: { type: string, enum: [claim, assign, release, submit, approve, request-revision] }
         version: { type: integer, minimum: 1, description: "Increments on every change; mirrored by the ETag." }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
@@ -1569,6 +2170,102 @@ components:
           maxLength: 2000
           description: Submission note, release reason or revision feedback (required for revision requests). Plain text.
         onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+    AssignTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [assigneeId]
+      properties:
+        assigneeId: { type: [string, "null"], format: uuid }
+        note: { type: [string, "null"], minLength: 1, maxLength: 2000 }
+        onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+    OptionalNoteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note: { type: [string, "null"], minLength: 1, maxLength: 2000 }
+        reason: { type: [string, "null"], minLength: 1, maxLength: 2000 }
+        onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+    RevisionRequest:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, minLength: 1, maxLength: 2000 }
+        onBehalfOf: { $ref: "#/components/schemas/OnBehalfOf" }
+    PermissionCapabilities:
+      type: object
+      required:
+        - allDepartments
+        - browseDepartment
+        - softLockExempt
+        - canDownload
+        - canUpload
+        - canManageDependencies
+        - canCreateAssets
+        - canManageTags
+        - canAssignAssets
+        - canSetReviewStatus
+        - canDelete
+      properties:
+        allDepartments: { type: boolean }
+        browseDepartment: { type: boolean }
+        softLockExempt: { type: boolean }
+        canDownload: { type: boolean }
+        canUpload: { type: boolean }
+        canManageDependencies: { type: boolean }
+        canCreateAssets: { type: boolean }
+        canManageTags: { type: boolean }
+        canAssignAssets: { type: boolean }
+        canSetReviewStatus: { type: boolean }
+        canDelete: { type: boolean }
+    EffectivePermissions:
+      type: object
+      required:
+        - projectId
+        - userId
+        - username
+        - role
+        - specialties
+        - isActive
+        - isBlacklisted
+        - claSigned
+        - canAct
+        - inheritedDepartments
+        - effectiveDepartments
+        - deniedDepartments
+        - grantCollectionIds
+        - denyCollectionIds
+        - grantAssetIds
+        - denyAssetIds
+        - assignedTaskIds
+        - assignedEntityIds
+        - capabilities
+        - override
+      properties:
+        projectId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        username: { type: string }
+        role: { type: string }
+        specialties: { type: array, items: { type: string } }
+        isActive: { type: boolean }
+        isBlacklisted: { type: boolean }
+        claSigned: { type: boolean }
+        canAct: { type: boolean }
+        inheritedDepartments: { type: array, items: { type: string } }
+        effectiveDepartments: { type: array, items: { type: string } }
+        deniedDepartments: { type: array, items: { type: string } }
+        grantCollectionIds: { type: array, items: { type: string } }
+        denyCollectionIds: { type: array, items: { type: string } }
+        grantAssetIds: { type: array, items: { type: string } }
+        denyAssetIds: { type: array, items: { type: string } }
+        assignedTaskIds: { type: array, items: { type: string, format: uuid } }
+        assignedEntityIds: { type: array, items: { type: string, format: uuid } }
+        capabilities: { $ref: "#/components/schemas/PermissionCapabilities" }
+        override: { type: [object, "null"], additionalProperties: true }
+    EffectivePermissionsResponse:
+      type: object
+      required: [data]
+      properties: { data: { $ref: "#/components/schemas/EffectivePermissions" } }
 
     # ------------------------------------------------------------ comments
     Comment:
@@ -1853,7 +2550,7 @@ components:
         id_token: { type: string, description: "Present for `authorization_code` with `openid`." }
     WebhookEvent:
       type: string
-      enum: [task.status_changed, task.updated, comment.created, preview.attached]
+      enum: [task.status_changed, task.assigned, comment.created, preview.attached, task.updated, entity.updated]
     WebhookCreate:
       type: object
       required: [url, events]

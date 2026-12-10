@@ -245,7 +245,8 @@ export const shotSchema = z
     .object({
         id: uuidSchema,
         roundId: uuidSchema.nullable(),
-        sceneNumber: z.number().int(),
+        entityId: uuidSchema.nullable().optional(),
+        sceneNumber: z.number().int().nullable(),
         shotCode: z.string(),
         title: z.string(),
         description: z.string().nullable(),
@@ -260,8 +261,11 @@ export const shotSchema = z
         deadlineAt: timestampSchema.nullable(),
         seniorPriorityUntil: timestampSchema.nullable(),
         isSeniorLocked: z.boolean(),
+        isRetake: z.boolean().optional(),
         latestSubmission: z.object({ version: z.number().int(), status: z.enum(SubmissionStatus) }).nullable(),
         imageUrls: z.array(z.url()).default([]),
+        starterFileUrl: z.url().nullable().optional(),
+        starterFileName: z.string().nullable().optional(),
         createdAt: timestampSchema,
         updatedAt: timestampSchema
     })
@@ -698,3 +702,123 @@ export const announcementPublishResultSchema = z
     .meta({ id: "AnnouncementPublishResult" });
 
 export type AnnouncementPublishResultDto = z.infer<typeof announcementPublishResultSchema>;
+
+export const projectSummarySchema = z
+    .object({
+        id: uuidSchema,
+        slug: z.string(),
+        name: z.string(),
+        description: z.string().nullable(),
+        createdAt: timestampSchema,
+        updatedAt: timestampSchema
+    })
+    .meta({ id: "ProjectSummary" });
+
+export type ProjectSummaryDto = z.infer<typeof projectSummarySchema>;
+
+export const permissionCapabilitiesSchema = z
+    .object({
+        allDepartments: z.boolean(),
+        browseDepartment: z.boolean(),
+        softLockExempt: z.boolean(),
+        canDownload: z.boolean(),
+        canUpload: z.boolean(),
+        canManageDependencies: z.boolean(),
+        canCreateAssets: z.boolean(),
+        canManageTags: z.boolean(),
+        canAssignAssets: z.boolean(),
+        canSetReviewStatus: z.boolean(),
+        canDelete: z.boolean()
+    })
+    .meta({ id: "PermissionCapabilities" });
+
+export type PermissionCapabilitiesDto = z.infer<typeof permissionCapabilitiesSchema>;
+
+export const permissionOverrideValuesSchema = z
+    .object({
+        allDepartments: z.boolean().nullable().default(null),
+        browseDepartment: z.boolean().nullable().default(null),
+        softLockExempt: z.boolean().nullable().default(null),
+        canDownload: z.boolean().nullable().default(null),
+        canUpload: z.boolean().nullable().default(null),
+        canManageDependencies: z.boolean().nullable().default(null),
+        canCreateAssets: z.boolean().nullable().default(null),
+        canManageTags: z.boolean().nullable().default(null),
+        canAssignAssets: z.boolean().nullable().default(null),
+        canSetReviewStatus: z.boolean().nullable().default(null),
+        canDelete: z.boolean().nullable().default(null),
+        grantDepartments: z.array(z.string()).default([]),
+        denyDepartments: z.array(z.string()).default([]),
+        grantCollectionIds: z.array(z.string()).default([]),
+        denyCollectionIds: z.array(z.string()).default([]),
+        grantAssetIds: z.array(z.string()).default([]),
+        denyAssetIds: z.array(z.string()).default([]),
+        notes: z.string().max(500).nullable().default(null)
+    })
+    .meta({ id: "PermissionOverrideValues" });
+
+export const projectUserPermissionOverrideSchema = permissionOverrideValuesSchema
+    .extend({
+        id: uuidSchema,
+        projectId: uuidSchema,
+        userId: uuidSchema,
+        updatedBy: uuidSchema.nullable(),
+        createdAt: timestampSchema,
+        updatedAt: timestampSchema
+    })
+    .meta({ id: "ProjectUserPermissionOverride" });
+
+export type PermissionOverrideValuesDto = z.infer<typeof permissionOverrideValuesSchema>;
+export type ProjectUserPermissionOverrideDto = z.infer<typeof projectUserPermissionOverrideSchema>;
+
+export const upsertPermissionOverrideSchema = z
+    .object({
+        allDepartments: z.boolean().nullable().optional(),
+        browseDepartment: z.boolean().nullable().optional(),
+        softLockExempt: z.boolean().nullable().optional(),
+        canDownload: z.boolean().nullable().optional(),
+        canUpload: z.boolean().nullable().optional(),
+        canManageDependencies: z.boolean().nullable().optional(),
+        canCreateAssets: z.boolean().nullable().optional(),
+        canManageTags: z.boolean().nullable().optional(),
+        canAssignAssets: z.boolean().nullable().optional(),
+        canSetReviewStatus: z.boolean().nullable().optional(),
+        canDelete: z.boolean().nullable().optional(),
+        grantDepartments: z.array(z.string().min(1).max(64)).max(50).optional(),
+        denyDepartments: z.array(z.string().min(1).max(64)).max(50).optional(),
+        grantCollectionIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+        denyCollectionIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+        grantAssetIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+        denyAssetIds: z.array(z.string().min(1).max(128)).max(200).optional(),
+        notes: z.string().max(500).nullable().optional()
+    })
+    .meta({ id: "UpsertPermissionOverride" });
+
+export type UpsertPermissionOverrideDto = z.infer<typeof upsertPermissionOverrideSchema>;
+
+export const effectivePermissionsSchema = z
+    .object({
+        projectId: uuidSchema,
+        userId: uuidSchema,
+        username: z.string(),
+        role: z.enum(Role),
+        specialties: z.array(z.enum(Specialty)),
+        isActive: z.boolean(),
+        isBlacklisted: z.boolean(),
+        claSigned: z.boolean(),
+        canAct: z.boolean(),
+        inheritedDepartments: z.array(z.string()),
+        effectiveDepartments: z.array(z.string()),
+        deniedDepartments: z.array(z.string()),
+        grantCollectionIds: z.array(z.string()),
+        denyCollectionIds: z.array(z.string()),
+        grantAssetIds: z.array(z.string()),
+        denyAssetIds: z.array(z.string()),
+        assignedTaskIds: z.array(uuidSchema),
+        assignedEntityIds: z.array(uuidSchema),
+        capabilities: permissionCapabilitiesSchema,
+        override: projectUserPermissionOverrideSchema.nullable()
+    })
+    .meta({ id: "EffectivePermissions" });
+
+export type EffectivePermissionsDto = z.infer<typeof effectivePermissionsSchema>;

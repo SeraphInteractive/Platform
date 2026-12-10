@@ -1,10 +1,12 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ShotStatus } from "@platform/contracts";
+import { ShotStatus, SubmissionStatus, TaskStatus } from "@platform/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseServerSentEvents } from "../src/Api/NotificationConsumer.js";
 import { loadBotConfiguration } from "../src/Configuration/BotConfiguration.js";
+import { forumTagNames } from "../src/Services/ServerProvisioner.js";
+import { forumStatusOf } from "../src/Services/TaskForum.js";
 import { ChannelPurpose, SettingsStore } from "../src/State/SettingsStore.js";
 import { WarningStore } from "../src/State/WarningStore.js";
 
@@ -36,14 +38,16 @@ describe("settings store", () => {
         await store.load();
         await store.update((settings) => {
             settings.channels[ChannelPurpose.Telemetry] = "100000000000000001";
-            settings.forumTags[ShotStatus.Claimed] = "100000000000000002";
+            settings.forumTags[TaskStatus.Claimed] = "100000000000000002";
+            settings.forumTags[TaskStatus.Retake] = "100000000000000004";
             settings.notificationCursor = "17-0";
             settings.rulesMessageId = "100000000000000003";
         });
         const reloaded = new SettingsStore(directory);
         await reloaded.load();
         expect(reloaded.channel(ChannelPurpose.Telemetry)).toBe("100000000000000001");
-        expect(reloaded.forumTag(ShotStatus.Claimed)).toBe("100000000000000002");
+        expect(reloaded.forumTag(TaskStatus.Claimed)).toBe("100000000000000002");
+        expect(reloaded.forumTag(TaskStatus.Retake)).toBe("100000000000000004");
         expect(reloaded.notificationCursor).toBe("17-0");
         expect(reloaded.rulesMessageId).toBe("100000000000000003");
         expect(JSON.parse(await readFile(join(directory, "settings.json"), "utf8"))).toMatchObject({
@@ -196,5 +200,32 @@ describe("configuration", () => {
         expect(config.telemetryWebhookUrl).toBe("https://discord.com/api/webhooks/2/telemetry-token");
         expect(config.moderationLogsWebhookUrl).toBe("https://discord.com/api/webhooks/3/mod-token");
         expect(config.rulesWebhookUrl).toBe("https://discord.com/api/webhooks/4/rules-token");
+    });
+});
+
+describe("task forum status tags", () => {
+    it("exposes Retake in forumTagNames and resolves retake state for revision requests", () => {
+        expect(forumTagNames[TaskStatus.Retake]).toBe("Retake");
+        expect(
+            forumStatusOf({
+                status: ShotStatus.Claimed,
+                isRetake: true,
+                latestSubmission: { version: 1, status: SubmissionStatus.RevisionRequested }
+            })
+        ).toBe(TaskStatus.Retake);
+        expect(
+            forumStatusOf({
+                status: ShotStatus.Claimed,
+                isRetake: false,
+                latestSubmission: { version: 1, status: SubmissionStatus.RevisionRequested }
+            })
+        ).toBe(TaskStatus.Claimed);
+        expect(
+            forumStatusOf({
+                status: ShotStatus.Available,
+                isRetake: undefined,
+                latestSubmission: { version: 1, status: SubmissionStatus.RevisionRequested }
+            })
+        ).toBe(TaskStatus.Available);
     });
 });

@@ -48,7 +48,7 @@ export function shotReferenceOf(
         id: shot.id,
         code: shot.shotCode,
         title: shot.title,
-        sceneNumber: shot.sceneNumber,
+        sceneNumber: shot.sceneNumber ?? null,
         difficulty: shot.difficultyTier,
         shotType: shot.shotType,
         departmentId: shot.departmentId ?? null

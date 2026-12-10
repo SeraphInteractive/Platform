@@ -239,6 +239,27 @@
       "when": 1796458849886,
       "tag": "0033_external_api",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796910195389,
+      "tag": "0034_sweet_lilith",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796910244546,
+      "tag": "0035_remap_roles_and_sync_entities",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796920213081,
+      "tag": "0036_remove_episode_entity_type",
+      "breakpoints": true
     }
   ]
 }

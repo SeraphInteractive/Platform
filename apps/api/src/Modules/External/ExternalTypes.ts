@@ -6,6 +6,7 @@ export const externalScopes = [
     "tasks:read",
     "tasks:write",
     "tasks:review",
+    "entities:write",
     "comments:write",
     "files:write",
     "offline_access"
@@ -16,8 +17,10 @@ export type ExternalScope = (typeof externalScopes)[number];
 /** Scopes that may be granted to machine credentials (no refresh tokens without a user). */
 export const machineScopes: readonly ExternalScope[] = externalScopes.filter((scope) => scope !== "offline_access");
 
-/** Scopes an External Developer may give their own sandbox clients. Review stays with real staff. */
-export const developerScopes: readonly ExternalScope[] = machineScopes.filter((scope) => scope !== "tasks:review");
+/** Scopes an External Developer may give their own sandbox clients. Review and entity writes stay with staff. */
+export const developerScopes: readonly ExternalScope[] = machineScopes.filter(
+    (scope) => scope !== "tasks:review" && scope !== "entities:write"
+);
 
 export function isExternalScope(value: string): value is ExternalScope {
     return (externalScopes as readonly string[]).includes(value);

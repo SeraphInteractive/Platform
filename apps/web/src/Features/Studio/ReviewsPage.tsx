@@ -1,14 +1,6 @@
 "use client";
 
-import {
-    fieldRules,
-    problemOf,
-    ReviewDecision,
-    type ReviewQueueItemDto,
-    Role,
-    SubmissionStatus,
-    textLimits
-} from "@platform/contracts";
+import { fieldRules, problemOf, ReviewDecision, type ReviewQueueItemDto, Role, SubmissionStatus, textLimits } from "@platform/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FolderOpen } from "lucide-react";
 import type { Route } from "next";

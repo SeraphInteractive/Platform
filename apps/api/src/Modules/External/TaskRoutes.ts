@@ -7,6 +7,7 @@ import { csvStrings, cursorQuery, limitQuery, runIdempotent, taskEtag, weakEtag 
 import {
     commentSchema,
     difficultySchema,
+    idempotencyKeyHeaderSchema,
     onBehalfOfSchema,
     pageInfoSchema,
     plainTextSchema,
@@ -41,8 +42,9 @@ const listQuery = z.object({
     cursor: cursorQuery,
     projectId: csvStrings.pipe(z.array(z.uuid()).max(20)).optional(),
     departmentId: csvStrings.pipe(z.array(z.uuid()).max(20)).optional(),
+    entityId: csvStrings.pipe(z.array(z.uuid()).max(20)).optional(),
     taskType: csvStrings.pipe(z.array(taskTypeIdSchema).max(20)).optional(),
-    status: csvStrings.pipe(z.array(taskStatusSchema).max(4)).optional(),
+    status: csvStrings.pipe(z.array(taskStatusSchema).max(5)).optional(),
     difficulty: csvStrings.pipe(z.array(difficultySchema).max(4)).optional(),
     sceneId: csvStrings.pipe(z.array(z.uuid()).max(50)).optional(),
     scene: csvStrings.pipe(z.array(z.coerce.number().int().min(1).max(100_000)).max(50)).optional(),
@@ -58,6 +60,23 @@ const statusBody = z.strictObject({
     status: taskStatusSchema,
     assigneeId: z.uuid().optional(),
     note: plainTextSchema(2000).optional(),
+    onBehalfOf: onBehalfOfSchema.optional()
+});
+
+const assignBody = z.strictObject({
+    assigneeId: z.uuid().nullable(),
+    note: plainTextSchema(2000).nullable().optional(),
+    onBehalfOf: onBehalfOfSchema.optional()
+});
+
+const optionalNoteBody = z.strictObject({
+    note: plainTextSchema(2000).nullable().optional(),
+    reason: plainTextSchema(2000).nullable().optional(),
+    onBehalfOf: onBehalfOfSchema.optional()
+});
+
+const revisionBody = z.strictObject({
+    note: plainTextSchema(2000),
     onBehalfOf: onBehalfOfSchema.optional()
 });
 
@@ -136,6 +155,156 @@ export const taskRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> =
                     type: "task",
                     id: task.id
                 });
+                return { status: 200, body: { data: task } };
+            });
+            void reply.header("ETag", taskEtag(body.data.version));
+            return body;
+        }
+    );
+
+    application.post(
+        "/tasks/:taskId/claim",
+        {
+            preHandler: requireScopes("tasks:write"),
+            schema: {
+                tags: tag,
+                summary: "Claim an available task for the authenticated user.",
+                headers: idempotencyKeyHeaderSchema,
+                params: z.object({ taskId: taskRef }),
+                response: { 200: z.object({ data: taskSchema }), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            const body = await runIdempotent(services, request, reply, async () => {
+                const task = await external.tasks.claimAction(principal, request.params.taskId, request);
+                await services.externalAudit.record(principal, "task.claim", request, { type: "task", id: task.id });
+                return { status: 200, body: { data: task } };
+            });
+            void reply.header("ETag", taskEtag(body.data.version));
+            return body;
+        }
+    );
+
+    application.post(
+        "/tasks/:taskId/assign",
+        {
+            preHandler: requireScopes("tasks:write"),
+            schema: {
+                tags: tag,
+                summary: "Assign, reassign, or unassign a task (supervisors, admins, or integration credentials).",
+                headers: idempotencyKeyHeaderSchema,
+                params: z.object({ taskId: taskRef }),
+                body: assignBody,
+                response: { 200: z.object({ data: taskSchema }), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            const body = await runIdempotent(services, request, reply, async () => {
+                const task = await external.tasks.assignAction(principal, request.params.taskId, request.body, request);
+                await services.externalAudit.record(principal, "task.assign", request, { type: "task", id: task.id });
+                return { status: 200, body: { data: task } };
+            });
+            void reply.header("ETag", taskEtag(body.data.version));
+            return body;
+        }
+    );
+
+    application.post(
+        "/tasks/:taskId/release",
+        {
+            preHandler: requireScopes("tasks:write"),
+            schema: {
+                tags: tag,
+                summary: "Release a claimed task back to the available pool.",
+                headers: idempotencyKeyHeaderSchema,
+                params: z.object({ taskId: taskRef }),
+                body: optionalNoteBody.nullish(),
+                response: { 200: z.object({ data: taskSchema }), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            const body = await runIdempotent(services, request, reply, async () => {
+                const note = request.body?.note ?? request.body?.reason ?? null;
+                const task = await external.tasks.releaseAction(principal, request.params.taskId, note, request);
+                await services.externalAudit.record(principal, "task.release", request, { type: "task", id: task.id });
+                return { status: 200, body: { data: task } };
+            });
+            void reply.header("ETag", taskEtag(body.data.version));
+            return body;
+        }
+    );
+
+    application.post(
+        "/tasks/:taskId/submit",
+        {
+            preHandler: requireScopes("tasks:write"),
+            schema: {
+                tags: tag,
+                summary: "Submit a claimed task for supervisor review (requires an attached video preview).",
+                headers: idempotencyKeyHeaderSchema,
+                params: z.object({ taskId: taskRef }),
+                body: optionalNoteBody.nullish(),
+                response: { 200: z.object({ data: taskSchema }), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            const body = await runIdempotent(services, request, reply, async () => {
+                const task = await external.tasks.submitAction(principal, request.params.taskId, request.body?.note ?? null, request);
+                await services.externalAudit.record(principal, "task.submit", request, { type: "task", id: task.id });
+                return { status: 200, body: { data: task } };
+            });
+            void reply.header("ETag", taskEtag(body.data.version));
+            return body;
+        }
+    );
+
+    application.post(
+        "/tasks/:taskId/approve",
+        {
+            preHandler: requireScopes("tasks:write", "tasks:review"),
+            schema: {
+                tags: tag,
+                summary: "Approve a submitted task.",
+                headers: idempotencyKeyHeaderSchema,
+                params: z.object({ taskId: taskRef }),
+                body: optionalNoteBody.nullish(),
+                response: { 200: z.object({ data: taskSchema }), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            const body = await runIdempotent(services, request, reply, async () => {
+                const task = await external.tasks.approveAction(principal, request.params.taskId, request.body?.note ?? null, request);
+                await services.externalAudit.record(principal, "task.approve", request, { type: "task", id: task.id });
+                return { status: 200, body: { data: task } };
+            });
+            void reply.header("ETag", taskEtag(body.data.version));
+            return body;
+        }
+    );
+
+    application.post(
+        "/tasks/:taskId/request-revision",
+        {
+            preHandler: requireScopes("tasks:write", "tasks:review"),
+            schema: {
+                tags: tag,
+                summary: "Send a submitted task back for revision with a required note.",
+                headers: idempotencyKeyHeaderSchema,
+                params: z.object({ taskId: taskRef }),
+                body: revisionBody,
+                response: { 200: z.object({ data: taskSchema }), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            const body = await runIdempotent(services, request, reply, async () => {
+                const task = await external.tasks.requestRevisionAction(principal, request.params.taskId, request.body.note, request);
+                await services.externalAudit.record(principal, "task.request_revision", request, { type: "task", id: task.id });
                 return { status: 200, body: { data: task } };
             });
             void reply.header("ETag", taskEtag(body.data.version));

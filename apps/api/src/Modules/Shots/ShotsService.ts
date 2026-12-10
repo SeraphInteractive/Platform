@@ -1,5 +1,13 @@
-import { ShotType, shotTypeRequiredSpecialties, shotTypeToDepartment, specialtyLabel } from "@platform/contracts";
-import { and, asc, count, desc, eq, inArray, lt, type SQL } from "drizzle-orm";
+import {
+    grabBoxShotTypes,
+    isGrabBoxShotType,
+    ShotType,
+    shotTypeRequiredSpecialties,
+    shotTypeToDepartment,
+    specialtyLabel
+} from "@platform/contracts";
+import { randomUUID } from "node:crypto";
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { StorageConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import {
@@ -14,7 +22,7 @@ import {
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { AuthenticatedUser } from "../../Common/Security/Principal.js";
 import { sha256Hex } from "../../Common/Security/Secrets.js";
-import { DeliverableKind, type DifficultyTier, ShotStatus } from "../../Domain/Enums.js";
+import { DeliverableKind, type DifficultyTier, ShotStatus, SubmissionStatus } from "../../Domain/Enums.js";
 import { hasAtLeast, rankOf, Role } from "../../Domain/Roles.js";
 import type { KeyValueStore } from "../../Infrastructure/Cache/KeyValueStore.js";
 import { isUniqueViolation, type Database, type Transaction } from "../../Infrastructure/Database/Database.js";
@@ -52,6 +60,7 @@ export interface ShotListQuery extends PaginationQuery {
     readonly status?: ShotStatus;
     readonly shotType?: ShotType;
     readonly departmentId?: string;
+    readonly includeInternal?: boolean;
 }
 
 export interface ShotListItem {
@@ -59,7 +68,22 @@ export interface ShotListItem {
     readonly claimer: UserSummaryRecord | null;
     readonly creator?: UserSummaryRecord | null;
     readonly latestSubmission: Pick<SubmissionRecord, "version" | "status"> | null;
+    readonly isRetake: boolean;
     readonly isSeniorLocked: boolean;
+    readonly starterFileUrl?: string | null;
+}
+
+function isRetakeSubmission(
+    shot: Pick<ShotRecord, "status" | "claimedBy" | "claimedAt">,
+    latest: Pick<SubmissionRecord, "status" | "contributorId" | "createdAt"> | undefined
+): boolean {
+    return (
+        shot.status === ShotStatus.Claimed &&
+        latest !== undefined &&
+        latest.status === SubmissionStatus.RevisionRequested &&
+        latest.contributorId === shot.claimedBy &&
+        (shot.claimedAt === null || latest.createdAt.getTime() >= shot.claimedAt.getTime())
+    );
 }
 
 export interface SubmissionView {
@@ -86,6 +110,8 @@ export interface CreateShotInput {
     readonly shotType?: ShotType;
     readonly departmentId?: string | null;
     readonly imageKeys?: readonly string[];
+    readonly starterFileKey?: string | null;
+    readonly starterFileName?: string | null;
 }
 
 export interface UpdateShotInput {
@@ -98,6 +124,8 @@ export interface UpdateShotInput {
     readonly shotType?: ShotType;
     readonly departmentId?: string | null;
     readonly imageKeys?: readonly string[];
+    readonly starterFileKey?: string | null;
+    readonly starterFileName?: string | null;
 }
 
 export interface DeliverableUploadInput {
@@ -166,6 +194,10 @@ export class ShotsService {
 
     public async list(query: ShotListQuery, viewer: AuthenticatedUser | null): Promise<Page<ShotListItem>> {
         const conditions: SQL[] = [];
+        if (query.includeInternal !== true) {
+            conditions.push(inArray(shots.shotType, [...grabBoxShotTypes]));
+            conditions.push(isNotNull(shots.sceneNumber));
+        }
         if (query.sceneNumber !== undefined) {
             conditions.push(eq(shots.sceneNumber, query.sceneNumber));
         }
@@ -204,23 +236,32 @@ export class ShotsService {
                       .selectDistinctOn([submissions.shotId], {
                           shotId: submissions.shotId,
                           version: submissions.version,
-                          status: submissions.status
+                          status: submissions.status,
+                          contributorId: submissions.contributorId,
+                          createdAt: submissions.createdAt
                       })
                       .from(submissions)
                       .where(inArray(submissions.shotId, shotIds))
                       .orderBy(submissions.shotId, desc(submissions.version))
         ]);
-        const latestByShot = new Map(latest.map((row) => [row.shotId, { version: row.version, status: row.status }]));
+        const latestByShot = new Map(latest.map((row) => [row.shotId, row]));
         const now = new Date();
 
         return createPage(
-            rows.map((row) => ({
-                shot: row.shot,
-                claimer: row.claimer,
-                creator: row.creator?.id === null ? null : row.creator,
-                latestSubmission: latestByShot.get(row.shot.id) ?? null,
-                isSeniorLocked: this.isSeniorLocked(row.shot, viewer, now)
-            })),
+            await Promise.all(
+                rows.map(async (row) => {
+                    const latestRow = latestByShot.get(row.shot.id);
+                    return {
+                        shot: row.shot,
+                        claimer: row.claimer,
+                        creator: row.creator?.id === null ? null : row.creator,
+                        latestSubmission: latestRow === undefined ? null : { version: latestRow.version, status: latestRow.status },
+                        isRetake: isRetakeSubmission(row.shot, latestRow),
+                        isSeniorLocked: this.isSeniorLocked(row.shot, viewer, now),
+                        starterFileUrl: await this.starterDownloadUrl(row.shot, viewer)
+                    };
+                })
+            ),
             totals[0]?.total ?? 0,
             query
         );
@@ -280,7 +321,9 @@ export class ShotsService {
                 submissionRows[0] === undefined
                     ? null
                     : { version: submissionRows[0].submission.version, status: submissionRows[0].submission.status },
+            isRetake: isRetakeSubmission(row.shot, submissionRows[0]?.submission),
             isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date()),
+            starterFileUrl: await this.starterDownloadUrl(row.shot, viewer),
             submissions: views
         };
     }
@@ -296,12 +339,25 @@ export class ShotsService {
         if (row === undefined) {
             throw new NotFoundError("Shot");
         }
+        const [latestRow] = await this.database
+            .select({
+                version: submissions.version,
+                status: submissions.status,
+                contributorId: submissions.contributorId,
+                createdAt: submissions.createdAt
+            })
+            .from(submissions)
+            .where(eq(submissions.shotId, row.shot.id))
+            .orderBy(desc(submissions.version))
+            .limit(1);
         return {
             shot: row.shot,
             claimer: row.claimer,
             creator: row.creator?.id === null ? null : row.creator,
-            latestSubmission: null,
-            isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date())
+            latestSubmission: latestRow === undefined ? null : { version: latestRow.version, status: latestRow.status },
+            isRetake: isRetakeSubmission(row.shot, latestRow),
+            isSeniorLocked: this.isSeniorLocked(row.shot, viewer, new Date()),
+            starterFileUrl: await this.starterDownloadUrl(row.shot, viewer)
         };
     }
 
@@ -310,6 +366,11 @@ export class ShotsService {
             await this.requireRound(input.roundId);
         }
         const shotType = input.shotType ?? ShotType.Animation;
+        if (!isGrabBoxShotType(shotType)) {
+            throw new UnprocessableError("Internal post-production task types cannot be created in Grab-box.", ErrorCode.ValidationFailed, [
+                { path: "body.shotType", message: "internal task types are managed via Clustta / external API" }
+            ]);
+        }
         const dept = await this.getDepartmentForShot(this.database, input.departmentId ?? null, shotType);
         const departmentId = dept?.id ?? input.departmentId ?? null;
 
@@ -320,6 +381,7 @@ export class ShotsService {
             }
         }
 
+        const starter = await this.validateStarterKey(input.starterFileKey ?? null, input.starterFileName ?? null);
         const seniorPriorityUntil = input.seniorPriorityHours > 0 ? new Date(Date.now() + input.seniorPriorityHours * 3_600_000) : null;
         try {
             const [shot] = await this.database
@@ -335,7 +397,9 @@ export class ShotsService {
                     departmentId,
                     createdBy: creator?.id ?? null,
                     seniorPriorityUntil,
-                    imageKeys: input.imageKeys === undefined ? [] : [...input.imageKeys]
+                    imageKeys: input.imageKeys === undefined ? [] : [...input.imageKeys],
+                    starterFileKey: starter.key,
+                    starterFileName: starter.fileName
                 })
                 .returning();
             if (shot === undefined) {
@@ -358,6 +422,14 @@ export class ShotsService {
             throw new NotFoundError("Shot");
         }
 
+        if (input.shotType !== undefined && !isGrabBoxShotType(input.shotType)) {
+            throw new UnprocessableError(
+                "Internal post-production task types cannot be assigned in Grab-box.",
+                ErrorCode.ValidationFailed,
+                [{ path: "body.shotType", message: "internal task types are managed via Clustta / external API" }]
+            );
+        }
+
         let nextDepartmentId: string | null | undefined = input.departmentId;
         if (updater !== undefined && !hasAtLeast(updater.role, Role.Admin)) {
             const currentDept = await this.getDepartmentForShot(this.database, existing.departmentId, existing.shotType);
@@ -378,6 +450,11 @@ export class ShotsService {
             }
         }
 
+        const starter =
+            input.starterFileKey === undefined
+                ? undefined
+                : await this.validateStarterKey(input.starterFileKey, input.starterFileName ?? null);
+
         const values: Partial<typeof shots.$inferInsert> = {
             ...(input.roundId !== undefined ? { roundId: input.roundId } : {}),
             ...(input.sceneNumber !== undefined ? { sceneNumber: input.sceneNumber } : {}),
@@ -387,7 +464,8 @@ export class ShotsService {
             ...(input.difficultyTier !== undefined ? { difficultyTier: input.difficultyTier } : {}),
             ...(input.shotType !== undefined ? { shotType: input.shotType } : {}),
             ...(nextDepartmentId !== undefined ? { departmentId: nextDepartmentId } : {}),
-            ...(input.imageKeys !== undefined ? { imageKeys: [...input.imageKeys] } : {})
+            ...(input.imageKeys !== undefined ? { imageKeys: [...input.imageKeys] } : {}),
+            ...(starter !== undefined ? { starterFileKey: starter.key, starterFileName: starter.fileName } : {})
         };
         try {
             const [shot] = await this.database.update(shots).set(values).where(eq(shots.id, shotId)).returning();
@@ -406,21 +484,24 @@ export class ShotsService {
         if (deleted === undefined) {
             throw new NotFoundError("Shot");
         }
-        if (deleted.imageKeys && deleted.imageKeys.length > 0) {
-            // hold orphaned media for 48h recovery buffer before bucket prune
-            const scheduledDeleteAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-            await this.database.insert(deletedStorageObjects).values(
-                deleted.imageKeys.map((key) => ({
-                    bucket: StorageBucket.Media,
-                    objectKey: key,
-                    scheduledDeleteAt
-                }))
-            );
+        const scheduledDeleteAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+        const orphanedObjects = [
+            ...(deleted.imageKeys ?? []).map((key) => ({ bucket: StorageBucket.Media, objectKey: key, scheduledDeleteAt })),
+            ...(deleted.starterFileKey === null
+                ? []
+                : [{ bucket: StorageBucket.Deliverables, objectKey: deleted.starterFileKey, scheduledDeleteAt }])
+        ];
+        if (orphanedObjects.length > 0) {
+            await this.database.insert(deletedStorageObjects).values(orphanedObjects);
         }
         this.notifier.notify({ type: NotificationType.ShotDeleted, shot: shotReferenceOf(deleted) });
     }
 
-    public async claim(user: AuthenticatedUser, shotId: string): Promise<ShotRecord> {
+    public async claim(
+        user: AuthenticatedUser,
+        shotId: string,
+        options: { readonly allowInternal?: boolean; readonly bypassSeniorLock?: boolean } = {}
+    ): Promise<ShotRecord> {
         if (user.isBlacklisted) {
             throw new ForbiddenError("Your account cannot claim tasks.", ErrorCode.UserBlacklisted);
         }
@@ -446,6 +527,12 @@ export class ShotsService {
                     );
                 }
                 const shot = await this.lockShot(transaction, shotId);
+                if (options.allowInternal !== true && (!isGrabBoxShotType(shot.shotType) || shot.sceneNumber === null)) {
+                    throw new ConflictError(
+                        "Internal department tasks are assigned via Clustta rather than claimed in Grab-box.",
+                        ErrorCode.ShotUnavailable
+                    );
+                }
                 if (shot.status !== ShotStatus.Available) {
                     throw new ConflictError(`Shot ${shot.shotCode} is ${shot.status} and cannot be claimed.`, ErrorCode.ShotUnavailable);
                 }
@@ -465,7 +552,7 @@ export class ShotsService {
                         );
                     }
                 }
-                if (this.isSeniorLocked(shot, user, now) && shot.seniorPriorityUntil !== null) {
+                if (options.bypassSeniorLock !== true && this.isSeniorLocked(shot, user, now) && shot.seniorPriorityUntil !== null) {
                     const hours = Math.ceil((shot.seniorPriorityUntil.getTime() - now.getTime()) / 3_600_000);
                     throw new ForbiddenError(
                         `This shot is reserved for senior contributors for another ${hours} hour(s).`,
@@ -819,6 +906,61 @@ export class ShotsService {
             await this.database.delete(deletedStorageObjects).where(inArray(deletedStorageObjects.id, purgedIds));
         }
         return purgedIds.length;
+    }
+
+    public async createStarterUpload(fileName: string, contentType: string, sizeBytes: number): Promise<PresignedUpload> {
+        if (!this.storage.isEnabled(StorageBucket.Deliverables)) {
+            throw new ServiceUnavailableError("Deliverable uploads are not configured on this server.");
+        }
+        if (!deliverableContentTypes[DeliverableKind.Blend].includes(contentType)) {
+            throw new UnprocessableError(
+                `contentType must be one of ${deliverableContentTypes[DeliverableKind.Blend].join(", ")}.`,
+                ErrorCode.UnsupportedMediaType,
+                [{ path: "body.contentType", message: "unsupported starter file content type" }]
+            );
+        }
+        const safeName = sanitizeFileName(fileName, DeliverableKind.Blend);
+        const hardMaxBytes = this.storageConfiguration.deliverableMaxBytes;
+        if (sizeBytes > hardMaxBytes) {
+            const maxMb = Math.round(hardMaxBytes / (1024 * 1024));
+            throw new ApplicationError(413, ErrorCode.PayloadTooLarge, `Starter file exceeds maximum allowed size (${maxMb} MB).`);
+        }
+        const key = `Project Stairway/Starters/${randomUUID()}/${safeName}`;
+        return this.storage.createUpload(StorageBucket.Deliverables, key, contentType, sizeBytes);
+    }
+
+    private async validateStarterKey(
+        key: string | null,
+        explicitName: string | null
+    ): Promise<{ key: string | null; fileName: string | null }> {
+        if (key === null) {
+            return { key: null, fileName: null };
+        }
+        if (!key.startsWith("Project Stairway/Starters/")) {
+            throw new UnprocessableError("Starter file key is invalid.", ErrorCode.UploadMissing, [
+                { path: "body.starterFileKey", message: "must reference a valid starter upload" }
+            ]);
+        }
+        const meta = await this.storage.getMetadata(StorageBucket.Deliverables, key);
+        if (meta === null) {
+            throw new UnprocessableError("Starter file upload was not found in storage.", ErrorCode.UploadMissing, [
+                { path: "body.starterFileKey", message: "upload missing" }
+            ]);
+        }
+        const fallbackName = key.slice(key.lastIndexOf("/") + 1);
+        const fileName = sanitizeFileName(explicitName ?? fallbackName, DeliverableKind.Blend);
+        return { key, fileName };
+    }
+
+    private async starterDownloadUrl(shot: ShotRecord, viewer: AuthenticatedUser | null): Promise<string | null> {
+        if (shot.starterFileKey === null || !this.storage.isEnabled(StorageBucket.Deliverables) || viewer === null) {
+            return null;
+        }
+        const canDownload = hasAtLeast(viewer.role, Role.Supervisor) || shot.claimedBy === viewer.id;
+        if (!canDownload) {
+            return null;
+        }
+        return this.storage.createDownloadUrl(StorageBucket.Deliverables, shot.starterFileKey);
     }
 
     private isSeniorLocked(shot: ShotRecord, viewer: AuthenticatedUser | null, now: Date): boolean {

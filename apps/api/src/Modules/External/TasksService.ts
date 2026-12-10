@@ -1,3 +1,4 @@
+import { shotTypeRequiredSpecialties } from "@platform/contracts";
 import { and, desc, eq, gte, ilike, inArray, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import type { FastifyRequest } from "fastify";
 import {
@@ -10,10 +11,21 @@ import {
 } from "../../Common/Errors/ApplicationError.js";
 import type { AuthenticatedUser } from "../../Common/Security/Principal.js";
 import { actorOfUser } from "../../Common/Security/Principal.js";
-import { ReviewDecision, ShotStatus, SubmissionStatus, type DifficultyTier, type ShotType } from "../../Domain/Enums.js";
+import { ReviewDecision, ShotStatus, SubmissionStatus, TaskStatus, type DifficultyTier, type ShotType } from "../../Domain/Enums.js";
+import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import type { KeyValueStore } from "../../Infrastructure/Cache/KeyValueStore.js";
-import type { Database } from "../../Infrastructure/Database/Database.js";
-import { shotTombstones, shots, submissions, taskPreviews, users, type ShotRecord } from "../../Infrastructure/Database/Schema.js";
+import { isUniqueViolation, type Database } from "../../Infrastructure/Database/Database.js";
+import {
+    departments,
+    shotTombstones,
+    shots,
+    submissions,
+    taskPreviews,
+    users,
+    type ShotRecord
+} from "../../Infrastructure/Database/Schema.js";
+import { NotificationType, shotReferenceOf } from "../../Infrastructure/Notifications/Notification.js";
+import { tierDaysOf } from "../Shots/DeliverablePolicy.js";
 import type { ReviewsService } from "../Shots/ReviewsService.js";
 import { deliverableOwnerCacheKey, deliverableOwnerTtlSeconds, type ShotsService } from "../Shots/ShotsService.js";
 import type { CursorCodec } from "./Cursor.js";
@@ -21,7 +33,9 @@ import type { ExternalEventTap } from "./ExternalEventTap.js";
 import { assertScopes, assertShotVisible, requireUserCredential, visibleShotsFilter } from "./ExternalGuards.js";
 import { checkIfMatch, escapeLike, uuidPattern, type Paged } from "./ExternalHttp.js";
 import type { ExternalPresenter, TaskView } from "./ExternalPresenter.js";
+import { effectiveTaskStatusOf, effectiveTaskStatusSql } from "./ExternalTaskStatus.js";
 import type { ExternalPrincipal } from "./ExternalTypes.js";
+import type { WebhooksService } from "./WebhooksService.js";
 
 export interface TaskTombstone {
     readonly id: string;
@@ -36,8 +50,9 @@ export interface TaskListQuery {
     readonly cursor?: string | undefined;
     readonly projectId?: readonly string[] | undefined;
     readonly departmentId?: readonly string[] | undefined;
+    readonly entityId?: readonly string[] | undefined;
     readonly taskType?: readonly ShotType[] | undefined;
-    readonly status?: readonly ShotStatus[] | undefined;
+    readonly status?: readonly TaskStatus[] | undefined;
     readonly difficulty?: readonly DifficultyTier[] | undefined;
     readonly sceneId?: readonly string[] | undefined;
     readonly scene?: readonly number[] | undefined;
@@ -50,9 +65,14 @@ export interface TaskListQuery {
 }
 
 export interface SetStatusInput {
-    readonly status: ShotStatus;
+    readonly status: TaskStatus;
     readonly assigneeId?: string | undefined;
     readonly note?: string | undefined;
+}
+
+export interface AssignTaskInput {
+    readonly assigneeId: string | null;
+    readonly note?: string | null | undefined;
 }
 
 interface KeyColumn {
@@ -90,8 +110,12 @@ function sortPlanOf(sort: string): SortPlan {
         case "scene":
             return {
                 descending,
-                columns: [{ expr: sql`${shots.sceneNumber}`, cast: "int" }, { expr: sql`${shots.shotCode}`, cast: "text" }, idColumn],
-                valueOf: (row, index) => [row.shot.sceneNumber, row.shot.shotCode, row.shot.id][index] ?? ""
+                columns: [
+                    { expr: sql`coalesce(${shots.sceneNumber}, 0)`, cast: "int" },
+                    { expr: sql`${shots.shotCode}`, cast: "text" },
+                    idColumn
+                ],
+                valueOf: (row, index) => [row.shot.sceneNumber ?? 0, row.shot.shotCode, row.shot.id][index] ?? ""
             };
         case "key":
             return {
@@ -146,7 +170,8 @@ export class TasksService {
         private readonly reviewsService: ReviewsService,
         private readonly presenter: ExternalPresenter,
         private readonly cursors: CursorCodec,
-        private readonly eventTap: ExternalEventTap | undefined
+        private readonly eventTap: ExternalEventTap | undefined,
+        private readonly webhooks?: WebhooksService
     ) {}
 
     public async list(principal: ExternalPrincipal, query: TaskListQuery): Promise<Paged<TaskView | TaskTombstone>> {
@@ -174,6 +199,7 @@ export class TasksService {
             includeDeleted,
             query.projectId ?? null,
             query.departmentId ?? null,
+            query.entityId ?? null,
             query.taskType ?? null,
             query.status ?? null,
             query.difficulty ?? null,
@@ -202,8 +228,9 @@ export class TasksService {
             visibleShotsFilter(principal),
             query.projectId === undefined ? undefined : inArray(shots.projectId, [...query.projectId]),
             query.departmentId === undefined ? undefined : inArray(shots.departmentId, [...query.departmentId]),
+            query.entityId === undefined ? undefined : inArray(shots.entityId, [...query.entityId]),
             query.taskType === undefined ? undefined : inArray(shots.shotType, [...query.taskType]),
-            query.status === undefined ? undefined : inArray(shots.status, [...query.status]),
+            query.status === undefined ? undefined : inArray(effectiveTaskStatusSql(), [...query.status]),
             query.difficulty === undefined ? undefined : inArray(shots.difficultyTier, [...query.difficulty]),
             query.sceneId === undefined ? undefined : inArray(shots.sceneId, [...query.sceneId]),
             query.scene === undefined ? undefined : inArray(shots.sceneNumber, [...query.scene]),
@@ -335,19 +362,39 @@ export class TasksService {
         request: FastifyRequest
     ): Promise<TaskView> {
         const shot = await this.requireShot(principal, reference);
+        const [latest] = await this.database
+            .select({
+                status: submissions.status,
+                contributorId: submissions.contributorId,
+                createdAt: submissions.createdAt
+            })
+            .from(submissions)
+            .where(eq(submissions.shotId, shot.id))
+            .orderBy(desc(submissions.version))
+            .limit(1);
+        const currentStatus = effectiveTaskStatusOf(shot, latest ?? null);
         const target = input.status;
         const sameAssignee =
-            target !== ShotStatus.Claimed ||
+            target !== TaskStatus.Claimed ||
             (input.assigneeId === undefined
                 ? principal.user === null || principal.user.id === shot.claimedBy
                 : input.assigneeId === shot.claimedBy);
-        if (shot.status === target && sameAssignee) {
+        if (currentStatus === target && sameAssignee) {
             return this.get(principal, shot.id);
         }
-        const transition = `${shot.status}->${target}`;
-        const allowed = ["available->claimed", "claimed->available", "claimed->submitted", "submitted->approved", "submitted->claimed"];
+        const transition = `${currentStatus}->${target}`;
+        const allowed = [
+            "available->claimed",
+            "claimed->available",
+            "claimed->submitted",
+            "retake->available",
+            "retake->submitted",
+            "submitted->approved",
+            "submitted->retake",
+            "submitted->claimed"
+        ];
         if (!allowed.includes(transition)) {
-            throw new ConflictError(`A task cannot move from ${shot.status} to ${target}.`, ErrorCode.InvalidStatusTransition);
+            throw new ConflictError(`A task cannot move from ${currentStatus} to ${target}.`, ErrorCode.InvalidStatusTransition);
         }
         checkIfMatch(request, principal.client.requireIfMatch, shot.version);
 
@@ -355,19 +402,242 @@ export class TasksService {
             case "available->claimed":
                 await this.claim(principal, shot, input);
                 break;
-            case "claimed->available": {
+            case "claimed->available":
+            case "retake->available": {
                 const actor = await this.actingUser(principal, shot);
                 await this.shotsService.release(actor, shot.id, input.note ?? null);
                 break;
             }
             case "claimed->submitted":
+            case "retake->submitted":
                 await this.submit(principal, shot, input);
                 break;
             default:
-                await this.review(principal, shot, target === ShotStatus.Approved, input);
+                await this.review(principal, shot, target === TaskStatus.Approved, input);
         }
         await this.eventTap?.settle();
         return this.get(principal, shot.id);
+    }
+
+    public async claimAction(principal: ExternalPrincipal, reference: string, request: FastifyRequest): Promise<TaskView> {
+        const user = requireUserCredential(principal);
+        const shot = await this.requireShot(principal, reference);
+        if (shot.status === ShotStatus.Claimed && shot.claimedBy === user.id) {
+            return this.get(principal, shot.id);
+        }
+        if (shot.status !== ShotStatus.Available) {
+            throw new ConflictError(`Shot ${shot.shotCode} is ${shot.status} and cannot be claimed.`, ErrorCode.ShotUnavailable);
+        }
+        checkIfMatch(request, principal.client.requireIfMatch, shot.version);
+        await this.shotsService.claim(user, shot.id, { allowInternal: true });
+        await this.eventTap?.settle();
+        return this.get(principal, shot.id);
+    }
+
+    public async assignAction(
+        principal: ExternalPrincipal,
+        reference: string,
+        input: AssignTaskInput,
+        request: FastifyRequest
+    ): Promise<TaskView> {
+        const shot = await this.requireShot(principal, reference);
+        if (shot.status !== ShotStatus.Available && shot.status !== ShotStatus.Claimed) {
+            throw new ConflictError(`Tasks in status ${shot.status} cannot be assigned.`, ErrorCode.InvalidStatusTransition);
+        }
+        if (principal.user !== null) {
+            await this.assertCanAssignUser(principal.user, shot);
+        }
+        checkIfMatch(request, principal.client.requireIfMatch, shot.version);
+
+        if (input.assigneeId === null) {
+            if (shot.status === ShotStatus.Claimed) {
+                const actor = await this.actingUser(principal, shot);
+                await this.shotsService.release(actor, shot.id, input.note ?? null);
+                await this.eventTap?.settle();
+            }
+            return this.get(principal, shot.id);
+        }
+
+        if (shot.status === ShotStatus.Claimed && shot.claimedBy === input.assigneeId) {
+            return this.get(principal, shot.id);
+        }
+
+        const target = await this.loadUser(input.assigneeId, "assigneeId");
+        if (shot.status === ShotStatus.Available) {
+            await this.shotsService.claim(target, shot.id, { allowInternal: true, bypassSeniorLock: true });
+            await this.eventTap?.settle();
+            return this.get(principal, shot.id);
+        }
+
+        await this.reassignClaimedShot(shot, target);
+        await this.eventTap?.settle();
+        const summary = await this.presenter.summary(shot.id);
+        if (summary !== null) {
+            await this.webhooks?.emit(
+                "task.assigned",
+                { projectId: shot.projectId, departmentId: shot.departmentId },
+                { task: summary, previousAssigneeId: shot.claimedBy, assigneeId: target.id }
+            );
+        }
+        return this.get(principal, shot.id);
+    }
+
+    public async releaseAction(
+        principal: ExternalPrincipal,
+        reference: string,
+        note: string | null | undefined,
+        request: FastifyRequest
+    ): Promise<TaskView> {
+        const shot = await this.requireShot(principal, reference);
+        if (shot.status === ShotStatus.Available) {
+            return this.get(principal, shot.id);
+        }
+        if (shot.status !== ShotStatus.Claimed) {
+            throw new ConflictError(`Only claimed tasks can be released; this task is ${shot.status}.`, ErrorCode.InvalidStatusTransition);
+        }
+        checkIfMatch(request, principal.client.requireIfMatch, shot.version);
+        const actor = await this.actingUser(principal, shot);
+        await this.shotsService.release(actor, shot.id, note ?? null);
+        await this.eventTap?.settle();
+        return this.get(principal, shot.id);
+    }
+
+    public async submitAction(
+        principal: ExternalPrincipal,
+        reference: string,
+        note: string | null | undefined,
+        request: FastifyRequest
+    ): Promise<TaskView> {
+        const shot = await this.requireShot(principal, reference);
+        if (shot.status !== ShotStatus.Claimed) {
+            throw new ConflictError(`Only claimed tasks can be submitted; this task is ${shot.status}.`, ErrorCode.InvalidStatusTransition);
+        }
+        checkIfMatch(request, principal.client.requireIfMatch, shot.version);
+        await this.submit(principal, shot, { status: TaskStatus.Submitted, note: note ?? undefined });
+        await this.eventTap?.settle();
+        return this.get(principal, shot.id);
+    }
+
+    public async approveAction(
+        principal: ExternalPrincipal,
+        reference: string,
+        note: string | null | undefined,
+        request: FastifyRequest
+    ): Promise<TaskView> {
+        assertScopes(principal, "tasks:review");
+        requireUserCredential(principal);
+        const shot = await this.requireShot(principal, reference);
+        if (shot.status !== ShotStatus.Submitted) {
+            throw new ConflictError(
+                `Only submitted tasks can be approved; this task is ${shot.status}.`,
+                ErrorCode.InvalidStatusTransition
+            );
+        }
+        checkIfMatch(request, principal.client.requireIfMatch, shot.version);
+        await this.review(principal, shot, true, { status: TaskStatus.Approved, note: note ?? undefined });
+        await this.eventTap?.settle();
+        return this.get(principal, shot.id);
+    }
+
+    public async requestRevisionAction(
+        principal: ExternalPrincipal,
+        reference: string,
+        note: string,
+        request: FastifyRequest
+    ): Promise<TaskView> {
+        assertScopes(principal, "tasks:review");
+        requireUserCredential(principal);
+        const shot = await this.requireShot(principal, reference);
+        if (shot.status !== ShotStatus.Submitted) {
+            throw new ConflictError(
+                `Only submitted tasks can be sent back for revision; this task is ${shot.status}.`,
+                ErrorCode.InvalidStatusTransition
+            );
+        }
+        checkIfMatch(request, principal.client.requireIfMatch, shot.version);
+        await this.review(principal, shot, false, { status: TaskStatus.Retake, note });
+        await this.eventTap?.settle();
+        return this.get(principal, shot.id);
+    }
+
+    private async assertCanAssignUser(actor: AuthenticatedUser, shot: ShotRecord): Promise<void> {
+        if (hasAtLeast(actor.role, Role.Admin)) {
+            return;
+        }
+        if (actor.role !== Role.Supervisor) {
+            throw new ForbiddenError("Only department supervisors, admins, or integrations can assign tasks.");
+        }
+        if (shot.departmentId === null) {
+            throw new ForbiddenError("Supervisors can only assign tasks belonging to their department.");
+        }
+        const [dept] = await this.database
+            .select({ supervisorSpecialties: departments.supervisorSpecialties })
+            .from(departments)
+            .where(eq(departments.id, shot.departmentId))
+            .limit(1);
+        if (dept === undefined || !actor.specialties.some((s) => dept.supervisorSpecialties.includes(s))) {
+            throw new ForbiddenError("You are not authorized to assign tasks in this department.", ErrorCode.UnauthorizedDepartment);
+        }
+    }
+
+    private async reassignClaimedShot(shot: ShotRecord, target: AuthenticatedUser): Promise<ShotRecord> {
+        if (target.isBlacklisted) {
+            throw new ForbiddenError("Target user is blacklisted and cannot hold tasks.", ErrorCode.UserBlacklisted);
+        }
+        if (!hasAtLeast(target.role, Role.Admin)) {
+            if (!hasAtLeast(target.role, Role.Contributor)) {
+                throw new ForbiddenError("Target user needs contributor role or higher to hold tasks.", ErrorCode.InsufficientRole);
+            }
+            const requiredSpecialties = shotTypeRequiredSpecialties[shot.shotType] ?? [];
+            const hasSpecialty = requiredSpecialties.length === 0 || requiredSpecialties.some((s) => target.specialties.includes(s));
+            let isDeptSupervisor = false;
+            if (!hasSpecialty && hasAtLeast(target.role, Role.Supervisor) && shot.departmentId !== null) {
+                const [dept] = await this.database
+                    .select({ supervisorSpecialties: departments.supervisorSpecialties })
+                    .from(departments)
+                    .where(eq(departments.id, shot.departmentId))
+                    .limit(1);
+                isDeptSupervisor = dept !== undefined && target.specialties.some((s) => dept.supervisorSpecialties.includes(s));
+            }
+            if (!hasSpecialty && !isDeptSupervisor) {
+                throw new ForbiddenError("Target user lacks the required specialty for this task.", ErrorCode.SpecialtyRequired);
+            }
+        }
+
+        const now = new Date();
+        let reassigned: ShotRecord;
+        try {
+            reassigned = await this.database.transaction(async (transaction) => {
+                const [active] = await transaction
+                    .select({ shotCode: shots.shotCode })
+                    .from(shots)
+                    .where(and(eq(shots.claimedBy, target.id), inArray(shots.status, [ShotStatus.Claimed, ShotStatus.Submitted])))
+                    .limit(1);
+                if (active !== undefined) {
+                    throw new ConflictError(`${target.discordUsername} already holds ${active.shotCode}.`, ErrorCode.ActiveClaimExists);
+                }
+                const [updated] = await transaction
+                    .update(shots)
+                    .set({
+                        claimedBy: target.id,
+                        claimedAt: now,
+                        deadlineAt: new Date(now.getTime() + tierDaysOf(shot.difficultyTier) * 86_400_000)
+                    })
+                    .where(eq(shots.id, shot.id))
+                    .returning();
+                if (updated === undefined) {
+                    throw new NotFoundError("Task");
+                }
+                return updated;
+            });
+        } catch (error: unknown) {
+            if (isUniqueViolation(error, "shots_one_active_claim_per_user")) {
+                throw new ConflictError("Target user already holds an active claim.", ErrorCode.ActiveClaimExists);
+            }
+            throw error;
+        }
+        this.eventTap?.notify({ type: NotificationType.ShotUpdated, shot: shotReferenceOf(reassigned) });
+        return reassigned;
     }
 
     private async claim(principal: ExternalPrincipal, shot: ShotRecord, input: SetStatusInput): Promise<void> {
@@ -385,7 +655,7 @@ export class TasksService {
             }
             assignee = await this.loadUser(input.assigneeId, "assigneeId");
         }
-        await this.shotsService.claim(assignee, shot.id);
+        await this.shotsService.claim(assignee, shot.id, { allowInternal: true });
     }
 
     private async submit(principal: ExternalPrincipal, shot: ShotRecord, input: SetStatusInput): Promise<void> {
@@ -464,6 +734,7 @@ export class TasksService {
     ): Promise<{ tombstone: typeof shotTombstones.$inferSelect; tDeleted: string }[]> {
         const excluded =
             query.status !== undefined ||
+            query.entityId !== undefined ||
             query.taskType !== undefined ||
             query.difficulty !== undefined ||
             query.sceneId !== undefined ||

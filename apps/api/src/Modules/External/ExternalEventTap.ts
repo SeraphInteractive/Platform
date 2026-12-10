@@ -1,4 +1,4 @@
-import { ReviewDecision } from "../../Domain/Enums.js";
+import { ReviewDecision, TaskStatus } from "../../Domain/Enums.js";
 import { NotificationType, type NotificationInput, type Notifier } from "../../Infrastructure/Notifications/Notification.js";
 
 export interface ShotChangeEvent {
@@ -26,8 +26,8 @@ export function shotChangeOf(notification: NotificationInput): ShotChangeEvent |
         case NotificationType.SubmissionReviewed:
             return statusChange(
                 notification.shot.id,
-                "submitted",
-                notification.decision === ReviewDecision.Approved ? "approved" : "claimed"
+                TaskStatus.Submitted,
+                notification.decision === ReviewDecision.Approved ? TaskStatus.Approved : TaskStatus.Retake
             );
         case NotificationType.ShotUpdated:
             return { type: "task.updated", taskId: notification.shot.id, from: null, to: null };

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ShotStatus, enumValues, notificationStreamIdPattern, type UpdateDiscordSettingsDto } from "@platform/contracts";
+import { TaskStatus, enumValues, notificationStreamIdPattern, type UpdateDiscordSettingsDto } from "@platform/contracts";
 import { z } from "zod";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
 
@@ -31,7 +31,7 @@ const snowflake = z.string().regex(/^\d{17,20}$/u);
 const settingsSchema = z.object({
     channels: z.partialRecord(z.enum(ChannelPurpose), snowflake).default({}),
     roles: z.partialRecord(z.enum(BoundRole), snowflake).default({}),
-    forumTags: z.partialRecord(z.enum(enumValues(ShotStatus)), snowflake).default({}),
+    forumTags: z.partialRecord(z.enum(enumValues(TaskStatus)), snowflake).default({}),
     notificationCursor: z.string().regex(notificationStreamIdPattern).nullable().default(null),
     rulesMessageId: snowflake.optional(),
     webhooks: z.record(z.string(), z.string()).default({})
@@ -111,7 +111,7 @@ export class SettingsStore {
         return this.settings.roles[role];
     }
 
-    public forumTag(status: ShotStatus): string | undefined {
+    public forumTag(status: TaskStatus): string | undefined {
         return this.settings.forumTags[status];
     }
 

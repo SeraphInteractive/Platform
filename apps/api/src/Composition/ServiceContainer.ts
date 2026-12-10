@@ -36,6 +36,7 @@ import { UsersService } from "../Modules/Users/UsersService.js";
 import { AutoModService } from "../Modules/AutoMod/AutoModService.js";
 import { ScriptsService } from "../Modules/Scripts/ScriptsService.js";
 import { ClaService } from "../Modules/Cla/ClaService.js";
+import { PermissionsService } from "../Modules/Permissions/PermissionsService.js";
 import { PiiCipher } from "../Common/Security/PiiCipher.js";
 import { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js";
 import { StudioInvitesService } from "../Modules/StudioInvites/StudioInvitesService.js";
@@ -80,6 +81,7 @@ export interface ServiceContainer extends Infrastructure {
     readonly autoModService: AutoModService;
     readonly scriptsService: ScriptsService;
     readonly claService: ClaService;
+    readonly permissionsService: PermissionsService;
     readonly ticketConfigService: TicketConfigService;
     readonly ticketsService: TicketsService;
     readonly feedbackService: FeedbackService;
@@ -112,6 +114,18 @@ export function createServiceContainer(
     const idempotency = new IdempotencyService(database);
     const externalAudit = new ExternalAuditService(database, logger);
     const cursors = new CursorCodec(configuration.security.appKey);
+    const claService = new ClaService(
+        database,
+        documentsService,
+        keyValueStore,
+        infrastructure.emailSender,
+        infrastructure.mailDomainChecker,
+        new PiiCipher(configuration.security.piiEncryptionKey, configuration.security.appKey),
+        configuration.security.appKey,
+        configuration.security.corsOrigins[0] ?? configuration.security.appUrl,
+        logger
+    );
+    const permissionsService = new PermissionsService(database, claService);
     const raidMonitor = new RaidMonitor(database, keyValueStore, eventBus, notifier, leaderboardCache, logger, options.raidMonitor);
 
     return {
@@ -162,17 +176,8 @@ export function createServiceContainer(
         documentsService,
         autoModService: new AutoModService(database),
         scriptsService: new ScriptsService(database, eventBus),
-        claService: new ClaService(
-            database,
-            documentsService,
-            keyValueStore,
-            infrastructure.emailSender,
-            infrastructure.mailDomainChecker,
-            new PiiCipher(configuration.security.piiEncryptionKey, configuration.security.appKey),
-            configuration.security.appKey,
-            configuration.security.corsOrigins[0] ?? configuration.security.appUrl,
-            logger
-        ),
+        claService,
+        permissionsService,
         ticketConfigService,
         ticketsService: new TicketsService(database, notifier, ticketConfigService),
         feedbackService: new FeedbackService(database, notifier, configuration.security.appKey),

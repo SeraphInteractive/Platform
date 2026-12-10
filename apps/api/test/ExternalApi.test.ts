@@ -2,7 +2,7 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { DifficultyTier, ShotStatus, ShotType, Specialty } from "../src/Domain/Enums.js";
+import { DifficultyTier, ShotStatus, ShotType, Specialty, TaskStatus } from "../src/Domain/Enums.js";
 import { Role } from "../src/Domain/Roles.js";
 import * as schema from "../src/Infrastructure/Database/Schema.js";
 import { StorageBucket } from "../src/Infrastructure/Storage/ObjectStorage.js";
@@ -131,9 +131,10 @@ describe("external API resources", () => {
         fileName: string,
         contentType: string,
         bytes: Buffer,
-        options: { sha256?: string; declaredSize?: number } = {}
+        options: { sha256?: string; declaredSize?: number; headers?: Record<string, string> } = {}
     ): Promise<{ id: string; status: string; reason: string | null }> {
         const created = await call("POST", "/uploads", client, {
+            ...(options.headers === undefined ? {} : { headers: options.headers }),
             payload: {
                 fileName,
                 contentType,
@@ -146,7 +147,9 @@ describe("external API resources", () => {
         expect(created.body.data.upload.method).toBe("PUT");
         const [row] = await context.database.select().from(schema.externalUploads).where(eq(schema.externalUploads.id, id));
         context.storage.store(StorageBucket.Deliverables, row!.storageKey, bytes.length, contentType, bytes);
-        const completed = await call("POST", `/uploads/${id}/complete`, client);
+        const completed = await call("POST", `/uploads/${id}/complete`, client, {
+            ...(options.headers === undefined ? {} : { headers: options.headers })
+        });
         expect(completed.status).toBe(202);
         return { id, status: completed.body.data.status as string, reason: completed.body.data.rejectionReason as string | null };
     }
@@ -172,7 +175,13 @@ describe("external API resources", () => {
         it("serves fixed reference data with ETag and 304", async () => {
             const statuses = await call("GET", "/statuses", integration);
             expect(statuses.status).toBe(200);
-            expect(statuses.body.data.map((entry: { id: string }) => entry.id)).toEqual(["available", "claimed", "submitted", "approved"]);
+            expect(statuses.body.data.map((entry: { id: string }) => entry.id)).toEqual([
+                "available",
+                "claimed",
+                "retake",
+                "submitted",
+                "approved"
+            ]);
             const etag = statuses.headers.etag as string;
             expect(etag).toBeTruthy();
             const cached = await call("GET", "/statuses", integration, { headers: { "if-none-match": etag } });
@@ -190,7 +199,18 @@ describe("external API resources", () => {
             expect(animation.taskTypes).toContain("animation");
 
             const types = await call("GET", `/task-types?departmentId=${animation.id}`, integration);
-            expect(types.body.data).toEqual([{ id: "animation", name: "Animation", departmentId: animation.id }]);
+            expect(types.body.data).toEqual([
+                { id: "animation", name: "Animation", departmentId: animation.id, forEntity: "shot", grabBoxEnabled: true }
+            ]);
+
+            const assetTypes = await call("GET", "/task-types?forEntity=asset", integration);
+            expect(assetTypes.body.data.some((entry: { id: string }) => entry.id === "3d_modelling")).toBe(true);
+            expect(assetTypes.body.data.some((entry: { id: string }) => entry.id === "video_editing")).toBe(false);
+
+            const allTypes = await call("GET", "/task-types", integration);
+            expect(allTypes.body.data.find((entry: { id: string }) => entry.id === "video_editing")).toMatchObject({
+                grabBoxEnabled: false
+            });
         });
 
         it("lists projects and scenes with task counts, scoped to the allow-list", async () => {
@@ -496,19 +516,26 @@ describe("external API resources", () => {
             expect(noScope.body.code).toBe("INSUFFICIENT_SCOPE");
 
             const noNote = await call("PUT", `/tasks/${shot.id}/status`, reviewIntegration, {
-                payload: { status: "claimed" },
+                payload: { status: "retake" },
                 headers: { "x-test-user": reviewer.record.id }
             });
             expect(noNote.status).toBe(422);
             expect(noNote.body.code).toBe("NOTE_REQUIRED");
             const revision = await call("PUT", `/tasks/${shot.id}/status`, reviewIntegration, {
-                payload: { status: "claimed", note: "Tighten the timing" },
+                payload: { status: "retake", note: "Tighten the timing" },
                 headers: { "x-test-user": reviewer.record.id }
             });
             expect(revision.status).toBe(200);
-            expect(revision.body.data.status).toBe("claimed");
+            expect(revision.body.data.status).toBe("retake");
             const [reviewed] = await context.database.select().from(schema.submissions).where(eq(schema.submissions.shotId, shot.id));
             expect(reviewed).toMatchObject({ status: "revision_requested", supervisorNotes: "Tighten the timing" });
+
+            const retakeListed = await call("GET", "/tasks?status=retake", integration);
+            expect(retakeListed.body.data.map((entry: { id: string }) => entry.id)).toContain(shot.id);
+            const claimedListed = await call("GET", "/tasks?status=claimed", integration);
+            expect(claimedListed.body.data.map((entry: { id: string }) => entry.id)).not.toContain(shot.id);
+            const projectAfterRevision = await call("GET", `/projects/${shot.projectId}`, integration);
+            expect(projectAfterRevision.body.data.taskCounts.retake).toBeGreaterThanOrEqual(1);
 
             // second round with a fresh video, then approval
             const second = await uploadFile(integration, "render-v2.mp4", "video/mp4", mp4);
@@ -889,6 +916,366 @@ describe("external API resources", () => {
                 .filter((request) => request.url.endsWith("/first-party"))
                 .map((request) => request.headers["X-Stairway-Event"]);
             expect(events.sort()).toEqual(["preview.attached", "task.updated"]);
+        });
+    });
+
+    describe("entities, task actions, and effective permissions", () => {
+        it("manages entity hierarchy, syncs scenes/shots, emits entity.updated, and records tombstones", async () => {
+            const entityClient = await context.createIntegration({
+                scopes: ["catalog:read", "entities:write", "tasks:read", "tasks:write"],
+                requireIfMatch: true
+            });
+            const webhookSub = await call("POST", "/webhooks", entityClient, {
+                payload: { url: "https://hooks.example.test/entities", events: ["entity.updated"] }
+            });
+            expect(webhookSub.status).toBe(201);
+
+            const types = await call("GET", "/entity-types", entityClient);
+            expect(types.status).toBe(200);
+            const typeIds = types.body.data.map((t: { id: string }) => t.id);
+            expect(typeIds).toEqual(expect.arrayContaining(["sequence", "shot", "character", "prop", "environment"]));
+            expect(typeIds).not.toContain("episode");
+
+            const project = await createProject("ent");
+
+            const rejectedEpisode = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "episode", name: "EP01" }
+            });
+            expect(rejectedEpisode.status).toBe(422);
+
+            // integration without entities:write gets 403
+            const forbidden = await call("POST", `/projects/${project.id}/entities`, integration, {
+                payload: { type: "character", name: "Hero" }
+            });
+            expect(forbidden.status).toBe(403);
+            expect(forbidden.body.code).toBe("INSUFFICIENT_SCOPE");
+
+            const sequence = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "sequence", name: "Scene 1" },
+                headers: { "idempotency-key": "ent-create-seq01-123456" }
+            });
+            expect(sequence.status).toBe(201);
+
+            const replay = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "sequence", name: "Scene 1" },
+                headers: { "idempotency-key": "ent-create-seq01-123456" }
+            });
+            expect(replay.status).toBe(201);
+            expect(replay.body.data.id).toBe(sequence.body.data.id);
+
+            const shotEnt = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "shot", name: "SH010", parentId: sequence.body.data.id }
+            });
+            expect(shotEnt.status).toBe(201);
+
+            // character cannot be nested under shot
+            const badHierarchy = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "character", name: "BadChild", parentId: shotEnt.body.data.id }
+            });
+            expect(badHierarchy.status).toBe(422);
+
+            const hero = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "character", name: "Hero", description: "Main protagonist", data: { rigVersion: 2 } }
+            });
+            expect(hero.status).toBe(201);
+
+            // duplicate sibling name in same project/parent conflicts
+            const dup = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "character", name: "Hero" }
+            });
+            expect(dup.status).toBe(409);
+
+            // PATCH enforces If-Match and emits entity.updated
+            const missingMatch = await call("PATCH", `/entities/${hero.body.data.id}`, entityClient, {
+                payload: { description: "Updated" }
+            });
+            expect(missingMatch.status).toBe(428);
+
+            const patched = await call("PATCH", `/entities/${hero.body.data.id}`, entityClient, {
+                payload: { description: "Updated hero rig" },
+                headers: { "if-match": hero.headers.etag as string }
+            });
+            expect(patched.status).toBe(200);
+            expect(patched.body.data.version).toBe(2);
+
+            // entity tasks work without scenes (sceneNumber = null) and include internal post-production types
+            const assetTask = await call("POST", `/entities/${hero.body.data.id}/tasks`, entityClient, {
+                payload: { taskType: ShotType.Modelling3d, title: "Hero Sculpt" }
+            });
+            expect(assetTask.status).toBe(201);
+            expect(assetTask.body.data.sceneNumber).toBeNull();
+            expect(assetTask.body.data.entity).toMatchObject({ id: hero.body.data.id, type: "character", name: "Hero" });
+
+            const editTask = await call("POST", `/entities/${shotEnt.body.data.id}/tasks`, entityClient, {
+                payload: { taskType: ShotType.VideoEditing, key: "SH010-EDIT", title: "SH010 Edit" }
+            });
+            expect(editTask.status).toBe(201);
+            expect(editTask.body.data.allowedActions).toContain("assign");
+
+            const treeTasks = await call("GET", `/entities/${sequence.body.data.id}/tasks?includeDescendants=true`, entityClient);
+            expect(treeTasks.status).toBe(200);
+            expect(treeTasks.body.data.map((t: { id: string }) => t.id)).toContain(editTask.body.data.id);
+
+            const byEntityFilter = await call("GET", `/tasks?entityId=${hero.body.data.id}`, entityClient);
+            expect(byEntityFilter.body.data.map((t: { id: string }) => t.id)).toEqual([assetTask.body.data.id]);
+
+            // first-party grab-box shot syncs sequence + shot entities and leaves tombstone on delete
+            const syncedShot = await createShot({ projectId: project.id, sceneNumber: 12, shotCode: "SC12-SYNC" });
+            expect(syncedShot.entityId).not.toBeNull();
+            const syncedEntity = await call("GET", `/entities/${syncedShot.entityId}`, entityClient);
+            expect(syncedEntity.status).toBe(200);
+            expect(syncedEntity.body.data).toMatchObject({ type: "shot", name: "SC12-SYNC" });
+
+            await context.services.shotsService.delete(syncedShot.id);
+            const afterShotDelete = await call("GET", `/entities/${syncedShot.entityId}`, entityClient);
+            expect(afterShotDelete.status).toBe(200);
+            expect(afterShotDelete.body.data.taskCount).toBe(0);
+
+            await context.database.delete(schema.entities).where(eq(schema.entities.id, syncedShot.entityId!));
+            const withDeleted = await call("GET", `/projects/${project.id}/entities?include=deleted&sort=updatedAt`, entityClient);
+            expect(
+                withDeleted.body.data.some(
+                    (entry: { id: string; deletedAt?: string }) => entry.id === syncedShot.entityId && entry.deletedAt
+                )
+            ).toBe(true);
+
+            sent.length = 0;
+            await context.services.external.runMaintenance();
+            expect(sent.some((req) => req.url.endsWith("/entities") && req.headers["X-Stairway-Event"] === "entity.updated")).toBe(true);
+        });
+
+        it("supports explicit /claim, /assign, /release, /submit, /approve, /request-revision and task.assigned webhook", async () => {
+            await resetClaims();
+            const entityClient = await context.createIntegration({
+                scopes: ["catalog:read", "entities:write", "tasks:read", "tasks:write", "tasks:review", "files:write"]
+            });
+            const assignedSub = await call("POST", "/webhooks", entityClient, {
+                payload: { url: "https://hooks.example.test/assign", events: ["task.assigned"] }
+            });
+            expect(assignedSub.status).toBe(201);
+
+            const videoEditor = await context.createUser(Role.Contributor, { specialties: [Specialty.VideoEditor] });
+            const project = await createProject("act");
+            const shotEntity = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "shot", name: "SC20-010" }
+            });
+            const internalTask = await call("POST", `/entities/${shotEntity.body.data.id}/tasks`, entityClient, {
+                payload: { taskType: ShotType.VideoEditing, key: "SC20-EDIT", difficulty: DifficultyTier.Easy }
+            });
+            expect(internalTask.status).toBe(201);
+
+            // contributor cannot use /assign for another user
+            const badAssign = await call("POST", `/tasks/${internalTask.body.data.id}/assign`, integration, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { assigneeId: videoEditor.record.id }
+            });
+            expect(badAssign.status).toBe(403);
+
+            // integration assigns internal video editing task to VideoEditor -> task.assigned webhook
+            sent.length = 0;
+            const assigned = await call("POST", `/tasks/${internalTask.body.data.id}/assign`, entityClient, {
+                payload: { assigneeId: videoEditor.record.id, note: "Assigned via Clustta" }
+            });
+            expect(assigned.status).toBe(200);
+            expect(assigned.body.data).toMatchObject({ status: ShotStatus.Claimed, assignee: { id: videoEditor.record.id } });
+            await context.services.external.runMaintenance();
+            expect(sent.some((req) => req.url.endsWith("/assign") && req.headers["X-Stairway-Event"] === "task.assigned")).toBe(true);
+
+            // unassign returns to pool
+            const unassigned = await call("POST", `/tasks/${internalTask.body.data.id}/assign`, entityClient, {
+                payload: { assigneeId: null }
+            });
+            expect(unassigned.status).toBe(200);
+            expect(unassigned.body.data.status).toBe(ShotStatus.Available);
+
+            // user-delegated OIDC action sequence on Grab-Box task: /claim -> /release -> /claim -> /submit -> /request-revision -> /submit -> /approve
+            const animTask = await createShot({ projectId: project.id, shotCode: "SC20-ANIM" });
+            const claimed = await call("POST", `/tasks/${animTask.id}/claim`, entityClient, {
+                headers: { "x-test-user": worker.record.id }
+            });
+            expect(claimed.status).toBe(200);
+            expect(claimed.body.data.status).toBe(ShotStatus.Claimed);
+
+            const released = await call("POST", `/tasks/${animTask.id}/release`, entityClient, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { note: "Stepping back" }
+            });
+            expect(released.status).toBe(200);
+            expect(released.body.data.status).toBe(ShotStatus.Available);
+
+            await call("POST", `/tasks/${animTask.id}/claim`, entityClient, { headers: { "x-test-user": worker.record.id } });
+            const video = await uploadFile(entityClient, "pass1.mp4", "video/mp4", mp4, {
+                headers: { "x-test-user": worker.record.id }
+            });
+            const attached = await call("POST", `/tasks/${animTask.id}/previews`, entityClient, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { uploadId: video.id }
+            });
+            expect(attached.status).toBe(201);
+
+            const submitted = await call("POST", `/tasks/${animTask.id}/submit`, entityClient, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { note: "Pass 1 ready" }
+            });
+            expect(submitted.status).toBe(200);
+            expect(submitted.body.data.status).toBe(ShotStatus.Submitted);
+
+            // contributor cannot approve
+            const contribApprove = await call("POST", `/tasks/${animTask.id}/approve`, entityClient, {
+                headers: { "x-test-user": worker.record.id }
+            });
+            expect(contribApprove.status).toBe(403);
+
+            const animSup = await context.createUser(Role.Supervisor, { specialties: [Specialty.AnimationSupervisor] });
+            const revision = await call("POST", `/tasks/${animTask.id}/request-revision`, entityClient, {
+                headers: { "x-test-user": animSup.record.id },
+                payload: { note: "Adjust arc on frame 12" }
+            });
+            expect(revision.status).toBe(200);
+            expect(revision.body.data).toMatchObject({ status: TaskStatus.Retake, latestReviewNote: "Adjust arc on frame 12" });
+
+            const releasedRetake = await call("POST", `/tasks/${animTask.id}/release`, entityClient, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { note: "Stepping away during revision" }
+            });
+            expect(releasedRetake.status).toBe(200);
+            expect(releasedRetake.body.data.status).toBe(TaskStatus.Available);
+
+            // claiming after releasing an earlier revision starts fresh as claimed, not stale retake
+            const reclaimed = await call("POST", `/tasks/${animTask.id}/claim`, entityClient, {
+                headers: { "x-test-user": worker.record.id }
+            });
+            expect(reclaimed.status).toBe(200);
+            expect(reclaimed.body.data.status).toBe(TaskStatus.Claimed);
+
+            const video2 = await uploadFile(entityClient, "pass2.mp4", "video/mp4", mp4, {
+                headers: { "x-test-user": worker.record.id }
+            });
+            await call("POST", `/tasks/${animTask.id}/previews`, entityClient, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { uploadId: video2.id }
+            });
+            await call("POST", `/tasks/${animTask.id}/submit`, entityClient, {
+                headers: { "x-test-user": worker.record.id },
+                payload: { note: "Fixed arc" }
+            });
+            const approved = await call("POST", `/tasks/${animTask.id}/approve`, entityClient, {
+                headers: { "x-test-user": animSup.record.id },
+                payload: { note: "LGTM" }
+            });
+            expect(approved.status).toBe(200);
+            expect(approved.body.data.status).toBe(ShotStatus.Approved);
+        });
+
+        it("resolves 4-layer project permissions, overrides (Deny > Allow), and enriches /whoami", async () => {
+            await resetClaims();
+            const soundSup = await context.createUser(Role.Supervisor, { specialties: [Specialty.SoundSupervisor] });
+            const editor = await context.createUser(Role.Contributor, { specialties: [Specialty.VideoEditor] });
+            const project = await createProject("perms");
+            const shot = await createShot({ projectId: project.id, shotCode: "SC30-PERM" });
+
+            // before signing CLA, canAct is false so effectiveDepartments is cleared
+            const beforeCla = await call("GET", `/projects/${project.id}/permissions/effective`, integration, {
+                headers: { "x-test-user": editor.record.id }
+            });
+            expect(beforeCla.status).toBe(200);
+            expect(beforeCla.body.data).toMatchObject({
+                canAct: false,
+                claSigned: false,
+                inheritedDepartments: ["post-production"],
+                effectiveDepartments: []
+            });
+
+            await context.signCla(editor);
+            await context.signCla(soundSup);
+
+            // whoami includes role, specialties, isBlacklisted, departmentSlugs
+            const whoami = await call("GET", "/whoami", integration, {
+                headers: { "x-test-user": soundSup.record.id }
+            });
+            expect(whoami.status).toBe(200);
+            expect(whoami.body.data.user).toMatchObject({
+                id: soundSup.record.id,
+                role: Role.Supervisor,
+                specialties: [Specialty.SoundSupervisor],
+                isBlacklisted: false,
+                departmentSlugs: ["post-production"]
+            });
+
+            // claim links active task & synced entity IDs
+            await call("PUT", `/tasks/${shot.id}/status`, integration, {
+                payload: { status: "claimed", assigneeId: worker.record.id }
+            });
+            await context.signCla(worker);
+
+            // admin sets per-project override: grant assets + canAssignAssets, deny post-production (Deny beats Allow)
+            const projectsRes = await context.application.inject({
+                method: "GET",
+                url: "/api/v1/projects",
+                headers: reviewer.headers
+            });
+            expect(projectsRes.statusCode).toBe(200);
+            expect(projectsRes.json<{ data: { id: string }[] }>().data.some((p) => p.id === project.id)).toBe(true);
+
+            const putOverride = await context.application.inject({
+                method: "PUT",
+                url: `/api/v1/projects/${project.id}/permissions/overrides/${editor.record.id}`,
+                headers: reviewer.headers,
+                payload: {
+                    canAssignAssets: true,
+                    canUpload: false,
+                    grantDepartments: ["assets", "post-production"],
+                    denyDepartments: ["post-production"],
+                    grantAssetIds: ["asset-1"],
+                    denyAssetIds: ["asset-2"],
+                    notes: "Test override"
+                }
+            });
+            expect(putOverride.statusCode).toBe(200);
+
+            // non-supervisor OIDC user cannot inspect someone else's permissions
+            const forbiddenInspect = await call(
+                "GET",
+                `/projects/${project.id}/permissions/effective?userId=${editor.record.id}`,
+                integration,
+                {
+                    headers: { "x-test-user": worker.record.id }
+                }
+            );
+            expect(forbiddenInspect.status).toBe(403);
+
+            // machine credential and supervisor can inspect editor's resolved permissions
+            const resolved = await call("GET", `/projects/${project.id}/permissions/effective?userId=${editor.record.id}`, integration);
+            expect(resolved.status).toBe(200);
+            expect(resolved.body.data).toMatchObject({
+                canAct: true,
+                claSigned: true,
+                inheritedDepartments: ["post-production"],
+                effectiveDepartments: ["assets"],
+                deniedDepartments: ["post-production"],
+                grantAssetIds: ["asset-1"],
+                denyAssetIds: ["asset-2"],
+                capabilities: {
+                    canAssignAssets: true,
+                    canUpload: false,
+                    canDownload: true
+                }
+            });
+
+            // delete override resets back to inherited post-production
+            const deletedOverride = await context.application.inject({
+                method: "DELETE",
+                url: `/api/v1/projects/${project.id}/permissions/overrides/${editor.record.id}`,
+                headers: reviewer.headers
+            });
+            expect(deletedOverride.statusCode).toBe(204);
+
+            const afterReset = await call("GET", `/projects/${project.id}/permissions/effective?userId=${editor.record.id}`, integration);
+            expect(afterReset.body.data).toMatchObject({
+                effectiveDepartments: ["post-production"],
+                override: null,
+                capabilities: { canUpload: true, canAssignAssets: false }
+            });
         });
     });
 });

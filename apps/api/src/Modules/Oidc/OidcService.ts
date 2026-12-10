@@ -46,8 +46,9 @@ export const scopeDescriptions: Readonly<Record<string, string>> = {
     profile: "See your Stairway username.",
     "catalog:read": "Read projects, scenes, task types, statuses and departments.",
     "tasks:read": "Read tasks, comments and previews you can see.",
-    "tasks:write": "Claim, release and submit tasks on your behalf.",
+    "tasks:write": "Claim, assign, release and submit tasks on your behalf.",
     "tasks:review": "Approve tasks or request revisions on your behalf.",
+    "entities:write": "Create and update project entities and tasks.",
     "comments:write": "Post comments on tasks as you.",
     "files:write": "Upload preview files on your behalf.",
     offline_access: "Stay connected until you revoke access."

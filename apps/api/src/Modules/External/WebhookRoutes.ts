@@ -9,11 +9,11 @@ import { pageInfoSchema, webhookDeliverySchema, webhookEventSchema, webhookSchem
 const tag = ["External webhooks"];
 const createBody = z.strictObject({
     url: z.string().min(1).max(2048),
-    events: z.array(webhookEventSchema).min(1).max(4)
+    events: z.array(webhookEventSchema).min(1).max(10)
 });
 const updateBody = z.strictObject({
     url: z.string().min(1).max(2048).optional(),
-    events: z.array(webhookEventSchema).min(1).max(4).optional(),
+    events: z.array(webhookEventSchema).min(1).max(10).optional(),
     isActive: z.boolean().optional()
 });
 const idParams = z.object({ webhookId: z.uuid() });

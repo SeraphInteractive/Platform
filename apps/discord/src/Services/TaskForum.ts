@@ -1,4 +1,13 @@
-import { ShotStatus, shotTypeToDepartment, type ShotDto, type ShotReference, type ShotType } from "@platform/contracts";
+import {
+    isGrabBoxShotType,
+    ShotStatus,
+    shotTypeToDepartment,
+    SubmissionStatus,
+    TaskStatus,
+    type ShotDto,
+    type ShotReference,
+    type ShotType
+} from "@platform/contracts";
 import { ChannelType, type Client, type ForumChannel, type ThreadChannel } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
@@ -27,6 +36,20 @@ export function referenceOf(
         shotType: shot.shotType,
         departmentId: shot.departmentId ?? null
     };
+}
+
+export function forumStatusOf(shot: Pick<ShotDto, "status" | "isRetake" | "latestSubmission">): TaskStatus {
+    if (shot.isRetake === true) {
+        return TaskStatus.Retake;
+    }
+    if (
+        shot.isRetake === undefined &&
+        shot.status === ShotStatus.Claimed &&
+        shot.latestSubmission?.status === SubmissionStatus.RevisionRequested
+    ) {
+        return TaskStatus.Retake;
+    }
+    return shot.status as unknown as TaskStatus;
 }
 
 export class TaskForum {
@@ -104,7 +127,7 @@ export class TaskForum {
         return this.forum();
     }
 
-    public ensureThread(shot: ShotReference, description: string | null, status: ShotStatus): Promise<string | null> {
+    public ensureThread(shot: ShotReference, description: string | null, status: TaskStatus): Promise<string | null> {
         const inFlight = this.pendingThreads.get(shot.id);
         if (inFlight !== undefined) {
             return inFlight;
@@ -116,10 +139,13 @@ export class TaskForum {
 
     public async ensureThreadFor(shotId: string): Promise<string | null> {
         const shot = await this.api.getShot(shotId);
-        return this.ensureThread(referenceOf(shot), shot.description, shot.status);
+        return this.ensureThread(referenceOf(shot), shot.description, forumStatusOf(shot));
     }
 
-    private async createThread(shot: ShotReference, description: string | null, status: ShotStatus): Promise<string | null> {
+    private async createThread(shot: ShotReference, description: string | null, status: TaskStatus): Promise<string | null> {
+        if (shot.sceneNumber === null || (shot.shotType !== undefined && !isGrabBoxShotType(shot.shotType))) {
+            return null;
+        }
         const existing = await this.thread(shot.id);
         if (existing !== null) {
             return existing.id;
@@ -148,7 +174,7 @@ export class TaskForum {
         }
     }
 
-    public async setStatus(shotId: string, status: ShotStatus): Promise<void> {
+    public async setStatus(shotId: string, status: TaskStatus): Promise<void> {
         const thread = await this.thread(shotId);
         if (thread === null) {
             return;
@@ -162,14 +188,14 @@ export class TaskForum {
         if (thread.appliedTags.length !== 1 || thread.appliedTags[0] !== tag) {
             await thread.setAppliedTags([tag]);
         }
-        if (status === ShotStatus.Approved) {
+        if (status === TaskStatus.Approved) {
             await thread.setLocked(true, "Task approved");
         } else if (thread.locked === true) {
             await thread.setLocked(false, "Task reopened");
         }
 
         // remove claim buttons from starter post once claimed or completed
-        if (status === ShotStatus.Claimed || status === ShotStatus.Submitted || status === ShotStatus.Approved) {
+        if (status !== TaskStatus.Available) {
             try {
                 const starter = await thread.fetchStarterMessage().catch(() => null);
                 if (starter !== null && starter.components.length > 0) {
@@ -281,10 +307,11 @@ export class TaskForum {
         const known = new Set<string>();
         for (const shot of shots) {
             try {
+                const targetStatus = forumStatusOf(shot);
                 const reference = referenceOf(shot);
                 const existing = await this.thread(shot.id);
                 if (existing === null) {
-                    const threadId = await this.ensureThread(reference, shot.description, shot.status);
+                    const threadId = await this.ensureThread(reference, shot.description, targetStatus);
                     if (threadId !== null) {
                         known.add(threadId);
                         created++;
@@ -293,16 +320,16 @@ export class TaskForum {
                 }
                 known.add(existing.id);
                 const parentForum = existing.parent?.type === ChannelType.GuildForum ? existing.parent : await this.forumFor(shot.shotType);
-                const forumTag = parentForum?.availableTags.find((t) => t.name === forumTagNames[shot.status]);
-                const tag = forumTag?.id ?? this.settings.forumTag(shot.status);
-                const shouldBeLocked = shot.status === ShotStatus.Approved;
+                const forumTag = parentForum?.availableTags.find((t) => t.name === forumTagNames[targetStatus]);
+                const tag = forumTag?.id ?? this.settings.forumTag(targetStatus);
+                const shouldBeLocked = targetStatus === TaskStatus.Approved;
                 const stale =
                     existing.name !== this.threadName(reference) ||
                     (tag !== undefined && (existing.appliedTags.length !== 1 || existing.appliedTags[0] !== tag)) ||
                     existing.locked !== shouldBeLocked;
                 if (stale) {
                     await this.rename(reference);
-                    await this.setStatus(shot.id, shot.status);
+                    await this.setStatus(shot.id, targetStatus);
                     updated++;
                 }
             } catch (error: unknown) {

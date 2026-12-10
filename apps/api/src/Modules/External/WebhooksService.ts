@@ -19,7 +19,14 @@ import type { ShotChangeEvent } from "./ExternalEventTap.js";
 import type { ExternalPresenter } from "./ExternalPresenter.js";
 import { assertSafeWebhookUrl, isBlockedAddress, systemResolver, type HostResolver } from "./WebhookSecurity.js";
 
-export const webhookEventTypes = ["task.status_changed", "comment.created", "preview.attached", "task.updated"] as const;
+export const webhookEventTypes = [
+    "task.status_changed",
+    "task.assigned",
+    "comment.created",
+    "preview.attached",
+    "task.updated",
+    "entity.updated"
+] as const;
 export type WebhookEventType = (typeof webhookEventTypes)[number];
 
 export interface WebhookRequest {
@@ -281,6 +288,20 @@ export class WebhooksService {
                 ...(event.type === "task.status_changed" ? { from: event.from, to: event.to } : {})
             }
         );
+        if (
+            event.type === "task.status_changed" &&
+            (event.to === "claimed" || ((event.from === "claimed" || event.from === "retake") && event.to === "available"))
+        ) {
+            await this.emit(
+                "task.assigned",
+                { projectId, departmentId },
+                {
+                    task,
+                    previousAssigneeId: null,
+                    assigneeId: typeof task.assigneeId === "string" ? task.assigneeId : null
+                }
+            );
+        }
     }
 
     /** Sends every due delivery once; failures are rescheduled with exponential backoff. Returns the number attempted. */

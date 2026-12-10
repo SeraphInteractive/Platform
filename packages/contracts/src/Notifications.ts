@@ -63,7 +63,7 @@ const shotReference = z.object({
     id: uuidSchema,
     code: z.string(),
     title: z.string(),
-    sceneNumber: z.number().int(),
+    sceneNumber: z.number().int().nullable(),
     difficulty: z.enum(DifficultyTier),
     shotType: z.enum(ShotType).optional(),
     departmentId: uuidSchema.nullable().optional()

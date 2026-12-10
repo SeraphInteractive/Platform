@@ -122,9 +122,11 @@ describe("formatting", () => {
 
     it("labels specialties", () => {
         expect(specialtyLabel(Specialty.Modeler3d)).toBe("3D Modeler");
-        expect(specialtyLabel(Specialty.CfxVfxSupervisor)).toBe("Cfx Vfx Supervisor");
-        expect(specialtyLabel(Specialty.ModelingAndSurfacingLead)).toBe("Modeling and Surfacing Lead");
-        expect(specialtyLabel(Specialty.LightingAndVfxLead)).toBe("Lighting and VFX Lead");
+        expect(specialtyLabel(Specialty.CfxVfxSupervisor)).toBe("CFX and VFX Supervisor");
+        expect(specialtyLabel(Specialty.LightingCompositingSupervisor)).toBe("Lighting and Compositing Supervisor");
+        expect(specialtyLabel(Specialty.ModelingAndSurfacingSupervisor)).toBe("Modeling and Surfacing Supervisor");
+        expect(specialtyLabel(Specialty.LayoutPrevisSupervisor)).toBe("Layout / Previs Supervisor");
+        expect(specialtyLabel(Specialty.SoundSupervisor)).toBe("Sound Supervisor");
     });
 });
 

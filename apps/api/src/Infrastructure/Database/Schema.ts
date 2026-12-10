@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+    type AnyPgColumn,
     bigint,
     boolean,
     check,
@@ -17,12 +18,7 @@ import {
     varchar
 } from "drizzle-orm/pg-core";
 import { RaidSeverity, type PairwiseSeparation, type RaidFlag } from "@platform/scoring";
-import {
-    ClaActorKind,
-    ClaEventType,
-    ClaStatus,
-    StudioInviteStatus
-} from "@platform/contracts";
+import { ClaActorKind, ClaEventType, ClaStatus, StudioInviteStatus } from "@platform/contracts";
 import {
     ApplicationStage,
     FeedbackOutcome,
@@ -278,7 +274,7 @@ export const shots = pgTable(
     {
         id: uuid("id").primaryKey().defaultRandom(),
         roundId: uuid("round_id").references(() => votingRounds.id, { onDelete: "set null" }),
-        sceneNumber: integer("scene_number").notNull(),
+        sceneNumber: integer("scene_number"),
         shotCode: varchar("shot_code", { length: 50 }).notNull().unique(),
         title: varchar("title", { length: 255 }).notNull(),
         description: varchar("description", { length: 5000 }),
@@ -291,9 +287,12 @@ export const shots = pgTable(
         claimedAt: timestamp("claimed_at", { withTimezone: true }),
         deadlineAt: timestamp("deadline_at", { withTimezone: true }),
         seniorPriorityUntil: timestamp("senior_priority_until", { withTimezone: true }),
-        // filled by the shots_resolve_scene trigger when omitted
+        // filled by the shots_resolve_scene trigger when sceneNumber is set
         projectId: uuid("project_id").references(() => projects.id, { onDelete: "restrict" }),
         sceneId: uuid("scene_id").references(() => scenes.id, { onDelete: "set null" }),
+        entityId: uuid("entity_id").references(() => entities.id, { onDelete: "set null" }),
+        starterFileKey: varchar("starter_file_key", { length: 512 }),
+        starterFileName: varchar("starter_file_name", { length: 255 }),
         // bumped by the shots_touch trigger on every update; backs the external API ETag
         version: integer("version").notNull().default(1),
         imageKeys: text("image_keys")
@@ -306,6 +305,7 @@ export const shots = pgTable(
         index("shots_listing_idx").on(table.sceneNumber, table.shotCode),
         index("shots_status_idx").on(table.status),
         index("shots_project_scene_idx").on(table.projectId, table.sceneId),
+        index("shots_entity_idx").on(table.entityId),
         index("shots_updated_idx").on(table.updatedAt, table.id),
         index("shots_deadline_idx")
             .on(table.deadlineAt)
@@ -313,7 +313,7 @@ export const shots = pgTable(
         uniqueIndex("shots_one_active_claim_per_user")
             .on(table.claimedBy)
             .where(sql`${table.status} IN ('claimed', 'submitted')`),
-        check("shots_scene_number_positive", sql`${table.sceneNumber} > 0`),
+        check("shots_scene_number_positive", sql`${table.sceneNumber} IS NULL OR ${table.sceneNumber} > 0`),
         check("shots_image_keys_limit", sql`cardinality(${table.imageKeys}) <= 4`),
         check(
             "shots_active_claim_consistency",
@@ -347,10 +347,7 @@ export const submissions = pgTable(
         unique("submissions_shot_version_unique").on(table.shotId, table.version),
         index("submissions_status_created_idx").on(table.status, table.createdAt),
         index("submissions_contributor_idx").on(table.contributorId),
-        check(
-            "submissions_has_deliverable",
-            sql`${table.videoKey} IS NOT NULL OR ${table.blendKey} IS NOT NULL`
-        )
+        check("submissions_has_deliverable", sql`${table.videoKey} IS NOT NULL OR ${table.blendKey} IS NOT NULL`)
     ]
 );
 
@@ -1079,6 +1076,121 @@ export const shotTombstones = pgTable(
     (table) => [index("shot_tombstones_deleted_idx").on(table.deletedAt)]
 );
 
+export const entityTypes = pgTable("entity_types", {
+    id: varchar("id", { length: 32 }).primaryKey(),
+    name: varchar("name", { length: 64 }).notNull(),
+    allowedParents: text("allowed_parents")
+        .array()
+        .notNull()
+        .default(sql`'{}'`),
+    ...timestamps
+});
+
+export const entities = pgTable(
+    "entities",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
+        entityTypeId: varchar("entity_type_id", { length: 32 })
+            .notNull()
+            .references(() => entityTypes.id, { onDelete: "restrict" }),
+        parentId: uuid("parent_id").references((): AnyPgColumn => entities.id, { onDelete: "set null" }),
+        name: varchar("name", { length: 160 }).notNull(),
+        description: varchar("description", { length: 5000 }),
+        data: jsonb("data")
+            .$type<Record<string, unknown>>()
+            .notNull()
+            .default(sql`'{}'::jsonb`),
+        legacySceneId: uuid("legacy_scene_id")
+            .unique()
+            .references(() => scenes.id, { onDelete: "set null" }),
+        // bumped by the entities_touch trigger on every update; backs external API ETag
+        version: integer("version").notNull().default(1),
+        ...timestamps
+    },
+    (table) => [
+        index("entities_project_type_idx").on(table.projectId, table.entityTypeId),
+        index("entities_parent_idx").on(table.parentId),
+        index("entities_updated_idx").on(table.updatedAt, table.id),
+        uniqueIndex("entities_root_unique_idx")
+            .on(table.projectId, table.entityTypeId, table.name)
+            .where(sql`${table.parentId} IS NULL`),
+        uniqueIndex("entities_child_unique_idx")
+            .on(table.projectId, table.entityTypeId, table.parentId, table.name)
+            .where(sql`${table.parentId} IS NOT NULL`)
+    ]
+);
+
+export const entityTombstones = pgTable(
+    "entity_tombstones",
+    {
+        entityId: uuid("entity_id").primaryKey(),
+        projectId: uuid("project_id"),
+        entityTypeId: varchar("entity_type_id", { length: 32 }),
+        name: varchar("name", { length: 160 }).notNull(),
+        deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow()
+    },
+    (table) => [index("entity_tombstones_deleted_idx").on(table.deletedAt)]
+);
+
+export const projectUserPermissionOverrides = pgTable(
+    "project_user_permission_overrides",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        projectId: uuid("project_id")
+            .notNull()
+            .references(() => projects.id, { onDelete: "cascade" }),
+        userId: uuid("user_id")
+            .notNull()
+            .references(() => users.id, { onDelete: "cascade" }),
+        updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+        allDepartments: boolean("all_departments"),
+        browseDepartment: boolean("browse_department"),
+        softLockExempt: boolean("soft_lock_exempt"),
+        canDownload: boolean("can_download"),
+        canUpload: boolean("can_upload"),
+        canManageDependencies: boolean("can_manage_dependencies"),
+        canCreateAssets: boolean("can_create_assets"),
+        canManageTags: boolean("can_manage_tags"),
+        canAssignAssets: boolean("can_assign_assets"),
+        canSetReviewStatus: boolean("can_set_review_status"),
+        canDelete: boolean("can_delete"),
+        grantDepartments: text("grant_departments")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        denyDepartments: text("deny_departments")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        grantCollectionIds: text("grant_collection_ids")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        denyCollectionIds: text("deny_collection_ids")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        grantAssetIds: text("grant_asset_ids")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        denyAssetIds: text("deny_asset_ids")
+            .array()
+            .notNull()
+            .default(sql`'{}'`),
+        notes: varchar("notes", { length: 500 }),
+        ...timestamps
+    },
+    (table) => [
+        unique("project_user_perm_overrides_unique").on(table.projectId, table.userId),
+        index("project_user_perm_overrides_project_idx").on(table.projectId),
+        index("project_user_perm_overrides_user_idx").on(table.userId)
+    ]
+);
+
 export const integrationClients = pgTable(
     "integration_clients",
     {
@@ -1207,13 +1319,19 @@ export const externalUploads = pgTable(
         sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
         sha256: varchar("sha256", { length: 64 }),
         storageKey: varchar("storage_key", { length: 512 }).notNull(),
-        status: varchar("status", { length: 16 }).$type<"pending" | "processing" | "ready" | "rejected" | "expired">().notNull().default("pending"),
+        status: varchar("status", { length: 16 })
+            .$type<"pending" | "processing" | "ready" | "rejected" | "expired">()
+            .notNull()
+            .default("pending"),
         rejectionReason: varchar("rejection_reason", { length: 32 }),
         attachedAt: timestamp("attached_at", { withTimezone: true }),
         expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
         ...timestamps
     },
-    (table) => [index("external_uploads_owner_idx").on(table.ownerKey, table.status), index("external_uploads_expiry_idx").on(table.expiresAt)]
+    (table) => [
+        index("external_uploads_owner_idx").on(table.ownerKey, table.status),
+        index("external_uploads_expiry_idx").on(table.expiresAt)
+    ]
 );
 
 export const taskPreviews = pgTable(
@@ -1257,7 +1375,10 @@ export const idempotencyRecords = pgTable(
         createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
         expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
     },
-    (table) => [unique("idempotency_principal_key_unique").on(table.principalKey, table.idempotencyKey), index("idempotency_expiry_idx").on(table.expiresAt)]
+    (table) => [
+        unique("idempotency_principal_key_unique").on(table.principalKey, table.idempotencyKey),
+        index("idempotency_expiry_idx").on(table.expiresAt)
+    ]
 );
 
 export const externalAuditLog = pgTable(
@@ -1274,7 +1395,10 @@ export const externalAuditLog = pgTable(
         requestId: varchar("request_id", { length: 128 }),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
     },
-    (table) => [index("external_audit_created_idx").on(table.createdAt), index("external_audit_client_idx").on(table.clientId, table.createdAt)]
+    (table) => [
+        index("external_audit_created_idx").on(table.createdAt),
+        index("external_audit_client_idx").on(table.clientId, table.createdAt)
+    ]
 );
 
 export const webhookSubscriptions = pgTable(
@@ -1317,6 +1441,10 @@ export const webhookDeliveries = pgTable(
 
 export type ProjectRecord = typeof projects.$inferSelect;
 export type SceneRecord = typeof scenes.$inferSelect;
+export type EntityTypeRecord = typeof entityTypes.$inferSelect;
+export type EntityRecord = typeof entities.$inferSelect;
+export type EntityTombstoneRecord = typeof entityTombstones.$inferSelect;
+export type ProjectUserPermissionOverrideRecord = typeof projectUserPermissionOverrides.$inferSelect;
 export type IntegrationClientRecord = typeof integrationClients.$inferSelect;
 export type IntegrationApiKeyRecord = typeof integrationApiKeys.$inferSelect;
 export type OidcSigningKeyRecord = typeof oidcSigningKeys.$inferSelect;

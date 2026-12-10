@@ -1,5 +1,4 @@
 import {
-    DepartmentSlug,
     DifficultyTier,
     DocumentSlug,
     EntryStatus,

@@ -82,7 +82,7 @@ function ClaimDialog({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
                     </DialogDescription>
                 </DialogHeader>
                 <ul className="text-muted-foreground list-inside list-[square] space-y-1.5 text-sm">
-                    <li>Deliver a rendered video and the .blend project file before the deadline.</li>
+                    <li>Deliver a rendered video before the deadline (workfiles stay on Clustta unless a .blend upload is requested).</li>
                     <li>Follow the brief. Ask in the task&apos;s Discord thread if something is unclear.</li>
                     <li>If you get blocked, release the task so someone else can pick it up.</li>
                 </ul>
@@ -358,7 +358,7 @@ function ShotDetail({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
     return (
         <>
             <PageHeader
-                eyebrow={`${shot.shotCode} · Scene ${shot.sceneNumber} · ${shotTypeLabels[shot.shotType]}`}
+                eyebrow={`${shot.shotCode} · ${shot.sceneNumber === null ? "Asset" : `Scene ${shot.sceneNumber}`} · ${shotTypeLabels[shot.shotType]}`}
                 title={shot.title}
                 description={
                     <span className="flex items-center gap-2 flex-wrap">
@@ -387,6 +387,14 @@ function ShotDetail({ shot }: { readonly shot: ShotDetailDto }): ReactNode {
                             <p className="text-muted-foreground text-sm">No brief.</p>
                         ) : (
                             <MarkdownText className="max-w-[70ch] text-sm leading-relaxed">{shot.description}</MarkdownText>
+                        )}
+                        {shot.starterFileUrl !== null && shot.starterFileUrl !== undefined && (
+                            <div className="mt-4 flex flex-wrap items-center gap-3">
+                                <DownloadLink
+                                    href={shot.starterFileUrl}
+                                    label={shot.starterFileName ? `Starter file (${shot.starterFileName})` : "Starter .blend"}
+                                />
+                            </div>
                         )}
                     </Section>
                     <Section title="Submissions">

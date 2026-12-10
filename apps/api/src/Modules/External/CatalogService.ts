@@ -1,20 +1,17 @@
+import { isGrabBoxShotType } from "@platform/contracts";
 import { and, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { NotFoundError } from "../../Common/Errors/ApplicationError.js";
-import { DifficultyTier, ShotStatus, ShotType } from "../../Domain/Enums.js";
+import { DifficultyTier, ShotType, TaskStatus } from "../../Domain/Enums.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
 import { departments, projects, scenes, shots, type ProjectRecord, type SceneRecord } from "../../Infrastructure/Database/Schema.js";
 import { seniorPriorityTiers, tierDaysOf } from "../Shots/DeliverablePolicy.js";
 import type { CursorCodec } from "./Cursor.js";
 import { assertProjectVisible, visibleShotsFilter } from "./ExternalGuards.js";
 import { escapeLike, pageOf, type Paged } from "./ExternalHttp.js";
+import { countsByShotColumn, emptyTaskCounts, type TaskCounts } from "./ExternalTaskStatus.js";
 import type { ExternalPrincipal } from "./ExternalTypes.js";
 
-export interface TaskCounts {
-    available: number;
-    claimed: number;
-    submitted: number;
-    approved: number;
-}
+export type { TaskCounts };
 
 const taskTypeNames: Readonly<Record<ShotType, string>> = {
     [ShotType.Modelling3d]: "3D Modelling",
@@ -29,6 +26,32 @@ const taskTypeNames: Readonly<Record<ShotType, string>> = {
     [ShotType.VoiceActing]: "Voice Acting"
 };
 
+const taskTypeEntity: Readonly<Record<ShotType, "shot" | "asset" | "sequence">> = {
+    [ShotType.Modelling3d]: "asset",
+    [ShotType.Rigging]: "asset",
+    [ShotType.SurfaceTextureArt]: "asset",
+    [ShotType.ConceptArt]: "asset",
+    [ShotType.Animation]: "shot",
+    [ShotType.Vfx]: "shot",
+    [ShotType.Lighting]: "shot",
+    [ShotType.VideoEditing]: "sequence",
+    [ShotType.SoundDesign]: "sequence",
+    [ShotType.VoiceActing]: "sequence"
+};
+
+function normalizeForEntityFilter(value: string): "shot" | "asset" | "sequence" | null {
+    if (value === "character" || value === "prop" || value === "environment" || value === "asset") {
+        return "asset";
+    }
+    if (value === "sequence") {
+        return "sequence";
+    }
+    if (value === "shot") {
+        return "shot";
+    }
+    return null;
+}
+
 const difficultyNames: Readonly<Record<DifficultyTier, string>> = {
     [DifficultyTier.Easy]: "Easy",
     [DifficultyTier.Medium]: "Medium",
@@ -36,7 +59,7 @@ const difficultyNames: Readonly<Record<DifficultyTier, string>> = {
     [DifficultyTier.Complex]: "Complex"
 };
 
-const emptyCounts = (): TaskCounts => ({ available: 0, claimed: 0, submitted: 0, approved: 0 });
+const emptyCounts = emptyTaskCounts;
 
 export interface ProjectListQuery {
     readonly limit: number;
@@ -139,7 +162,12 @@ export class CatalogService {
         return sceneView(row, counts.get(row.id) ?? emptyCounts());
     }
 
-    public async taskTypes(departmentId: string | undefined): Promise<{ id: ShotType; name: string; departmentId: string | null }[]> {
+    public async taskTypes(
+        departmentId: string | undefined,
+        forEntity?: string
+    ): Promise<
+        { id: ShotType; name: string; departmentId: string | null; forEntity: "shot" | "asset" | "sequence"; grabBoxEnabled: boolean }[]
+    > {
         const rows = await this.database.select({ id: departments.id, shotTypes: departments.shotTypes }).from(departments);
         const departmentOf = new Map<ShotType, string>();
         for (const row of rows) {
@@ -147,9 +175,20 @@ export class CatalogService {
                 departmentOf.set(shotType, row.id);
             }
         }
+        const normalizedEntity = forEntity === undefined ? null : normalizeForEntityFilter(forEntity);
         return Object.values(ShotType)
-            .map((id) => ({ id, name: taskTypeNames[id], departmentId: departmentOf.get(id) ?? null }))
-            .filter((entry) => departmentId === undefined || entry.departmentId === departmentId);
+            .map((id) => ({
+                id,
+                name: taskTypeNames[id],
+                departmentId: departmentOf.get(id) ?? null,
+                forEntity: taskTypeEntity[id],
+                grabBoxEnabled: isGrabBoxShotType(id)
+            }))
+            .filter(
+                (entry) =>
+                    (departmentId === undefined || entry.departmentId === departmentId) &&
+                    (normalizedEntity === null || entry.forEntity === normalizedEntity)
+            );
     }
 
     public async departments(principal: ExternalPrincipal): Promise<{ id: string; slug: string; name: string; taskTypes: ShotType[] }[]> {
@@ -170,67 +209,60 @@ export class CatalogService {
     }
 
     public statuses(): {
-        id: ShotStatus;
+        id: TaskStatus;
         name: string;
         description: string;
         terminal: boolean;
-        transitions: { to: ShotStatus; requiredScopes: string[]; noteRequired: boolean }[];
+        transitions: { to: TaskStatus; requiredScopes: string[]; noteRequired: boolean }[];
     }[] {
         return [
             {
-                id: ShotStatus.Available,
+                id: TaskStatus.Available,
                 name: "Available",
                 description: "In the pool, waiting for a contributor to claim it.",
                 terminal: false,
-                transitions: [{ to: ShotStatus.Claimed, requiredScopes: ["tasks:write"], noteRequired: false }]
+                transitions: [{ to: TaskStatus.Claimed, requiredScopes: ["tasks:write"], noteRequired: false }]
             },
             {
-                id: ShotStatus.Claimed,
+                id: TaskStatus.Claimed,
                 name: "Claimed",
-                description: "A contributor holds the task and is working on it (also used while revisions are open).",
+                description: "A contributor holds the task and is actively working on it.",
                 terminal: false,
                 transitions: [
-                    { to: ShotStatus.Available, requiredScopes: ["tasks:write"], noteRequired: false },
-                    { to: ShotStatus.Submitted, requiredScopes: ["tasks:write"], noteRequired: false }
+                    { to: TaskStatus.Available, requiredScopes: ["tasks:write"], noteRequired: false },
+                    { to: TaskStatus.Submitted, requiredScopes: ["tasks:write"], noteRequired: false }
                 ]
             },
             {
-                id: ShotStatus.Submitted,
+                id: TaskStatus.Retake,
+                name: "Retake",
+                description: "Sent back for revision while still held by the contributor.",
+                terminal: false,
+                transitions: [
+                    { to: TaskStatus.Available, requiredScopes: ["tasks:write"], noteRequired: false },
+                    { to: TaskStatus.Submitted, requiredScopes: ["tasks:write"], noteRequired: false }
+                ]
+            },
+            {
+                id: TaskStatus.Submitted,
                 name: "Submitted",
                 description: "Handed in and waiting for review.",
                 terminal: false,
                 transitions: [
-                    { to: ShotStatus.Approved, requiredScopes: ["tasks:write", "tasks:review"], noteRequired: false },
-                    { to: ShotStatus.Claimed, requiredScopes: ["tasks:write", "tasks:review"], noteRequired: true }
+                    { to: TaskStatus.Approved, requiredScopes: ["tasks:write", "tasks:review"], noteRequired: false },
+                    { to: TaskStatus.Retake, requiredScopes: ["tasks:write", "tasks:review"], noteRequired: true }
                 ]
             },
-            { id: ShotStatus.Approved, name: "Approved", description: "Accepted by a supervisor.", terminal: true, transitions: [] }
+            { id: TaskStatus.Approved, name: "Approved", description: "Accepted by a supervisor.", terminal: true, transitions: [] }
         ];
     }
 
-    private async countsBy(
+    private countsBy(
         principal: ExternalPrincipal,
         column: typeof shots.projectId | typeof shots.sceneId,
         ids: readonly string[]
     ): Promise<Map<string, TaskCounts>> {
-        const result = new Map<string, TaskCounts>();
-        if (ids.length === 0) {
-            return result;
-        }
-        const rows = await this.database
-            .select({ id: column, status: shots.status, total: sql<number>`count(*)::int` })
-            .from(shots)
-            .where(and(inArray(column, [...ids]), visibleShotsFilter(principal)))
-            .groupBy(column, shots.status);
-        for (const row of rows) {
-            if (row.id === null) {
-                continue;
-            }
-            const counts = result.get(row.id) ?? emptyCounts();
-            counts[row.status] = row.total;
-            result.set(row.id, counts);
-        }
-        return result;
+        return countsByShotColumn(this.database, column, ids, visibleShotsFilter(principal));
     }
 }
 

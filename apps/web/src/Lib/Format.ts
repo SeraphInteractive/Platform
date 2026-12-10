@@ -138,14 +138,29 @@ export const difficultyLabels: Readonly<Record<DifficultyTier, string>> = {
     [DifficultyTier.Complex]: "Complex"
 };
 
+const specialtyLabelOverrides: Readonly<Partial<Record<Specialty, string>>> = {
+    [Specialty.ModelingAndSurfacingSupervisor]: "Modeling and Surfacing Supervisor",
+    [Specialty.LayoutPrevisSupervisor]: "Layout / Previs Supervisor",
+    [Specialty.CfxVfxSupervisor]: "CFX and VFX Supervisor",
+    [Specialty.LightingCompositingSupervisor]: "Lighting and Compositing Supervisor",
+    [Specialty.LightingAndVfxLead]: "Lighting and VFX Lead",
+    [Specialty.ModelingAndSurfacingLead]: "Modeling and Surfacing Lead"
+};
+
 export function specialtyLabel(specialty: Specialty): string {
-    if (specialty === Specialty.LightingAndVfxLead) {
-        return "Lighting and VFX Lead";
+    const override = specialtyLabelOverrides[specialty];
+    if (override !== undefined) {
+        return override;
     }
-    if (specialty === Specialty.ModelingAndSurfacingLead) {
-        return "Modeling and Surfacing Lead";
-    }
-    const words = specialty.split("_").map((word) => (word === "3d" ? "3D" : `${word.charAt(0).toUpperCase()}${word.slice(1)}`));
+    const words = specialty.split("_").map((word) => {
+        if (word === "3d") {
+            return "3D";
+        }
+        if (word === "cfx" || word === "vfx") {
+            return word.toUpperCase();
+        }
+        return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+    });
     return words.join(" ");
 }
 

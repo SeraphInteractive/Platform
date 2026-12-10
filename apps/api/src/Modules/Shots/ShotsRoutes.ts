@@ -30,10 +30,11 @@ const allDeliverableTypes = [...new Set(Object.values(deliverableContentTypes).f
 function toShotCore(
     shot: ShotRecord,
     storage: ObjectStorage
-): Omit<z.infer<typeof shotSchema>, "claimer" | "latestSubmission" | "isSeniorLocked"> {
+): Omit<z.infer<typeof shotSchema>, "claimer" | "latestSubmission" | "isSeniorLocked" | "starterFileUrl"> {
     return {
         id: shot.id,
         roundId: shot.roundId,
+        entityId: shot.entityId ?? null,
         sceneNumber: shot.sceneNumber,
         shotCode: shot.shotCode,
         title: shot.title,
@@ -49,6 +50,7 @@ function toShotCore(
         imageUrls: (shot.imageKeys ?? [])
             .map((key) => storage.getPublicUrl(StorageBucket.Media, key))
             .filter((url): url is string => url !== null),
+        starterFileName: shot.starterFileName ?? null,
         creator: null,
         createdAt: toIso(shot.createdAt),
         updatedAt: toIso(shot.updatedAt)
@@ -61,7 +63,9 @@ function toShotResponse(item: ShotListItem, storage: ObjectStorage): z.infer<typ
         claimer: item.claimer === null ? null : toUserSummary(item.claimer),
         creator: item.creator === null || item.creator === undefined ? null : toUserSummary(item.creator),
         isSeniorLocked: item.isSeniorLocked,
-        latestSubmission: item.latestSubmission
+        isRetake: item.isRetake,
+        latestSubmission: item.latestSubmission,
+        starterFileUrl: item.starterFileUrl ?? null
     };
 }
 
@@ -108,7 +112,8 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                     difficultyTier: z.enum(DifficultyTier).optional(),
                     status: z.enum(ShotStatus).optional(),
                     shotType: z.enum(ShotType).optional(),
-                    departmentId: uuidSchema.optional()
+                    departmentId: uuidSchema.optional(),
+                    includeInternal: z.coerce.boolean().optional()
                 }),
                 response: { 200: pageEnvelope(shotSchema), ...errorResponses }
             }
@@ -159,6 +164,30 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
     );
 
     application.post(
+        "/shots/starter-uploads",
+        {
+            preHandler: supervisor,
+            config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Shots"],
+                summary: "Request a pre-signed URL for uploading an optional starter .blend file when setting up a task.",
+                security,
+                body: z.object({
+                    fileName: z.string().min(1).max(255),
+                    contentType: z.enum(deliverableContentTypes[DeliverableKind.Blend] as [string, ...string[]]),
+                    sizeBytes: z.number().int().min(1).max(configuration.storage.deliverableMaxBytes)
+                }),
+                response: { 201: dataEnvelope(presignedUploadSchema), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            await consumeUploadQuota(services.keyValueStore, UploadQuota.Deliverable, currentUser(request).id);
+            const upload = await shotsService.createStarterUpload(request.body.fileName, request.body.contentType, request.body.sizeBytes);
+            return reply.status(201).send({ data: toPresignedUploadResponse(upload) });
+        }
+    );
+
+    application.post(
         "/shots",
         {
             preHandler: supervisor,
@@ -176,16 +205,18 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                     seniorPriorityHours: z.number().int().min(0).max(168).default(0),
                     shotType: z.enum(ShotType).default(ShotType.Animation),
                     departmentId: uuidSchema.nullable().optional(),
-                    imageKeys: fieldRules.shotImageKeys.default([])
+                    imageKeys: fieldRules.shotImageKeys.default([]),
+                    starterFileKey: z.string().min(1).max(512).nullable().optional(),
+                    starterFileName: z.string().min(1).max(255).nullable().optional()
                 }),
                 response: { 201: dataEnvelope(shotSchema), ...errorResponses }
             }
         },
         async (request, reply) => {
-            const shot = await shotsService.create(request.body, currentUser(request));
-            return reply.status(201).send({
-                data: toShotResponse({ shot, claimer: null, latestSubmission: null, isSeniorLocked: false }, objectStorage)
-            });
+            const creator = currentUser(request);
+            const shot = await shotsService.create(request.body, creator);
+            const detail = await shotsService.getDetail(shot.id, creator);
+            return reply.status(201).send({ data: toShotResponse(detail, objectStorage) });
         }
     );
 
@@ -208,7 +239,9 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                         difficultyTier: z.enum(DifficultyTier).optional(),
                         shotType: z.enum(ShotType).optional(),
                         departmentId: uuidSchema.nullable().optional(),
-                        imageKeys: fieldRules.shotImageKeys.optional()
+                        imageKeys: fieldRules.shotImageKeys.optional(),
+                        starterFileKey: z.string().min(1).max(512).nullable().optional(),
+                        starterFileName: z.string().min(1).max(255).nullable().optional()
                     })
                     .refine((body) => Object.keys(body).length > 0, "at least one field is required"),
                 response: { 200: dataEnvelope(shotSchema), ...errorResponses }
@@ -330,9 +363,7 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
             const detail = await shotsService.getDetail(request.params.shotId, user);
             const view = detail.submissions.find((item) => item.submission.id === submission.id);
             return reply.status(201).send({
-                data: toSubmissionResponse(
-                    view ?? { submission, contributor: null, reviewer: null, videoUrl: null, blendUrl: null }
-                )
+                data: toSubmissionResponse(view ?? { submission, contributor: null, reviewer: null, videoUrl: null, blendUrl: null })
             });
         }
     );

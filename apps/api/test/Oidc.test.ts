@@ -1,6 +1,6 @@
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from "node:crypto";
 import { eq } from "drizzle-orm";
-import type { LightMyRequestResponse } from "fastify";
+import type { InjectOptions, LightMyRequestResponse } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Role } from "../src/Domain/Roles.js";
 import { integrationClients, oidcRefreshTokens, users, type IntegrationClientRecord } from "../src/Infrastructure/Database/Schema.js";
@@ -51,7 +51,7 @@ describe("OIDC provider", () => {
     let addressCounter = 0;
 
     // the anonymous per-IP rate limit would otherwise throttle a single busy test client
-    function inject(options: Parameters<TestContext["application"]["inject"]>[0] & object): Promise<LightMyRequestResponse> {
+    function inject(options: InjectOptions): Promise<LightMyRequestResponse> {
         addressCounter += 1;
         return context.application.inject({ remoteAddress: `10.${(addressCounter >> 8) & 255}.${addressCounter & 255}.1`, ...options });
     }

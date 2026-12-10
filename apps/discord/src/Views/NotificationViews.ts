@@ -319,33 +319,36 @@ export function renderNotification(notification: PlatformNotification, context: 
             ];
         case NotificationType.ShotCreated: {
             const link = taskLink(notification.shot.code, context.webAppUrl);
+            const scope = notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`;
             return [
                 post(
                     taskLogs,
                     Accent.Info,
                     `**Task created: ${link} - ${plain(notification.shot.title)}**`,
-                    `Difficulty: ${capitalize(notification.shot.difficulty)} | Scene: ${notification.shot.sceneNumber}`
+                    `Difficulty: ${capitalize(notification.shot.difficulty)} | ${scope}`
                 )
             ];
         }
         case NotificationType.ShotUpdated: {
             const link = taskLink(notification.shot.code, context.webAppUrl);
+            const scope = notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`;
             return [
                 post(
                     taskLogs,
                     Accent.Info,
                     `**Task updated: ${link} - ${plain(notification.shot.title)}**`,
-                    `Difficulty: ${capitalize(notification.shot.difficulty)} | Scene: ${notification.shot.sceneNumber}`
+                    `Difficulty: ${capitalize(notification.shot.difficulty)} | ${scope}`
                 )
             ];
         }
         case NotificationType.ShotDeleted: {
+            const scope = notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`;
             return [
                 post(
                     taskLogs,
                     Accent.Warning,
                     `**Task deleted: ${plain(notification.shot.code)} - ${plain(notification.shot.title)}**`,
-                    `Scene: ${notification.shot.sceneNumber}`
+                    scope
                 )
             ];
         }

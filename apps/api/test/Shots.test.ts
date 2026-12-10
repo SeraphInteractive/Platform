@@ -626,7 +626,7 @@ describe("shot grab-box", () => {
 
     it("enforces department isolation on task creation and review", async () => {
         const assetsSupervisor = await context.createUser(Role.Supervisor, {
-            specialties: [Specialty.ModelingAndSurfacingLead]
+            specialties: [Specialty.ModelingAndSurfacingSupervisor]
         });
         await context.signCla(assetsSupervisor);
 
@@ -734,14 +734,13 @@ describe("shot grab-box", () => {
         expect(assetsReview.statusCode).toBe(200);
     });
 
-    it("enforces grab-box pipeline for post-production department", async () => {
+    it("excludes post-production internal task types from Grab-Box while allowing optional starter .blend files", async () => {
         const editorialSupervisor = await context.createUser(Role.Supervisor, {
             specialties: [Specialty.EditorialSupervisor]
         });
         await context.signCla(editorialSupervisor);
 
-        // editorial supervisor can create video editing task
-        const createVideoShot = await context.application.inject({
+        const blockedPostShot = await context.application.inject({
             method: "POST",
             url: "/api/v1/shots",
             headers: editorialSupervisor.headers,
@@ -753,34 +752,55 @@ describe("shot grab-box", () => {
                 difficultyTier: DifficultyTier.Medium
             }
         });
-        expect(createVideoShot.statusCode).toBe(201);
-        const postShotId = json<Envelope<{ id: string; departmentId: string }>>(createVideoShot).data.id;
+        expect(blockedPostShot.statusCode).toBe(422);
 
-        // animator cannot claim video editing task
-        const animator = await context.createUser(Role.Contributor, {
-            specialties: [Specialty.Animator]
+        const animSupervisor = await context.createUser(Role.Supervisor, {
+            specialties: [Specialty.AnimationSupervisor]
         });
-        await context.signCla(animator);
-        const invalidClaim = await context.application.inject({
-            method: "POST",
-            url: `/api/v1/shots/${postShotId}/claim`,
-            headers: animator.headers
-        });
-        expect(invalidClaim.statusCode).toBe(403);
-        expect(json(invalidClaim).code).toBe("SPECIALTY_REQUIRED");
+        await context.signCla(animSupervisor);
 
-        // video editor can claim video editing task
-        const videoEditor = await context.createUser(Role.Contributor, {
-            specialties: [Specialty.VideoEditor]
-        });
-        await context.signCla(videoEditor);
-        const validClaim = await context.application.inject({
+        const starterMint = await context.application.inject({
             method: "POST",
-            url: `/api/v1/shots/${postShotId}/claim`,
-            headers: videoEditor.headers
+            url: "/api/v1/shots/starter-uploads",
+            headers: animSupervisor.headers,
+            payload: { fileName: "shot_base.blend", contentType: "application/octet-stream", sizeBytes: 512 }
         });
-        expect(validClaim.statusCode).toBe(200);
-        expect(json<Envelope<{ status: string }>>(validClaim).data.status).toBe(ShotStatus.Claimed);
+        expect(starterMint.statusCode).toBe(201);
+        const starterUpload = json<Envelope<{ key: string }>>(starterMint).data;
+        const starterBytes = Buffer.from("BLENDER-v305_STARTER");
+        context.storage.store(StorageBucket.Deliverables, starterUpload.key, starterBytes.length, "application/octet-stream", starterBytes);
+
+        const createdWithStarter = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: animSupervisor.headers,
+            payload: {
+                sceneNumber: 2,
+                shotCode: "SC02-ANIM-01",
+                title: "Starter Blockout",
+                shotType: ShotType.Animation,
+                difficultyTier: DifficultyTier.Easy,
+                starterFileKey: starterUpload.key,
+                starterFileName: "shot_base.blend"
+            }
+        });
+        expect(createdWithStarter.statusCode).toBe(201);
+        const shotData =
+            json<Envelope<{ id: string; starterFileName: string | null; starterFileUrl: string | null }>>(createdWithStarter).data;
+        expect(shotData.starterFileName).toBe("shot_base.blend");
+        expect(shotData.starterFileUrl).toContain(starterUpload.key);
+
+        const cleared = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/shots/${shotData.id}`,
+            headers: animSupervisor.headers,
+            payload: { starterFileKey: null, starterFileName: null }
+        });
+        expect(cleared.statusCode).toBe(200);
+        expect(json<Envelope<{ starterFileName: string | null; starterFileUrl: string | null }>>(cleared).data).toMatchObject({
+            starterFileName: null,
+            starterFileUrl: null
+        });
     });
 
     it("prevents submitting another claimant's leftover Pending upload or invalid .blend signature", async () => {

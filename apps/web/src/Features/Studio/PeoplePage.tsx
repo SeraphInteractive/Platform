@@ -8,7 +8,6 @@ import {
     type ModeratedUserDto,
     problemOf,
     Role,
-    selfSelectableSpecialties,
     type Specialty,
     type SpecialtyHolderDto,
     supervisorGrantableSpecialties,
@@ -41,6 +40,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
 import { useSession } from "@/Hooks/UseSession";
 import { splitSpecialties } from "@/Features/Profile/SpecialtyPicker";
+import { PermissionsDialog } from "./PermissionsDialog";
 import { formatDate, specialtyLabel } from "@/Lib/Format";
 import { hasAtLeast, isGrantable, outranks, roleLabels, rolesByRank } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
@@ -77,7 +77,7 @@ interface SpecialtySelectContentProps {
 function SpecialtySelectContent({ actor, holders, currentSpecialty, targetId, targetRole }: SpecialtySelectContentProps): ReactNode {
     const isAdmin = hasAtLeast(actor, Role.Admin);
     const supervisorAllowed = new Set(actor.specialties.flatMap((s) => supervisorGrantableSpecialties[s] ?? []));
-    const isCommunity = targetRole === Role.Voter || targetRole === Role.Member;
+    const isCommunity = targetRole === Role.Voter || targetRole === Role.Member || targetRole === Role.ExternalDeveloper;
     const isExecutiveTarget = targetRole === Role.Admin || targetRole === Role.SuperAdmin;
     const isSupervisorTarget = targetRole === Role.Supervisor;
     const isContributorTarget = targetRole === Role.Contributor || targetRole === Role.SeniorContributor;
@@ -603,9 +603,10 @@ function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
             </TableCell>
             <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{formatDate(target.createdAt)}</TableCell>
             <TableCell className="whitespace-nowrap">
-                {manageable && (
+                {(manageable || (hasAtLeast(actor, Role.Admin) && actor.id !== target.id)) && (
                     <div className="flex items-center justify-end gap-1.5">
-                        {target.role === Role.Contributor && (
+                        {hasAtLeast(actor, Role.Admin) && actor.id !== target.id && <PermissionsDialog target={target} onDone={refresh} />}
+                        {manageable && target.role === Role.Contributor && (
                             <ConfirmButton
                                 title={`Promote ${target.username}?`}
                                 description="Senior contributors get first pick of hard tasks."
@@ -619,20 +620,21 @@ function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
                                 Promote
                             </ConfirmButton>
                         )}
-                        {target.isBlacklisted ? (
-                            <Button
-                                size="xs"
-                                variant="outline"
-                                disabled={busy}
-                                onClick={() => {
-                                    lift.mutate();
-                                }}
-                            >
-                                Lift blacklist
-                            </Button>
-                        ) : (
-                            <BlacklistDialog target={target} onDone={refresh} />
-                        )}
+                        {manageable &&
+                            (target.isBlacklisted ? (
+                                <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        lift.mutate();
+                                    }}
+                                >
+                                    Lift blacklist
+                                </Button>
+                            ) : (
+                                <BlacklistDialog target={target} onDone={refresh} />
+                            ))}
                     </div>
                 )}
             </TableCell>
@@ -750,7 +752,7 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
                         </SelectGroup>
                         <SelectGroup>
                             <SelectLabel>Craft Specialties</SelectLabel>
-                            {selfSelectableSpecialties.map((item) => (
+                            {contributorSpecialties.map((item) => (
                                 <SelectItem key={item} value={item}>
                                     {specialtyLabel(item)}
                                 </SelectItem>
@@ -781,12 +783,7 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
                             </TableHeader>
                             <TableBody>
                                 {users.data.data.map((target) => (
-                                    <UserRow
-                                        key={target.id}
-                                        actor={actor}
-                                        target={target}
-                                        specialtyHolders={specialtyHolders}
-                                    />
+                                    <UserRow key={target.id} actor={actor} target={target} specialtyHolders={specialtyHolders} />
                                 ))}
                             </TableBody>
                         </Table>

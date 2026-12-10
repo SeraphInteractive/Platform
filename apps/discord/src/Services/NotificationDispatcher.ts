@@ -4,7 +4,7 @@ import {
     NotificationType,
     ReviewDecision,
     Role,
-    ShotStatus,
+    TaskStatus,
     type ShotType,
     shotTypeToDepartment,
     type PlatformNotification
@@ -391,7 +391,7 @@ export class NotificationDispatcher {
                     panel(
                         Accent.Info,
                         "**Task Created**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}**\nDifficulty: ${capitalize(notification.shot.difficulty)} | Scene: ${notification.shot.sceneNumber}`
+                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}**\nDifficulty: ${capitalize(notification.shot.difficulty)} | ${notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`}`
                     ),
                     "failed to post task created to department logs"
                 );
@@ -404,7 +404,7 @@ export class NotificationDispatcher {
                 await this.forum.remove(notification.shot);
                 return;
             case NotificationType.ShotClaimed: {
-                await this.forum.setStatus(notification.shot.id, ShotStatus.Claimed);
+                await this.forum.setStatus(notification.shot.id, TaskStatus.Claimed);
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
@@ -418,7 +418,7 @@ export class NotificationDispatcher {
                 return;
             }
             case NotificationType.ShotReleased: {
-                await this.forum.setStatus(notification.shot.id, ShotStatus.Available);
+                await this.forum.setStatus(notification.shot.id, TaskStatus.Available);
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
                 const reasonLine = notification.reason ? `\n${richQuote(notification.reason)}` : "";
                 await this.sendDepartmentLog(
@@ -433,7 +433,7 @@ export class NotificationDispatcher {
                 return;
             }
             case NotificationType.ShotExpired: {
-                await this.forum.setStatus(notification.shot.id, ShotStatus.Available);
+                await this.forum.setStatus(notification.shot.id, TaskStatus.Available);
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
                 const who = notification.claimant ? ` Claim by ${person(notification.claimant)} expired.` : "";
                 await this.sendDepartmentLog(
@@ -448,7 +448,7 @@ export class NotificationDispatcher {
                 return;
             }
             case NotificationType.SubmissionCreated: {
-                await this.forum.setStatus(notification.shot.id, ShotStatus.Submitted);
+                await this.forum.setStatus(notification.shot.id, TaskStatus.Submitted);
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
                 const reviews = await this.channel(ChannelPurpose.TaskSubmissions);
                 await reviews?.send(reviewCard(notification, this.forum.threadFor(notification.shot.id)));
@@ -466,7 +466,7 @@ export class NotificationDispatcher {
             case NotificationType.SubmissionReviewed: {
                 const approved = notification.decision === ReviewDecision.Approved;
                 await this.forum.post(notification.shot.id, threadUpdate(notification));
-                await this.forum.setStatus(notification.shot.id, approved ? ShotStatus.Approved : ShotStatus.Claimed);
+                await this.forum.setStatus(notification.shot.id, approved ? TaskStatus.Approved : TaskStatus.Retake);
                 const noteLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
                 await this.sendDepartmentLog(
                     notification.shot.shotType,

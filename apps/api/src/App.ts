@@ -42,6 +42,7 @@ import { usersRoutes } from "./Modules/Users/UsersRoutes.js";
 import { autoModRoutes } from "./Modules/AutoMod/AutoModRoutes.js";
 import { scriptsRoutes } from "./Modules/Scripts/ScriptsRoutes.js";
 import { claRoutes } from "./Modules/Cla/ClaRoutes.js";
+import { permissionsRoutes } from "./Modules/Permissions/PermissionsRoutes.js";
 import { discordSettingsRoutes } from "./Modules/DiscordSettings/DiscordSettingsRoutes.js";
 import { discordModerationRoutes } from "./Modules/DiscordModeration/DiscordModerationRoutes.js";
 import { departmentsRoutes } from "./Modules/Departments/DepartmentsRoutes.js";
@@ -145,17 +146,21 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
     application.setSerializerCompiler(serializerCompiler);
     application.removeContentTypeParser("text/plain");
     // OAuth endpoints speak application/x-www-form-urlencoded; repeated parameters are rejected (RFC 6749 3.1)
-    application.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 16 * 1024 }, (_request, body, done) => {
-        const result: Record<string, string> = {};
-        for (const [name, value] of new URLSearchParams(typeof body === "string" ? body : body.toString("utf8"))) {
-            if (Object.hasOwn(result, name)) {
-                done(new BadRequestError(`The parameter ${name} must not be repeated.`), undefined);
-                return;
+    application.addContentTypeParser(
+        "application/x-www-form-urlencoded",
+        { parseAs: "string", bodyLimit: 16 * 1024 },
+        (_request, body, done) => {
+            const result: Record<string, string> = {};
+            for (const [name, value] of new URLSearchParams(typeof body === "string" ? body : body.toString("utf8"))) {
+                if (Object.hasOwn(result, name)) {
+                    done(new BadRequestError(`The parameter ${name} must not be repeated.`), undefined);
+                    return;
+                }
+                result[name] = value;
             }
-            result[name] = value;
+            done(null, result);
         }
-        done(null, result);
-    });
+    );
     application.addContentTypeParser(
         [
             "application/octet-stream",
@@ -303,6 +308,7 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             await api.register(feedbackRoutes, { services });
             await api.register(studioInvitesRoutes, { services });
             await api.register(leasesRoutes, { services });
+            await api.register(permissionsRoutes, { services });
             await api.register(oidcConsentRoutes, { services });
             await api.register(integrationRoutes, { services });
         },

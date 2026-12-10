@@ -31,7 +31,7 @@ describe("user management", () => {
         expect(json<{ meta: { perPage: number } }>(serviceList).meta.perPage).toBe(5);
     });
 
-    it("lets users choose craft specialties but keeps assigned team ones", async () => {
+    it("lets users choose craft specialties while preserving assigned team and internal ones", async () => {
         const user = await context.createUser(Role.Contributor, { specialties: [Specialty.MediaTeam] });
         expect(
             json<{ data: { isOnboarded: boolean } }>(
@@ -46,6 +46,14 @@ describe("user management", () => {
             payload: { specialties: [Specialty.CreativeDirector] }
         });
         expect(leadership.statusCode).toBe(400);
+
+        const internalCraft = await context.application.inject({
+            method: "PUT",
+            url: "/api/v1/users/me/specialties",
+            headers: user.headers,
+            payload: { specialties: [Specialty.Screenwriter] }
+        });
+        expect(internalCraft.statusCode).toBe(400);
 
         const chosen = await context.application.inject({
             method: "PUT",
@@ -134,12 +142,12 @@ describe("user management", () => {
             method: "PATCH",
             url: `/api/v1/users/${target.record.id}/role`,
             headers: supervisor.headers,
-            payload: { role: Role.Contributor, specialties: [Specialty.Animator, Specialty.VideoEditor] }
+            payload: { role: Role.Contributor, specialties: [Specialty.Animator, Specialty.VoiceActor] }
         });
         expect(promote.statusCode).toBe(200);
         expect(json<{ data: { role: string; specialties: string[] } }>(promote).data).toMatchObject({
             role: Role.Contributor,
-            specialties: [Specialty.Animator, Specialty.VideoEditor]
+            specialties: [Specialty.Animator, Specialty.VoiceActor]
         });
 
         const crossDepartment = await context.application.inject({
@@ -451,7 +459,15 @@ describe("user management", () => {
         });
         expect(json<{ data: { specialties: string[] } }>(previous).data.specialties).toEqual([]);
 
-        // multiple users can hold team specialties like media_team
+        // multiple users can hold team and non-exclusive craft specialties; culled lead values are rejected
+        const culled = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/users/${member1.record.id}/role`,
+            headers: admin.headers,
+            payload: { role: Role.Supervisor, specialties: [Specialty.ModelingAndSurfacingLead] }
+        });
+        expect(culled.statusCode).toBe(400);
+
         const team1 = await context.application.inject({
             method: "PATCH",
             url: `/api/v1/users/${member1.record.id}/role`,
@@ -469,18 +485,18 @@ describe("user management", () => {
         expect(team2.statusCode).toBe(200);
     });
 
-    it("allows assigning secondary roles across primary roles", async () => {
+    it("allows assigning secondary roles across staff primary roles while clearing them on community roles", async () => {
         const admin = await context.createUser(Role.Admin);
         const contributor = await context.createUser(Role.Contributor);
         const voter = await context.createUser(Role.Voter);
 
-        const contributorTeam = await context.application.inject({
+        const contributorCraft = await context.application.inject({
             method: "PATCH",
             url: `/api/v1/users/${contributor.record.id}/role`,
             headers: admin.headers,
-            payload: { role: Role.Contributor, specialties: [Specialty.MediaTeam] }
+            payload: { role: Role.Contributor, specialties: [Specialty.Screenwriter] }
         });
-        expect(contributorTeam.statusCode).toBe(200);
+        expect(contributorCraft.statusCode).toBe(200);
 
         const voterLead = await context.application.inject({
             method: "PATCH",
@@ -500,7 +516,7 @@ describe("user management", () => {
         });
         const mediaStaff = await context.createUser(Role.Contributor, {
             discordId: "111222333444555002",
-            specialties: [Specialty.MediaTeam]
+            specialties: [Specialty.VideoEditor]
         });
         const plainUser = await context.createUser(Role.Contributor, {
             discordId: "999888777666555003"

@@ -3,7 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { ApplicationConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import type { KeyValueStore } from "../../Infrastructure/Cache/KeyValueStore.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
-import { externalAuditLog, shotTombstones } from "../../Infrastructure/Database/Schema.js";
+import { externalAuditLog, entityTombstones, shotTombstones } from "../../Infrastructure/Database/Schema.js";
 import type { Notifier } from "../../Infrastructure/Notifications/Notification.js";
 import type { ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
 import type { ReviewsService } from "../Shots/ReviewsService.js";
@@ -11,6 +11,7 @@ import type { ShotsService } from "../Shots/ShotsService.js";
 import { CatalogService } from "./CatalogService.js";
 import { CommentsService } from "./CommentsService.js";
 import type { CursorCodec } from "./Cursor.js";
+import { EntitiesService } from "./EntitiesService.js";
 import type { ExternalAuditService } from "./ExternalAudit.js";
 import type { ExternalEventTap } from "./ExternalEventTap.js";
 import { ExternalPresenter } from "./ExternalPresenter.js";
@@ -39,6 +40,7 @@ export interface ExternalServiceDependencies {
 export interface ExternalServices {
     readonly presenter: ExternalPresenter;
     readonly catalog: CatalogService;
+    readonly entities: EntitiesService;
     readonly tasks: TasksService;
     readonly comments: CommentsService;
     readonly uploads: UploadsService;
@@ -62,11 +64,13 @@ export function createExternalServices(dependencies: ExternalServiceDependencies
         dependencies.reviewsService,
         presenter,
         dependencies.cursors,
-        dependencies.eventTap
+        dependencies.eventTap,
+        webhooks
     );
     const uploads = new UploadsService(database, objectStorage, configuration, presenter, tasks, dependencies.cursors, webhooks);
     const comments = new CommentsService(database, presenter, tasks, uploads, dependencies.cursors, webhooks);
     const catalog = new CatalogService(database, dependencies.cursors);
+    const entities = new EntitiesService(database, presenter, dependencies.cursors, webhooks, dependencies.eventTap);
     dependencies.eventTap?.bind(async (event) => {
         try {
             await webhooks.handleShotChange(event);
@@ -87,6 +91,7 @@ export function createExternalServices(dependencies: ExternalServiceDependencies
     return {
         presenter,
         catalog,
+        entities,
         tasks,
         comments,
         uploads,
@@ -100,9 +105,11 @@ export function createExternalServices(dependencies: ExternalServiceDependencies
             await guarded("purge-idempotency", () => dependencies.idempotency.purgeExpired());
             await guarded("expire-uploads", () => uploads.expireUploads());
             await guarded("purge-webhook-deliveries", () => webhooks.purge());
-            await guarded("purge-tombstones", () =>
-                database.delete(shotTombstones).where(lt(shotTombstones.deletedAt, new Date(Date.now() - tombstoneRetentionMs)))
-            );
+            await guarded("purge-tombstones", async () => {
+                const cutoff = new Date(Date.now() - tombstoneRetentionMs);
+                await database.delete(shotTombstones).where(lt(shotTombstones.deletedAt, cutoff));
+                await database.delete(entityTombstones).where(lt(entityTombstones.deletedAt, cutoff));
+            });
             await guarded("purge-audit", () =>
                 database.delete(externalAuditLog).where(lt(externalAuditLog.createdAt, new Date(Date.now() - auditRetentionMs)))
             );

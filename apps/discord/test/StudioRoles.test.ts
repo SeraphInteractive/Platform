@@ -532,6 +532,33 @@ describe("ServerProvisioner hierarchy", () => {
         expect(posMap.get("2")!).toBeGreaterThan(posMap.get("3")!);
     });
 
+    it("orders supervisor specialty roles above Supervisor and above Animators", async () => {
+        const setPositionsFn = vi.fn(async (_positions: { role: string; position: number }[]) => undefined);
+        const guildRoles = new Map<string, DiscordRole>([
+            ["1", createMockDiscordRole("1", "Supervisor")],
+            ["2", createMockDiscordRole("2", "Modeling and Surfacing Supervisor")],
+            ["3", createMockDiscordRole("3", "Animators")]
+        ]);
+
+        const mockGuild = {
+            roles: {
+                fetch: vi.fn(async () => guildRoles),
+                setPositions: setPositionsFn
+            }
+        };
+
+        const settings = new SettingsStore("/tmp/test-settings-media-hierarchy");
+        const provisioner = new ServerProvisioner(settings, { warn: vi.fn(), info: vi.fn() } as any);
+
+        await provisioner.enforceRoleHierarchy(mockGuild as any);
+        const positions = setPositionsFn.mock.calls[0]![0] as { role: string; position: number }[];
+        const posMap = new Map(positions.map((p) => [p.role, p.position]));
+
+        // department supervisor > base supervisor > animators
+        expect(posMap.get("2")!).toBeGreaterThan(posMap.get("1")!);
+        expect(posMap.get("1")!).toBeGreaterThan(posMap.get("3")!);
+    });
+
     it("orders External Developers under Voters and above Members", async () => {
         const setPositionsFn = vi.fn(async (_positions: { role: string; position: number }[]) => undefined);
         const guildRoles = new Map<string, DiscordRole>([

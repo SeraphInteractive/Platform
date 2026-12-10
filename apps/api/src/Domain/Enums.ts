@@ -11,5 +11,6 @@ export {
     ShotStatus,
     ShotType,
     Specialty,
-    SubmissionStatus
+    SubmissionStatus,
+    TaskStatus
 } from "@platform/contracts";

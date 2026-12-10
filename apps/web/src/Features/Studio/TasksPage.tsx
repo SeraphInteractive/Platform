@@ -4,6 +4,8 @@ import {
     departmentDefinitions,
     DifficultyTier,
     fieldRules,
+    grabBoxShotTypes,
+    isGrabBoxShotType,
     type MediaContentType,
     problemOf,
     Role,
@@ -24,6 +26,7 @@ import { platformApi, type CreateShotInput } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { uploadToStorage } from "@/Api/Uploads";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
+import { FilePicker } from "@/Components/Common/FilePicker";
 import { Toolbar } from "@/Components/Common/DataList";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { Pagination } from "@/Components/Common/Pagination";
@@ -76,7 +79,7 @@ interface ShotDraft {
 
 function draftOf(shot: ShotDto | undefined): ShotDraft {
     return {
-        sceneNumber: shot === undefined ? "" : String(shot.sceneNumber),
+        sceneNumber: shot === undefined || shot.sceneNumber === null ? "" : String(shot.sceneNumber),
         shotCode: shot?.shotCode ?? "",
         title: shot?.title ?? "",
         description: shot?.description ?? "",
@@ -146,9 +149,12 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                 mediaKey: extractMediaKey(url)
             })) ?? []
     );
+    const [starterFile, setStarterFile] = useState<File | null>(null);
+    const [removeStarter, setRemoveStarter] = useState(false);
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
     const [uploadLabel, setUploadLabel] = useState("Uploading...");
 
+    const starterInvalid = starterFile !== null && !starterFile.name.toLowerCase().endsWith(".blend");
     const input = toInput(draft);
     const problems = problemsOf(draft);
 
@@ -163,13 +169,11 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
         if (departments.data === undefined) {
             return [];
         }
-        // ensure effective shotTypes resolves even if remote backend hasn't run migration yet
+        // restrict grab-box creation strictly to visual grab-box shot types
         const effective = departments.data.map((dept) => {
-            if (dept.shotTypes.length > 0) {
-                return dept;
-            }
-            const def = departmentDefinitions.find((d) => d.slug === dept.slug);
-            return def && def.shotTypes.length > 0 ? { ...dept, shotTypes: [...def.shotTypes] } : dept;
+            const rawTypes =
+                dept.shotTypes.length > 0 ? dept.shotTypes : (departmentDefinitions.find((d) => d.slug === dept.slug)?.shotTypes ?? []);
+            return { ...dept, shotTypes: rawTypes.filter(isGrabBoxShotType) };
         });
         if (hasAtLeast(user, Role.Admin)) {
             return effective.filter((d) => d.shotTypes.length > 0);
@@ -226,6 +230,8 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                     mediaKey: extractMediaKey(url)
                 })) ?? []
             );
+            setStarterFile(null);
+            setRemoveStarter(false);
         }
     };
 
@@ -297,10 +303,33 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                 }
             }
 
+            let starterFileKey: string | null | undefined;
+            let starterFileName: string | null | undefined;
+            if (starterFile !== null) {
+                setUploadLabel("Uploading starter .blend...");
+                setUploadProgress(0);
+                const starterUpload = await platformApi.requestStarterUpload({
+                    fileName: starterFile.name,
+                    contentType: "application/octet-stream",
+                    sizeBytes: starterFile.size
+                });
+                await uploadToStorage(starterUpload, starterFile, (fraction) => {
+                    setUploadProgress(fraction);
+                });
+                starterFileKey = starterUpload.key;
+                starterFileName = starterFile.name;
+            } else if (removeStarter) {
+                starterFileKey = null;
+                starterFileName = null;
+            }
+
+            const starterPatch = starterFileKey !== undefined ? { starterFileKey, starterFileName } : {};
+
             const payload: CreateShotInput = {
                 ...value,
                 departmentId: currentDepartment?.id ?? null,
-                imageKeys: resolvedKeys
+                imageKeys: resolvedKeys,
+                ...starterPatch
             };
 
             const saved =
@@ -314,7 +343,8 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                           difficultyTier: payload.difficultyTier,
                           shotType: payload.shotType,
                           departmentId: payload.departmentId,
-                          imageKeys: resolvedKeys
+                          imageKeys: resolvedKeys,
+                          ...starterPatch
                       });
 
             void queryClient.invalidateQueries({ queryKey: queryKeys.shotsAll });
@@ -331,6 +361,8 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
             if (shot === undefined) {
                 setDraft(draftOf(undefined));
                 setImages([]);
+                setStarterFile(null);
+                setRemoveStarter(false);
             }
         },
         onError: (error) => {
@@ -541,6 +573,37 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                             onChange={handleFileSelect}
                         />
                     </div>
+                    <div className="space-y-1.5 sm:col-span-4">
+                        <div className="flex items-center justify-between gap-2">
+                            <Label htmlFor={`${formId}-starter`}>Starter file (.blend, optional)</Label>
+                            {shot?.starterFileName && !removeStarter && starterFile === null && (
+                                <button
+                                    type="button"
+                                    disabled={save.isPending}
+                                    onClick={() => setRemoveStarter(true)}
+                                    className="text-muted-foreground hover:text-destructive text-xs underline"
+                                >
+                                    Remove {shot.starterFileName}
+                                </button>
+                            )}
+                        </div>
+                        <FilePicker
+                            id={`${formId}-starter`}
+                            file={starterFile}
+                            accept=".blend"
+                            disabled={save.isPending}
+                            invalid={starterInvalid}
+                            onChange={(file) => {
+                                setStarterFile(file);
+                                if (file !== null) {
+                                    setRemoveStarter(false);
+                                }
+                            }}
+                        />
+                        <p className="text-muted-foreground text-xs">
+                            Optional initial .blend setup for this task. Contributor workfiles live in Clustta.
+                        </p>
+                    </div>
                     {uploadProgress !== null && (
                         <div className="space-y-1 sm:col-span-4">
                             <div className="flex justify-between text-xs text-muted-foreground">
@@ -552,7 +615,7 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                     )}
                 </form>
                 <DialogFooter>
-                    <Button type="submit" form={formId} disabled={input === null || save.isPending}>
+                    <Button type="submit" form={formId} disabled={input === null || starterInvalid || save.isPending}>
                         {save.isPending ? "Saving…" : shot === undefined ? "Create" : "Save"}
                     </Button>
                 </DialogFooter>
@@ -719,11 +782,12 @@ function TasksTable(): ReactNode {
     });
 
     const activeDepartment = departmentId === anyValue ? undefined : departments.data?.find((d) => d.id === departmentId);
-    const activeDeptShotTypes =
+    const rawDeptShotTypes =
         activeDepartment?.shotTypes && activeDepartment.shotTypes.length > 0
             ? activeDepartment.shotTypes
             : departmentDefinitions.find((def) => def.slug === activeDepartment?.slug)?.shotTypes;
-    const availableShotTypes = activeDeptShotTypes && activeDeptShotTypes.length > 0 ? activeDeptShotTypes : Object.values(ShotType);
+    const activeDeptShotTypes = rawDeptShotTypes?.filter(isGrabBoxShotType);
+    const availableShotTypes = activeDeptShotTypes && activeDeptShotTypes.length > 0 ? activeDeptShotTypes : grabBoxShotTypes;
 
     const query = {
         page,
@@ -764,11 +828,13 @@ function TasksTable(): ReactNode {
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value={anyValue}>All depts</SelectItem>
-                            {departments.data.map((dept) => (
-                                <SelectItem key={dept.id} value={dept.id}>
-                                    {dept.name}
-                                </SelectItem>
-                            ))}
+                            {departments.data
+                                .filter((dept) => dept.shotTypes.some(isGrabBoxShotType))
+                                .map((dept) => (
+                                    <SelectItem key={dept.id} value={dept.id}>
+                                        {dept.name}
+                                    </SelectItem>
+                                ))}
                         </SelectContent>
                     </Select>
                 )}
@@ -873,7 +939,7 @@ function TasksTable(): ReactNode {
                                             </TableCell>
                                             <TableCell className="max-w-80 truncate font-medium">{shot.title}</TableCell>
                                             <TableCell className="text-muted-foreground text-xs">{shotTypeLabels[shot.shotType]}</TableCell>
-                                            <TableCell className="tabular-nums">{shot.sceneNumber}</TableCell>
+                                            <TableCell className="tabular-nums">{shot.sceneNumber ?? "-"}</TableCell>
                                             <TableCell>{difficultyLabels[shot.difficultyTier]}</TableCell>
                                             <TableCell>
                                                 <ShotStatusBadge status={shot.status} />

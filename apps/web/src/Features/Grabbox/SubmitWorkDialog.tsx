@@ -140,7 +140,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                 <DialogHeader>
                     <DialogTitle>{isRevision ? `Submit revision: ${shot.shotCode}` : `Submit work: ${shot.shotCode}`}</DialogTitle>
                     <DialogDescription>
-                        Attach a rendered video and/or a .blend file for supervisor review.
+                        Attach a rendered video (and optionally a .blend file if not managed via Clustta) for supervisor review.
                     </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={onSubmit} className="space-y-4">
@@ -161,7 +161,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                         </p>
                     </div>
                     <div className="space-y-2">
-                        <Label htmlFor={`${formId}-blend`}>Project file (.blend)</Label>
+                        <Label htmlFor={`${formId}-blend`}>Project file (.blend, optional)</Label>
                         <FilePicker
                             id={`${formId}-blend`}
                             file={draft.blend}
@@ -173,7 +173,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                             }}
                         />
                         <p className="text-muted-foreground text-xs">
-                            Attach your .blend project file.
+                            Optional when working in Clustta. Attach a .blend only if requested.
                         </p>
                     </div>
                     <RichTextInputField
