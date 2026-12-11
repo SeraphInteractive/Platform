@@ -52,17 +52,64 @@ const keySchema = z.object({
 });
 
 const clientsSchema = dataEnvelope(z.array(clientSchema));
+const clientEnvelopeSchema = dataEnvelope(clientSchema);
 const createdClientSchema = dataEnvelope(z.object({ client: clientSchema, clientSecret: z.string().nullable() }));
 const keysSchema = dataEnvelope(z.array(keySchema));
 const createdKeySchema = dataEnvelope(z.object({ key: keySchema, apiKey: z.string() }));
 const rotatedKeySchema = dataEnvelope(z.object({ key: keySchema, apiKey: z.string() }));
 
 type Capabilities = z.infer<typeof capabilitiesSchema>["data"];
+type Client = z.infer<typeof clientSchema>;
 
 const clientsKey = ["integration-clients"] as const;
+const grantLabels: Readonly<Record<string, string>> = { refresh_token: "Issue refresh tokens" };
+const scopeLabels: Readonly<Record<string, string>> = { offline_access: "Allow offline access" };
 
 function toggle(list: readonly string[], value: string, on: boolean): string[] {
     return on ? [...list.filter((item) => item !== value), value] : list.filter((item) => item !== value);
+}
+
+function parseRedirectUris(raw: string): string[] {
+    return raw
+        .split(/\s+/u)
+        .map((item) => item.trim())
+        .filter((item) => item !== "");
+}
+
+function syncGrantSelection(
+    grant: string,
+    checked: boolean,
+    grants: readonly string[],
+    scopes: readonly string[]
+): { grants: string[]; scopes: string[] } {
+    let nextGrants = toggle(grants, grant, checked);
+    let nextScopes = [...scopes];
+    if (grant === "refresh_token" && checked) {
+        nextGrants = toggle(nextGrants, "authorization_code", true);
+        nextScopes = toggle(nextScopes, "offline_access", true);
+    } else if ((grant === "refresh_token" || grant === "authorization_code") && !checked) {
+        if (grant === "authorization_code") {
+            nextGrants = toggle(nextGrants, "refresh_token", false);
+        }
+        nextScopes = toggle(nextScopes, "offline_access", false);
+    }
+    return { grants: nextGrants, scopes: nextScopes };
+}
+
+function syncScopeSelection(
+    scope: string,
+    checked: boolean,
+    grants: readonly string[],
+    scopes: readonly string[]
+): { grants: string[]; scopes: string[] } {
+    const nextScopes = toggle(scopes, scope, checked);
+    let nextGrants = [...grants];
+    if (scope === "offline_access" && checked) {
+        nextGrants = toggle(toggle(nextGrants, "authorization_code", true), "refresh_token", true);
+    } else if (scope === "offline_access" && !checked) {
+        nextGrants = toggle(nextGrants, "refresh_token", false);
+    }
+    return { grants: nextGrants, scopes: nextScopes };
 }
 
 function SecretNotice({
@@ -99,51 +146,65 @@ function SecretNotice({
     );
 }
 
-function CreateClientForm({
+function ClientForm({
     capabilities,
-    onCreated
+    client,
+    onDone,
+    onCancel
 }: {
     readonly capabilities: Capabilities;
-    readonly onCreated: (secret: string | null) => void;
+    readonly client?: Client;
+    readonly onDone: (secret: string | null) => void;
+    readonly onCancel: () => void;
 }): ReactNode {
     const queryClient = useQueryClient();
-    const [name, setName] = useState("");
-    const [kind, setKind] = useState<"confidential" | "public">("confidential");
-    const [redirects, setRedirects] = useState("");
-    const [scopes, setScopes] = useState<string[]>(capabilities.scopes.filter((scope) => scope !== "offline_access"));
-    const [grants, setGrants] = useState<string[]>(capabilities.grants);
-    const create = useMutation({
-        mutationFn: () =>
-            request("/integrations/clients", createdClientSchema, {
+    const editing = client !== undefined;
+    const [name, setName] = useState(client?.name ?? "");
+    const [kind, setKind] = useState<"confidential" | "public">(client?.kind ?? "confidential");
+    const [redirects, setRedirects] = useState(client?.redirectUris.join("\n") ?? "");
+    const [scopes, setScopes] = useState<string[]>(
+        client?.allowedScopes ?? capabilities.scopes.filter((scope) => scope !== "offline_access")
+    );
+    const [grants, setGrants] = useState<string[]>(client?.allowedGrants ?? capabilities.grants);
+    const supportsOffline = capabilities.scopes.includes("offline_access") && capabilities.grants.includes("refresh_token");
+    const offlineEnabled = scopes.includes("offline_access") && grants.includes("refresh_token");
+
+    const save = useMutation({
+        mutationFn: async (): Promise<string | null> => {
+            const payload = {
+                name,
+                redirectUris: parseRedirectUris(redirects),
+                allowedScopes: scopes,
+                allowedGrants: kind === "public" ? grants.filter((grant) => grant !== "client_credentials") : grants
+            };
+            if (editing) {
+                await request(`/integrations/clients/${encodeURIComponent(client.id)}`, clientEnvelopeSchema, {
+                    method: "PATCH",
+                    body: payload
+                });
+                return null;
+            }
+            const created = await request("/integrations/clients", createdClientSchema, {
                 method: "POST",
-                body: {
-                    name,
-                    kind,
-                    redirectUris: redirects
-                        .split(/\s+/u)
-                        .map((item) => item.trim())
-                        .filter((item) => item !== ""),
-                    allowedScopes: scopes,
-                    allowedGrants: kind === "public" ? grants.filter((grant) => grant !== "client_credentials") : grants,
-                    isSandbox: capabilities.mode === "developer"
-                }
-            }),
-        onSuccess: async (result) => {
-            setName("");
-            setRedirects("");
+                body: { ...payload, kind, isSandbox: capabilities.mode === "developer" }
+            });
+            return created.data.clientSecret;
+        },
+        onSuccess: async (clientSecret) => {
             await queryClient.invalidateQueries({ queryKey: clientsKey });
-            onCreated(result.data.clientSecret);
+            onDone(clientSecret);
         },
         onError: (error) => {
             toast.error(describeError(error));
         }
     });
+
     return (
         <form
-            className="bg-card mb-4 space-y-3 rounded-md border p-3"
+            className={editing ? "mt-3 space-y-3 border-t pt-3" : "bg-card mb-4 space-y-3 rounded-md border p-3"}
             onSubmit={(event) => {
                 event.preventDefault();
-                create.mutate();
+                save.mutate();
             }}
         >
             <Input
@@ -155,34 +216,36 @@ function CreateClientForm({
                     setName(event.target.value);
                 }}
             />
-            <fieldset>
-                <legend className="mb-1 text-xs font-medium">Client type</legend>
-                <div className="flex flex-wrap gap-4 text-sm">
-                    <label className="flex items-center gap-1.5">
-                        <input
-                            type="radio"
-                            name="client-kind"
-                            checked={kind === "confidential"}
-                            onChange={() => {
-                                setKind("confidential");
-                            }}
-                        />
-                        Confidential (client secret or signed assertion)
-                    </label>
-                    <label className="flex items-center gap-1.5">
-                        <input
-                            type="radio"
-                            name="client-kind"
-                            checked={kind === "public"}
-                            onChange={() => {
-                                setKind("public");
-                                setGrants(grants.filter((grant) => grant !== "client_credentials"));
-                            }}
-                        />
-                        Public (no secret, PKCE only, authorization code)
-                    </label>
-                </div>
-            </fieldset>
+            {editing ? null : (
+                <fieldset>
+                    <legend className="mb-1 text-xs font-medium">Client type</legend>
+                    <div className="flex flex-wrap gap-4 text-sm">
+                        <label className="flex items-center gap-1.5">
+                            <input
+                                type="radio"
+                                name="client-kind"
+                                checked={kind === "confidential"}
+                                onChange={() => {
+                                    setKind("confidential");
+                                }}
+                            />
+                            Confidential (client secret or signed assertion)
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                            <input
+                                type="radio"
+                                name="client-kind"
+                                checked={kind === "public"}
+                                onChange={() => {
+                                    setKind("public");
+                                    setGrants(grants.filter((grant) => grant !== "client_credentials"));
+                                }}
+                            />
+                            Public (no secret, PKCE only, authorization code)
+                        </label>
+                    </div>
+                </fieldset>
+            )}
             <textarea
                 className="border-input bg-background w-full rounded-md border p-2 font-mono text-xs"
                 rows={3}
@@ -192,6 +255,21 @@ function CreateClientForm({
                     setRedirects(event.target.value);
                 }}
             />
+            {supportsOffline ? (
+                <label className="bg-muted/40 flex items-center gap-2 rounded border px-2.5 py-2 text-xs">
+                    <Checkbox
+                        checked={offlineEnabled}
+                        onCheckedChange={(checked) => {
+                            const next = syncScopeSelection("offline_access", checked === true, grants, scopes);
+                            setGrants(next.grants);
+                            setScopes(next.scopes);
+                        }}
+                    />
+                    <span>
+                        <strong>Allow offline access</strong> (issue refresh tokens so users do not need to reauthenticate every 10 minutes)
+                    </span>
+                </label>
+            ) : null}
             <fieldset>
                 <legend className="mb-1 text-xs font-medium">Grants</legend>
                 <div className="flex flex-wrap gap-3 text-sm">
@@ -202,10 +280,15 @@ function CreateClientForm({
                                 <Checkbox
                                     checked={grants.includes(grant)}
                                     onCheckedChange={(checked) => {
-                                        setGrants(toggle(grants, grant, checked === true));
+                                        const next = syncGrantSelection(grant, checked === true, grants, scopes);
+                                        setGrants(next.grants);
+                                        setScopes(next.scopes);
                                     }}
                                 />
                                 <span className="font-mono text-xs">{grant}</span>
+                                {grantLabels[grant] === undefined ? null : (
+                                    <span className="text-muted-foreground text-xs">({grantLabels[grant]})</span>
+                                )}
                             </label>
                         ))}
                 </div>
@@ -218,17 +301,27 @@ function CreateClientForm({
                             <Checkbox
                                 checked={scopes.includes(scope)}
                                 onCheckedChange={(checked) => {
-                                    setScopes(toggle(scopes, scope, checked === true));
+                                    const next = syncScopeSelection(scope, checked === true, grants, scopes);
+                                    setGrants(next.grants);
+                                    setScopes(next.scopes);
                                 }}
                             />
                             <span className="font-mono text-xs">{scope}</span>
+                            {scopeLabels[scope] === undefined ? null : (
+                                <span className="text-muted-foreground text-xs">({scopeLabels[scope]})</span>
+                            )}
                         </label>
                     ))}
                 </div>
             </fieldset>
-            <Button type="submit" disabled={create.isPending || name.trim() === "" || scopes.length === 0 || grants.length === 0}>
-                {create.isPending ? "Creating…" : "Create client"}
-            </Button>
+            <div className="flex gap-2">
+                <Button type="submit" disabled={save.isPending || name.trim() === "" || scopes.length === 0 || grants.length === 0}>
+                    {save.isPending ? (editing ? "Saving…" : "Creating…") : editing ? "Save changes" : "Create client"}
+                </Button>
+                <Button type="button" variant="outline" onClick={onCancel}>
+                    Cancel
+                </Button>
+            </div>
         </form>
     );
 }
@@ -339,14 +432,23 @@ function KeysPanel({
     );
 }
 
-function ClientsPanel({ capabilities }: { readonly capabilities: Capabilities }): ReactNode {
+function ClientsPanel({ capabilities, canManage }: { readonly capabilities: Capabilities; readonly canManage: boolean }): ReactNode {
     const queryClient = useQueryClient();
     const [secret, setSecret] = useState<{ label: string; value: string } | null>(null);
     const [creating, setCreating] = useState(false);
+    const [editingId, setEditingId] = useState<string | null>(null);
     const clients = useQuery({ queryKey: clientsKey, queryFn: () => request("/integrations/clients", clientsSchema) });
     const revoke = useMutation({
         mutationFn: (id: string) =>
             requestNoContent(`/integrations/clients/${encodeURIComponent(id)}/revoke`, { method: "POST", body: {} }),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: clientsKey }),
+        onError: (error) => {
+            toast.error(describeError(error));
+        }
+    });
+    const dismiss = useMutation({
+        mutationFn: (id: string) =>
+            requestNoContent(`/integrations/clients/${encodeURIComponent(id)}/dismiss`, { method: "POST", body: {} }),
         onSuccess: () => queryClient.invalidateQueries({ queryKey: clientsKey }),
         onError: (error) => {
             toast.error(describeError(error));
@@ -382,13 +484,16 @@ function ClientsPanel({ capabilities }: { readonly capabilities: Capabilities })
                 />
             )}
             {creating ? (
-                <CreateClientForm
+                <ClientForm
                     capabilities={capabilities}
-                    onCreated={(clientSecret) => {
+                    onDone={(clientSecret) => {
                         setCreating(false);
                         if (clientSecret !== null) {
                             setSecret({ label: "Client secret", value: clientSecret });
                         }
+                    }}
+                    onCancel={() => {
+                        setCreating(false);
                     }}
                 />
             ) : null}
@@ -404,17 +509,39 @@ function ClientsPanel({ capabilities }: { readonly capabilities: Capabilities })
                             <h2 className="text-sm font-semibold">{client.name}</h2>
                             {client.isSandbox ? <Badge variant="outline">Sandbox</Badge> : null}
                             {client.revokedAt === null ? null : <Badge variant="outline">Revoked</Badge>}
-                            {client.revokedAt === null ? (
+                            {canManage && client.revokedAt === null ? (
+                                <span className="ml-auto flex gap-2">
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            setEditingId(editingId === client.id ? null : client.id);
+                                        }}
+                                    >
+                                        {editingId === client.id ? "Close" : "Edit"}
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={revoke.isPending}
+                                        onClick={() => {
+                                            revoke.mutate(client.id);
+                                        }}
+                                    >
+                                        Revoke client
+                                    </Button>
+                                </span>
+                            ) : canManage ? (
                                 <Button
                                     className="ml-auto"
                                     size="sm"
                                     variant="outline"
-                                    disabled={revoke.isPending}
+                                    disabled={dismiss.isPending}
                                     onClick={() => {
-                                        revoke.mutate(client.id);
+                                        dismiss.mutate(client.id);
                                     }}
                                 >
-                                    Revoke client
+                                    Dismiss
                                 </Button>
                             ) : null}
                         </div>
@@ -424,6 +551,18 @@ function ClientsPanel({ capabilities }: { readonly capabilities: Capabilities })
                         <p className="text-muted-foreground text-xs">Grants: {client.allowedGrants.join(", ")}</p>
                         {client.redirectUris.length > 0 ? (
                             <p className="text-muted-foreground text-xs break-all">Redirects: {client.redirectUris.join(", ")}</p>
+                        ) : null}
+                        {canManage && editingId === client.id && client.revokedAt === null ? (
+                            <ClientForm
+                                capabilities={capabilities}
+                                client={client}
+                                onDone={() => {
+                                    setEditingId(null);
+                                }}
+                                onCancel={() => {
+                                    setEditingId(null);
+                                }}
+                            />
                         ) : null}
                         {client.revokedAt === null ? (
                             <KeysPanel
@@ -465,5 +604,5 @@ export function DevelopersView(): ReactNode {
     if (capabilities.isError) {
         return <ErrorState error={capabilities.error} />;
     }
-    return <ClientsPanel capabilities={capabilities.data.data} />;
+    return <ClientsPanel capabilities={capabilities.data.data} canManage={allowed} />;
 }

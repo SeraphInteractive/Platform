@@ -1224,6 +1224,7 @@ export const integrationClients = pgTable(
         isSandbox: boolean("is_sandbox").notNull().default(false),
         requireIfMatch: boolean("require_if_match").notNull().default(false),
         revokedAt: timestamp("revoked_at", { withTimezone: true }),
+        dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
         ...timestamps
     },
     (table) => [index("integration_clients_owner_idx").on(table.ownerUserId)]

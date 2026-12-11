@@ -1039,9 +1039,68 @@ describe("external API resources", () => {
                 )
             ).toBe(true);
 
+            // DELETE /entities/:id enforces scopes, roles, If-Match, dependency conflicts, records tombstone, and emits entity.updated
+            const prop = await call("POST", `/projects/${project.id}/entities`, entityClient, {
+                payload: { type: "prop", name: "Crate" }
+            });
+            expect(prop.status).toBe(201);
+
+            expect((await call("DELETE", `/entities/${prop.body.data.id}`, integration)).status).toBe(403);
+            const sandboxEntityClient = await context.createIntegration({
+                scopes: ["catalog:read", "entities:write"]
+            });
+            await context.database
+                .update(schema.integrationClients)
+                .set({ isSandbox: true })
+                .where(eq(schema.integrationClients.id, sandboxEntityClient.client.id));
+            expect((await call("DELETE", `/entities/${prop.body.data.id}`, sandboxEntityClient)).status).toBe(403);
+            expect(
+                (await call("DELETE", `/entities/${prop.body.data.id}`, entityClient, { headers: { "x-test-user": worker.record.id } }))
+                    .status
+            ).toBe(403);
+            expect((await call("DELETE", `/entities/${prop.body.data.id}`, entityClient)).status).toBe(428);
+            expect(
+                (await call("DELETE", `/entities/${prop.body.data.id}`, entityClient, { headers: { "if-match": '"v99"' } })).status
+            ).toBe(412);
+            expect(
+                (
+                    await call("DELETE", `/entities/${sequence.body.data.id}`, entityClient, {
+                        headers: { "if-match": sequence.headers.etag as string }
+                    })
+                ).status
+            ).toBe(409);
+            expect(
+                (
+                    await call("DELETE", `/entities/${hero.body.data.id}`, entityClient, {
+                        headers: { "if-match": patched.headers.etag as string }
+                    })
+                ).status
+            ).toBe(409);
+
             sent.length = 0;
+            const deletedProp = await call("DELETE", `/entities/${prop.body.data.id}`, entityClient, {
+                headers: { "if-match": prop.headers.etag as string }
+            });
+            expect(deletedProp.status).toBe(204);
+            expect((await call("GET", `/entities/${prop.body.data.id}`, entityClient)).status).toBe(404);
+
+            const afterApiDelete = await call("GET", `/projects/${project.id}/entities?include=deleted&sort=updatedAt`, entityClient);
+            expect(
+                afterApiDelete.body.data.some(
+                    (entry: { id: string; deletedAt?: string }) => entry.id === prop.body.data.id && entry.deletedAt
+                )
+            ).toBe(true);
+
             await context.services.external.runMaintenance();
-            expect(sent.some((req) => req.url.endsWith("/entities") && req.headers["X-Stairway-Event"] === "entity.updated")).toBe(true);
+            expect(
+                sent.some(
+                    (req) =>
+                        req.url.endsWith("/entities") &&
+                        req.headers["X-Stairway-Event"] === "entity.updated" &&
+                        JSON.parse(req.body).data.action === "deleted" &&
+                        JSON.parse(req.body).data.entity.id === prop.body.data.id
+                )
+            ).toBe(true);
         });
 
         it("supports explicit /claim, /assign, /release, /submit, /approve, /request-revision and task.assigned webhook", async () => {

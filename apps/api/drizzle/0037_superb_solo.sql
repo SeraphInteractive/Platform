@@ -1,0 +1,1 @@
+ALTER TABLE "integration_clients" ADD COLUMN "dismissed_at" timestamp with time zone;

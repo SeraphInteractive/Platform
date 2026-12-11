@@ -308,7 +308,12 @@ export class IntegrationService {
         const rows = await this.database
             .select()
             .from(integrationClients)
-            .where(access.mode === "developer" ? eq(integrationClients.ownerUserId, access.userId) : undefined)
+            .where(
+                and(
+                    isNull(integrationClients.dismissedAt),
+                    access.mode === "developer" ? eq(integrationClients.ownerUserId, access.userId) : undefined
+                )
+            )
             .orderBy(desc(integrationClients.createdAt));
         return rows.map(clientView);
     }
@@ -496,6 +501,19 @@ export class IntegrationService {
             .where(and(eq(oidcRefreshTokens.clientId, id), isNull(oidcRefreshTokens.revokedAt)));
         await this.audit(context, "integration.client.revoked", existing.id, { type: "integration_client", id });
         return clientView(updated ?? existing);
+    }
+
+    public async dismissClient(user: AuthenticatedUser, id: string, context: Audit): Promise<void> {
+        const existing = await this.loadClient(this.accessFor(user), id);
+        if (existing.revokedAt === null) {
+            throw new ConflictError("Revoke this client before dismissing it.");
+        }
+        const now = new Date();
+        await this.database
+            .update(integrationClients)
+            .set({ dismissedAt: existing.dismissedAt ?? now, updatedAt: now })
+            .where(eq(integrationClients.id, id));
+        await this.audit(context, "integration.client.dismissed", existing.id, { type: "integration_client", id });
     }
 
     public async rotateSecret(user: AuthenticatedUser, id: string, context: Audit): Promise<string> {

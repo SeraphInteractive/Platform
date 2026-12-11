@@ -233,6 +233,40 @@ describe("integration management", () => {
             expect((await createKey(admin, client.id, { scopes: ["catalog:read"] })).statusCode).toBe(409);
         });
 
+        it("dismisses revoked clients for admins and external developers only", async () => {
+            const { client: adminClient } = await createClient(admin);
+            const { client: devClient } = await createClient(developer);
+
+            // active clients must be revoked before dismissing
+            expect((await api(admin, "POST", `/clients/${adminClient.id}/dismiss`)).statusCode).toBe(409);
+
+            // non-dev and non-admin roles cannot dismiss clients
+            for (const role of [Role.Voter, Role.Contributor, Role.Supervisor]) {
+                const user = await context.createUser(role);
+                expect((await api(user, "POST", `/clients/${adminClient.id}/dismiss`)).statusCode).toBe(403);
+            }
+
+            expect((await api(admin, "POST", `/clients/${adminClient.id}/revoke`)).statusCode).toBe(200);
+            expect((await api(developer, "POST", `/clients/${devClient.id}/revoke`)).statusCode).toBe(200);
+
+            // developer cannot dismiss another client they do not own
+            expect((await api(developer, "POST", `/clients/${adminClient.id}/dismiss`)).statusCode).toBe(404);
+
+            // owner developer and admin can dismiss revoked clients
+            expect((await api(developer, "POST", `/clients/${devClient.id}/dismiss`)).statusCode).toBe(204);
+            expect((await api(developer, "POST", `/clients/${devClient.id}/dismiss`)).statusCode).toBe(204);
+            expect((await api(admin, "POST", `/clients/${adminClient.id}/dismiss`)).statusCode).toBe(204);
+
+            const devList = (await api(developer, "GET", "/clients")).json<{ data: ClientData[] }>().data.map((entry) => entry.id);
+            const adminList = (await api(admin, "GET", "/clients")).json<{ data: ClientData[] }>().data.map((entry) => entry.id);
+            expect(devList).not.toContain(devClient.id);
+            expect(adminList).not.toContain(adminClient.id);
+            expect(adminList).not.toContain(devClient.id);
+
+            const auditRows = await context.database.select().from(externalAuditLog).where(eq(externalAuditLog.clientId, adminClient.id));
+            expect(auditRows.map((row) => row.action)).toContain("integration.client.dismissed");
+        });
+
         it("rejects project and department allow-lists that do not exist", async () => {
             expect(
                 (
@@ -370,6 +404,30 @@ describe("integration management", () => {
 
             const patched = await api(developer, "PATCH", `/clients/${client.id}`, { allowedScopes: ["catalog:read", "tasks:review"] });
             expect(patched.statusCode).toBe(403);
+
+            // admin can grant offline_access and refresh_token on an existing public sandbox client via PATCH
+            const publicSandbox = await createClient(developer, {
+                kind: "public",
+                allowedScopes: ["catalog:read", "tasks:read"],
+                allowedGrants: ["authorization_code"]
+            });
+            expect(
+                (
+                    await api(developer, "PATCH", `/clients/${publicSandbox.client.id}`, {
+                        allowedScopes: ["catalog:read", "tasks:read", "offline_access"],
+                        allowedGrants: ["authorization_code", "refresh_token"]
+                    })
+                ).statusCode
+            ).toBe(403);
+            const promoted = await api(admin, "PATCH", `/clients/${publicSandbox.client.id}`, {
+                allowedScopes: ["catalog:read", "tasks:read", "offline_access"],
+                allowedGrants: ["authorization_code", "refresh_token"]
+            });
+            expect(promoted.statusCode).toBe(200);
+            expect(promoted.json<{ data: ClientData & { allowedGrants: string[] } }>().data).toMatchObject({
+                allowedScopes: ["catalog:read", "tasks:read", "offline_access"],
+                allowedGrants: ["authorization_code", "refresh_token"]
+            });
         });
 
         it("issues test-prefixed keys limited to developer scopes", async () => {

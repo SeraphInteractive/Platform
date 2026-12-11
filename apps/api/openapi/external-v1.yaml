@@ -52,7 +52,7 @@ info:
     | Scope | Grants |
     |---|---|
     | `catalog:read` | Projects, scenes, entities, entity types, task types, statuses, departments, difficulties, and effective permissions |
-    | `entities:write` | Create and update production entities (characters, props, environments, sequences, shots) and entity tasks |
+    | `entities:write` | Create, update, and delete production entities (characters, props, environments, sequences, shots) and entity tasks |
     | `tasks:read` | Tasks, comments, previews |
     | `tasks:write` | Change a task's status (claim, assign, release, submit) |
     | `tasks:review` | Additionally required to move a task to `approved` or to send it back for revision |
@@ -685,6 +685,28 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "412": { $ref: "#/components/responses/PreconditionFailed" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "428": { $ref: "#/components/responses/PreconditionRequired" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+    delete:
+      tags: [Entities]
+      operationId: deleteEntity
+      summary: Delete an entity and record a tombstone for incremental sync.
+      security:
+        - oidc: [entities:write]
+        - clientCredentials: [entities:write]
+        - apiKey: []
+      parameters:
+        - $ref: "#/components/parameters/EntityId"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204": { description: Entity deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
         "428": { $ref: "#/components/responses/PreconditionRequired" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }

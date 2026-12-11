@@ -446,6 +446,45 @@ export class EntitiesService {
         return view;
     }
 
+    public async delete(principal: ExternalPrincipal, entityId: string, assertIfMatch: (version: number) => void): Promise<void> {
+        this.assertCanWriteEntities(principal);
+        const existing = await this.requireEntity(principal, entityId);
+        assertIfMatch(existing.version);
+        const deleted = await this.database.transaction(async (transaction) => {
+            const [locked] = await transaction.select().from(entities).where(eq(entities.id, entityId)).limit(1).for("update");
+            if (locked === undefined) {
+                throw new NotFoundError("Entity");
+            }
+            const [child] = await transaction.select({ id: entities.id }).from(entities).where(eq(entities.parentId, entityId)).limit(1);
+            if (child !== undefined) {
+                throw new ConflictError("Remove or reparent child entities before deleting this entity.");
+            }
+            const [task] = await transaction.select({ id: shots.id }).from(shots).where(eq(shots.entityId, entityId)).limit(1);
+            if (task !== undefined) {
+                throw new ConflictError("Delete or reassign this entity's tasks before deleting this entity.");
+            }
+            const [removed] = await transaction.delete(entities).where(eq(entities.id, entityId)).returning();
+            if (removed === undefined) {
+                throw new NotFoundError("Entity");
+            }
+            return removed;
+        });
+        await this.webhooks.emit(
+            "entity.updated",
+            { projectId: deleted.projectId, departmentId: null },
+            {
+                action: "deleted",
+                entity: {
+                    id: deleted.id,
+                    projectId: deleted.projectId,
+                    type: deleted.entityTypeId,
+                    name: deleted.name,
+                    deletedAt: new Date().toISOString()
+                }
+            }
+        );
+    }
+
     public async createTask(principal: ExternalPrincipal, entityId: string, input: CreateEntityTaskInput): Promise<TaskView> {
         this.assertCanWriteEntities(principal);
         const entity = await this.requireEntity(principal, entityId);

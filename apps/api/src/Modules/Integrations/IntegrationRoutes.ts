@@ -209,6 +209,24 @@ export const integrationRoutes: FastifyPluginAsyncZod<{ services: ServiceContain
     );
 
     application.post(
+        "/integrations/clients/:id/dismiss",
+        {
+            ...base,
+            schema: {
+                tags: ["Integrations"],
+                summary: "Dismiss a revoked client from the developer list.",
+                security,
+                params: clientParams,
+                response: { 204: z.null(), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            await integrationService.dismissClient(currentUser(request), request.params.id, audit(request));
+            return reply.status(204).send(null);
+        }
+    );
+
+    application.post(
         "/integrations/clients/:id/secret/rotate",
         {
             ...base,

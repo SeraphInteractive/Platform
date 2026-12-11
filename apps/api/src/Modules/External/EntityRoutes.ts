@@ -161,6 +161,27 @@ export const entityRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
         }
     );
 
+    application.delete(
+        "/entities/:entityId",
+        {
+            preHandler: requireScopes("entities:write"),
+            schema: {
+                tags: entityTag,
+                summary: "Delete an entity and record a tombstone for incremental sync.",
+                params: z.object({ entityId: z.uuid() }),
+                response: { 204: z.null(), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const principal = externalPrincipalOf(request);
+            await entitiesService.delete(principal, request.params.entityId, (version) => {
+                checkIfMatch(request, principal.client.requireIfMatch, version);
+            });
+            await services.externalAudit.record(principal, "entity.delete", request, { type: "entity", id: request.params.entityId });
+            return reply.status(204).send(null);
+        }
+    );
+
     application.get(
         "/entities/:entityId/tasks",
         {
