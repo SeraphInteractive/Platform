@@ -166,8 +166,6 @@ function ClientForm({
         client?.allowedScopes ?? capabilities.scopes.filter((scope) => scope !== "offline_access")
     );
     const [grants, setGrants] = useState<string[]>(client?.allowedGrants ?? capabilities.grants);
-    const supportsOffline = capabilities.scopes.includes("offline_access") && capabilities.grants.includes("refresh_token");
-    const offlineEnabled = scopes.includes("offline_access") && grants.includes("refresh_token");
 
     const save = useMutation({
         mutationFn: async (): Promise<string | null> => {
@@ -255,21 +253,6 @@ function ClientForm({
                     setRedirects(event.target.value);
                 }}
             />
-            {supportsOffline ? (
-                <label className="bg-muted/40 flex items-center gap-2 rounded border px-2.5 py-2 text-xs">
-                    <Checkbox
-                        checked={offlineEnabled}
-                        onCheckedChange={(checked) => {
-                            const next = syncScopeSelection("offline_access", checked === true, grants, scopes);
-                            setGrants(next.grants);
-                            setScopes(next.scopes);
-                        }}
-                    />
-                    <span>
-                        <strong>Allow offline access</strong> (issue refresh tokens so users do not need to reauthenticate every 10 minutes)
-                    </span>
-                </label>
-            ) : null}
             <fieldset>
                 <legend className="mb-1 text-xs font-medium">Grants</legend>
                 <div className="flex flex-wrap gap-3 text-sm">
