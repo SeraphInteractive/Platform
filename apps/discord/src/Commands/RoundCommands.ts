@@ -110,6 +110,7 @@ export const roundsCommand: SlashCommand = {
                 .setDescription("Only show rounds with this status")
                 .addChoices(
                     { name: "Open", value: RoundStatus.Open },
+                    { name: "Under Review", value: RoundStatus.UnderReview },
                     { name: "Voting", value: RoundStatus.Voting },
                     { name: "Finalized", value: RoundStatus.Finalized },
                     { name: "Draft", value: RoundStatus.Draft }

@@ -71,6 +71,30 @@ export const sessionSchema = z
     })
     .meta({ id: "Session" });
 
+export const entrySchema = z
+    .object({
+        id: uuidSchema,
+        roundId: uuidSchema,
+        title: z.string(),
+        description: z.string().nullable(),
+        status: z.enum(EntryStatus),
+        isQuarantined: z.boolean(),
+        mediaUrl: z.url().nullable(),
+        aiFlags: z.array(z.string()).default([]),
+        submittedBy: uuidSchema.nullable(),
+        author: userSummarySchema.nullable().default(null),
+        createdAt: timestampSchema,
+        updatedAt: timestampSchema
+    })
+    .meta({ id: "Entry" });
+
+export const roundPreviewEntrySchema = entrySchema
+    .extend({
+        rank: z.number().int().nullable().default(null),
+        voteSharePercentage: z.number().nullable().default(null)
+    })
+    .meta({ id: "RoundPreviewEntry" });
+
 export const roundSchema = z
     .object({
         id: uuidSchema,
@@ -82,7 +106,9 @@ export const roundSchema = z
         isAcceptingVotes: z.boolean(),
         createdBy: uuidSchema,
         createdAt: timestampSchema,
-        updatedAt: timestampSchema
+        updatedAt: timestampSchema,
+        previewEntries: z.array(roundPreviewEntrySchema).optional(),
+        previewBallotCount: z.number().int().nullable().optional()
     })
     .meta({ id: "Round" });
 
@@ -110,23 +136,6 @@ export const binaryChoiceUpdateInputSchema = z
         mediaKey: z.string().max(255).nullable().optional()
     })
     .meta({ id: "BinaryChoiceUpdateInput" });
-
-export const entrySchema = z
-    .object({
-        id: uuidSchema,
-        roundId: uuidSchema,
-        title: z.string(),
-        description: z.string().nullable(),
-        status: z.enum(EntryStatus),
-        isQuarantined: z.boolean(),
-        mediaUrl: z.url().nullable(),
-        aiFlags: z.array(z.string()).default([]),
-        submittedBy: uuidSchema.nullable(),
-        author: userSummarySchema.nullable().default(null),
-        createdAt: timestampSchema,
-        updatedAt: timestampSchema
-    })
-    .meta({ id: "Entry" });
 
 export const ballotSchema = z
     .object({
@@ -337,6 +346,7 @@ export type SpecialtyHoldersDto = z.infer<typeof specialtyHoldersSchema>;
 export type SessionDto = z.infer<typeof sessionSchema>;
 export type RoundDto = z.infer<typeof roundSchema>;
 export type RoundDetailDto = z.infer<typeof roundDetailSchema>;
+export type RoundPreviewEntryDto = z.infer<typeof roundPreviewEntrySchema>;
 export type EntryDto = z.infer<typeof entrySchema>;
 export type BallotDto = z.infer<typeof ballotSchema>;
 export type LedgerBallotDto = z.infer<typeof ledgerBallotSchema>;

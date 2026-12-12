@@ -2,7 +2,7 @@
 
 import { RaidFlag, RaidSeverity } from "@platform/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Scale, ShieldAlert } from "lucide-react";
+import { Scale, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
 import { ApiError } from "@/Api/ApiClient";
@@ -17,7 +17,7 @@ import { useApprovedEntries } from "@/Features/Voting/UseApprovedEntries";
 import { StreamState, useRoundEvents, type RoundEvent } from "@/Hooks/UseRoundEvents";
 import { formatNumber, formatPercent } from "@/Lib/Format";
 import { cn } from "@/Lib/Utils";
-import { InvarianceSummary, NetworkMonitor, ScatterChart } from "./TelemetryCharts";
+import { InvarianceSummary, ScatterChart } from "./TelemetryCharts";
 
 const severityTones: Readonly<Record<RaidSeverity, Tone>> = {
     [RaidSeverity.Normal]: Tone.Neutral,
@@ -105,7 +105,7 @@ function LiveFeed({
     );
 }
 
-export type IntegrityTab = "raid" | "invariance" | "network";
+export type IntegrityTab = "raid" | "invariance";
 
 export interface RoundIntegrityProps {
     readonly roundId: string;
@@ -121,6 +121,7 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
     const lastRefresh = useRef(0);
     const latestEvent = roundEvents.events[0];
     const [internalTab, setInternalTab] = useState<IntegrityTab>(defaultTab);
+    const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
     const currentTab = activeTab ?? internalTab;
 
     useEffect(() => {
@@ -167,20 +168,27 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
                         <Scale className="size-3.5" />
                         <span>Invariance</span>
                     </TabsTrigger>
-                    <TabsTrigger value="network" className="flex items-center gap-1.5">
-                        <Activity className="size-3.5" />
-                        <span>Responsiveness</span>
-                    </TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="raid" className="space-y-6">
                     {live && <LiveFeed events={roundEvents.events} state={roundEvents.state} titleOf={titleOf} />}
                     <Section title="Raid Defense">
-                        <ScatterChart
-                            telemetryList={telemetry.data ?? []}
-                            leaderboardItems={leaderboard.data?.items ?? []}
-                            titleOf={titleOf}
-                        />
+                        {telemetry.isPending ? (
+                            <LoadingRows rows={4} />
+                        ) : telemetry.isError ? (
+                            telemetry.error instanceof ApiError && telemetry.error.status === 404 ? (
+                                <EmptyState title="No telemetry recorded for this round yet" />
+                            ) : (
+                                <ErrorState error={telemetry.error} onRetry={() => void telemetry.refetch()} />
+                            )
+                        ) : (
+                            <ScatterChart
+                                telemetryList={telemetry.data}
+                                titleOf={titleOf}
+                                hoveredEntryId={hoveredEntryId}
+                                onHoverEntryId={setHoveredEntryId}
+                            />
+                        )}
                     </Section>
                     <Section title="Anomaly Checks">
                         {telemetry.isPending ? (
@@ -194,7 +202,7 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
                         ) : telemetry.data.length === 0 ? (
                             <EmptyState title="No checks yet" />
                         ) : (
-                            <div className="overflow-x-auto border">
+                            <div className="overflow-x-auto rounded-lg border">
                                 <Table>
                                     <TableHeader>
                                         <TableRow>
@@ -210,15 +218,20 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
                                         {[...telemetry.data]
                                             .sort((left, right) => right.compositeScore - left.compositeScore)
                                             .map((row) => (
-                                                <TableRow key={row.id}>
-                                                    <TableCell className="max-w-56 truncate">{titleOf(row.entryId)}</TableCell>
+                                                <TableRow
+                                                    key={row.id}
+                                                    onMouseEnter={() => setHoveredEntryId(row.entryId)}
+                                                    onMouseLeave={() => setHoveredEntryId(null)}
+                                                    className={cn("cursor-pointer", hoveredEntryId === row.entryId && "bg-muted/60")}
+                                                >
+                                                    <TableCell className="max-w-56 truncate font-medium">{titleOf(row.entryId)}</TableCell>
                                                     <TableCell>
                                                         <SeverityBadge severity={row.severity} />
                                                     </TableCell>
-                                                    <TableCell className="text-right tabular-nums">
+                                                    <TableCell className="text-right font-mono tabular-nums">
                                                         {formatNumber(row.compositeScore)}
                                                     </TableCell>
-                                                    <TableCell className="text-right tabular-nums">
+                                                    <TableCell className="text-right font-mono tabular-nums">
                                                         {formatPercent(row.breakdown.topRankShare * 100)}
                                                     </TableCell>
                                                     <TableCell className="text-muted-foreground text-xs">
@@ -251,17 +264,12 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
                         ) : (
                             <InvarianceSummary
                                 items={leaderboard.data.items}
+                                pollType={leaderboard.data.pollType}
                                 totalBallots={leaderboard.data.totalBallots}
                                 totalPoints={leaderboard.data.totalPoints}
                                 isConserved={leaderboard.data.isConserved}
                             />
                         )}
-                    </Section>
-                </TabsContent>
-
-                <TabsContent value="network" className="space-y-6">
-                    <Section title="Responsiveness Monitor">
-                        <NetworkMonitor />
                     </Section>
                 </TabsContent>
             </Tabs>

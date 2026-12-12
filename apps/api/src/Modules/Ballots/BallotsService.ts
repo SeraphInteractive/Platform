@@ -3,7 +3,7 @@ import { and, asc, count, eq } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError, UnprocessableError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { AuthenticatedUser } from "../../Common/Security/Principal.js";
-import { EntryStatus, RoundStatus } from "../../Domain/Enums.js";
+import { EntryStatus } from "../../Domain/Enums.js";
 import { Role } from "../../Domain/Roles.js";
 import type { KeyValueStore } from "../../Infrastructure/Cache/KeyValueStore.js";
 import type { Database } from "../../Infrastructure/Database/Database.js";
@@ -11,7 +11,7 @@ import { ballots, entries, users, votingRounds, type BallotRecord, type UserReco
 import { RoundEventType, type EventBus } from "../../Infrastructure/Events/EventBus.js";
 import { NotificationType, personOfUser, roundReferenceOf, type Notifier } from "../../Infrastructure/Notifications/Notification.js";
 import { isAcceptingVotes } from "../Rounds/RoundPresenter.js";
-import { canSeeDrafts } from "../Rounds/RoundVisibility.js";
+import { canViewRound } from "../Rounds/RoundVisibility.js";
 import type { RaidMonitor } from "../Telemetry/RaidMonitor.js";
 
 export interface LedgerRow {
@@ -151,7 +151,7 @@ export class BallotsService {
             .from(votingRounds)
             .where(eq(votingRounds.id, roundId))
             .limit(1);
-        if (round === undefined || (round.status === RoundStatus.Draft && !canSeeDrafts(viewer))) {
+        if (round === undefined || !canViewRound(round.status, viewer)) {
             throw new NotFoundError("Round");
         }
         const filter = and(eq(ballots.roundId, roundId), eq(users.isBlacklisted, false));

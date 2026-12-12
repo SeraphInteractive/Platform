@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    EntryStatus,
     PollType,
     RoundStatus,
     type EntryDto,
@@ -10,7 +11,7 @@ import {
     type UserModerationRecordDto
 } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, Mail, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, Mail, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -22,13 +23,14 @@ import { PageHeader } from "@/Components/Common/PageHeader";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { Section } from "@/Components/Common/Section";
 import { ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
-import { EntryStatusBadge, RoundStatusBadge, ShotStatusBadge, Tone, ToneBadge } from "@/Components/Common/StatusBadge";
+import { RoundStatusBadge, ShotStatusBadge, Tone, ToneBadge } from "@/Components/Common/StatusBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/Components/Ui/avatar";
 import { Button } from "@/Components/Ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/Components/Ui/card";
 import { useMyShots } from "@/Features/Grabbox/UseMyShots";
-import { EntryMedia } from "@/Features/Voting/EntryMedia";
+import { EntryCard } from "@/Features/Voting/EntryCard";
+import { EditEntryProposalDialog } from "@/Features/Voting/SubmitEntryDialog";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, pollTypeLabels, specialtyLabel } from "@/Lib/Format";
 import { roleLabels } from "@/Lib/Roles";
@@ -336,56 +338,55 @@ function UserEntriesSection(): ReactNode {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {myEntries.data.map((entry: EntryDto) => {
                     const parentRound = roundMap.get(entry.roundId);
+                    const canEdit =
+                        parentRound !== undefined &&
+                        parentRound.pollType !== PollType.Binary &&
+                        parentRound.status === RoundStatus.Open &&
+                        entry.status === EntryStatus.PendingReview &&
+                        !entry.isQuarantined;
+
                     return (
-                        <Link
+                        <EntryCard
                             key={entry.id}
-                            href={`/voting/${entry.roundId}` as Route}
-                            className="group bg-card text-card-foreground hover:border-primary/50 flex flex-col overflow-hidden rounded-xl border shadow-xs transition-all hover:shadow-md"
-                        >
-                            <div className="relative aspect-video w-full overflow-hidden bg-muted/40 border-b">
-                                {entry.mediaUrl !== null ? (
-                                    <EntryMedia
-                                        url={entry.mediaUrl}
-                                        title={entry.title}
-                                        controls={false}
-                                        className="size-full object-cover"
-                                    />
-                                ) : (
-                                    <div className="flex size-full flex-col items-center justify-center gap-1 text-muted-foreground/40 bg-muted/20">
-                                        <Sparkles className="size-6 stroke-[1.25]" aria-hidden="true" />
-                                        <span className="text-[10px] font-medium">Pitch Idea</span>
-                                    </div>
-                                )}
-                                <div className="absolute top-2 left-2">
-                                    <span className="bg-primary/95 text-primary-foreground shadow-xs backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide border border-primary/40">
-                                        Your Submission
-                                    </span>
-                                </div>
-                                <div className="absolute top-2 right-2">
-                                    <EntryStatusBadge status={entry.status} />
-                                </div>
-                            </div>
-                            <div className="flex flex-1 flex-col p-3 gap-1.5">
-                                {parentRound !== undefined && (
+                            title={entry.title}
+                            description={entry.description}
+                            status={entry.status}
+                            mediaUrl={entry.mediaUrl}
+                            author={entry.author}
+                            createdAt={entry.createdAt}
+                            badgeLabel="Your Submission"
+                            headerSlot={
+                                parentRound !== undefined ? (
                                     <div className="flex items-center justify-between gap-2 text-xs">
-                                        <span className="truncate font-medium text-primary">{parentRound.title}</span>
+                                        <span className="text-primary truncate font-medium">{parentRound.title}</span>
                                         <RoundStatusBadge status={parentRound.status} />
                                     </div>
-                                )}
-                                <h4 className="line-clamp-2 text-sm font-semibold group-hover:text-primary transition-colors">
-                                    {entry.title}
-                                </h4>
-                                {entry.description !== null && (
-                                    <MarkdownText compact disableLinks className="text-muted-foreground/85 text-xs leading-relaxed">
-                                        {entry.description}
-                                    </MarkdownText>
-                                )}
-                                <div className="mt-auto pt-2 border-t flex items-center justify-between text-xs text-muted-foreground">
-                                    <span>View voting round</span>
-                                    <RelativeTime value={entry.createdAt} />
+                                ) : rounds.isSuccess ? (
+                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                        <span className="text-muted-foreground truncate">Editing locked for review</span>
+                                        <RoundStatusBadge status={RoundStatus.UnderReview} />
+                                    </div>
+                                ) : null
+                            }
+                            footerSlot={
+                                <div className="flex w-full items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        {canEdit && <EditEntryProposalDialog entry={entry} />}
+                                        {parentRound !== undefined && (
+                                            <Link
+                                                href={`/voting/${entry.roundId}` as Route}
+                                                className="hover:text-foreground text-xs hover:underline"
+                                            >
+                                                View round
+                                            </Link>
+                                        )}
+                                    </div>
+                                    <span className="text-[11px]">
+                                        <RelativeTime value={entry.createdAt} />
+                                    </span>
                                 </div>
-                            </div>
-                        </Link>
+                            }
+                        />
                     );
                 })}
             </div>

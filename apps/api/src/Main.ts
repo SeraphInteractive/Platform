@@ -21,7 +21,8 @@ async function main(): Promise<void> {
         services.feedbackService,
         services.keyValueStore,
         logger,
-        services.external
+        services.external,
+        services.roundsService
     );
 
     let shuttingDown = false;

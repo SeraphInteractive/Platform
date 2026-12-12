@@ -10,7 +10,7 @@ import {
 import { and, eq, isNotNull, lte } from "drizzle-orm";
 import { ConflictError, ErrorCode, NotFoundError } from "../../Common/Errors/ApplicationError.js";
 import type { AuthenticatedUser, UserActor } from "../../Common/Security/Principal.js";
-import { canSeeDrafts } from "../Rounds/RoundVisibility.js";
+import { canViewRound } from "../Rounds/RoundVisibility.js";
 import { EntryStatus, RoundStatus } from "../../Domain/Enums.js";
 import { Role } from "../../Domain/Roles.js";
 import type { Database, DatabaseExecutor } from "../../Infrastructure/Database/Database.js";
@@ -49,7 +49,7 @@ export class LeaderboardService {
 
     public async getLive(roundId: string, viewer: AuthenticatedUser | null): Promise<Leaderboard> {
         const [round] = await this.database.select().from(votingRounds).where(eq(votingRounds.id, roundId)).limit(1);
-        if (round === undefined || (round.status === RoundStatus.Draft && !canSeeDrafts(viewer))) {
+        if (round === undefined || !canViewRound(round.status, viewer)) {
             throw new NotFoundError("Round");
         }
         const cached = await this.cache.get(roundId);

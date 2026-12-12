@@ -4,6 +4,7 @@ import type { TokenService } from "../Modules/Auth/TokenService.js";
 import type { FeedbackService } from "../Modules/CrewFeedback/FeedbackService.js";
 import type { ShotsService } from "../Modules/Shots/ShotsService.js";
 import type { LeaderboardService } from "../Modules/Leaderboards/LeaderboardService.js";
+import type { RoundsService } from "../Modules/Rounds/RoundsService.js";
 import type { ClaService } from "../Modules/Cla/ClaService.js";
 import type { ExternalServices } from "../Modules/External/ExternalServices.js";
 
@@ -25,7 +26,8 @@ export class MaintenanceScheduler {
         feedbackService: FeedbackService,
         private readonly store: KeyValueStore,
         private readonly logger: FastifyBaseLogger,
-        externalServices?: ExternalServices
+        externalServices?: ExternalServices,
+        roundsService?: RoundsService
     ) {
         this.jobs = [
             {
@@ -60,6 +62,12 @@ export class MaintenanceScheduler {
                 name: "finalize-expired-rounds",
                 intervalMs: 60 * 1000,
                 run: async (): Promise<void> => {
+                    if (roundsService !== undefined) {
+                        const closed = await roundsService.closeExpiredSubmissions();
+                        if (closed.closedCount > 0) {
+                            this.logger.info({ closed: closed.roundIds }, "auto-moved expired open rounds to under review");
+                        }
+                    }
                     const result = await leaderboardService.finalizeExpired();
                     if (result.finalizedCount > 0) {
                         this.logger.info({ finalized: result.roundIds }, "auto-finalized expired voting rounds");

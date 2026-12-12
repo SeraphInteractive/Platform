@@ -27,7 +27,7 @@ import { GlobalActivityLog } from "./GlobalActivityLog";
 
 function useActiveRounds(): { readonly rounds: readonly RoundDto[]; readonly isPending: boolean } {
     const results = useQueries({
-        queries: [RoundStatus.Open, RoundStatus.Draft].map((status) => {
+        queries: [RoundStatus.Open, RoundStatus.UnderReview, RoundStatus.Draft].map((status) => {
             const query = { status, page: 1, perPage: 100 };
             return { queryKey: queryKeys.rounds(query), queryFn: () => platformApi.rounds(query) };
         })

@@ -20,6 +20,7 @@ export const queryKeys = {
     shotsAll: ["shots"] as const,
     shot: (shotId: string) => ["shot", shotId] as const,
     reviewQueue: (query: PageQuery) => ["reviews", query] as const,
+    reviewHistory: (query: PageQuery & { readonly status?: string; readonly search?: string }) => ["reviews", "history", query] as const,
     reviewsAll: ["reviews"] as const,
     users: (query: PageQuery & { readonly role?: string; readonly specialty?: string; readonly discordId?: string }) =>
         ["users", query] as const,

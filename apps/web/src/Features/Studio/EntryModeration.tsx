@@ -1,21 +1,24 @@
 "use client";
 
-import { EntryStatus, fieldRules, problemOf, Role, textLimits, type EntryDto } from "@platform/contracts";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { EntryStatus, fieldRules, PollType, problemOf, Role, RoundStatus, textLimits, type EntryDto } from "@platform/contracts";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Eye, Pencil } from "lucide-react";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 import { toast } from "sonner";
 import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
+import { RichTextInputField, TextInputField } from "@/Components/Common/FormField";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { Pagination } from "@/Components/Common/Pagination";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
 import { EntryStatusBadge, Tone, ToneBadge } from "@/Components/Common/StatusBadge";
-import { RichTextInputField, TextInputField } from "@/Components/Common/FormField";
-import { MarkdownText } from "@/Components/Common/MarkdownText";
+import { UserChip } from "@/Components/Common/UserChip";
+import { Alert, AlertDescription } from "@/Components/Ui/alert";
 import { Button } from "@/Components/Ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/Components/Ui/card";
+import { Card } from "@/Components/Ui/card";
 import { Checkbox } from "@/Components/Ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
@@ -24,6 +27,16 @@ import { useSession } from "@/Hooks/UseSession";
 import { entryStatusLabels } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
 import { cn } from "@/Lib/Utils";
+
+function refreshEntryQueries(queryClient: QueryClient, roundId: string): void {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(roundId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.myEntries });
+}
+
+function submitterFallbackLabel(entry: EntryDto): string {
+    return entry.submittedBy !== null ? "Unknown user" : "Staff option";
+}
 
 function EditEntryDialog({ roundId, entry }: { readonly roundId: string; readonly entry: EntryDto }): ReactNode {
     const formId = useId();
@@ -39,9 +52,12 @@ function EditEntryDialog({ roundId, entry }: { readonly roundId: string; readonl
             return platformApi.updateEntry(roundId, entry.id, { title: title.trim(), description: trimmed.length === 0 ? null : trimmed });
         },
         onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
+            refreshEntryQueries(queryClient, roundId);
             toast.success("Entry updated.");
             setOpen(false);
+        },
+        onError: (error) => {
+            toast.error(describeError(error));
         }
     });
 
@@ -67,12 +83,13 @@ function EditEntryDialog({ roundId, entry }: { readonly roundId: string; readonl
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogTrigger asChild>
                 <Button size="xs" variant="ghost">
+                    <Pencil className="size-3.5" />
                     Edit
                 </Button>
             </DialogTrigger>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Edit entry</DialogTitle>
+                    <DialogTitle className="pr-8">Edit entry</DialogTitle>
                     <DialogDescription>Visible to voters immediately.</DialogDescription>
                 </DialogHeader>
                 <form key={formKey} id={formId} onSubmit={onSubmit} className="space-y-4">
@@ -99,7 +116,7 @@ function EditEntryDialog({ roundId, entry }: { readonly roundId: string; readonl
                 </form>
                 <DialogFooter>
                     <Button type="submit" form={formId} disabled={problem !== null || save.isPending}>
-                        Save changes
+                        {save.isPending ? "Saving..." : "Save changes"}
                     </Button>
                 </DialogFooter>
             </DialogContent>
@@ -119,14 +136,10 @@ export function ExamineEntryDialog({
     const { user } = useSession();
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
-    const refresh = (): void => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(roundId) });
-    };
     const review = useMutation({
         mutationFn: (status: EntryStatus) => platformApi.reviewEntry(roundId, entry.id, status),
         onSuccess: (updated) => {
-            refresh();
+            refreshEntryQueries(queryClient, roundId);
             toast.success(`"${updated.title}": ${entryStatusLabels[updated.status].toLowerCase()}.`);
         },
         onError: (error) => {
@@ -136,7 +149,7 @@ export function ExamineEntryDialog({
     const reinstate = useMutation({
         mutationFn: () => platformApi.reinstateEntry(roundId, entry.id),
         onSuccess: () => {
-            refresh();
+            refreshEntryQueries(queryClient, roundId);
             toast.success(`"${entry.title}" is back on the ballot.`);
         },
         onError: (error) => {
@@ -146,7 +159,7 @@ export function ExamineEntryDialog({
     const remove = useMutation({
         mutationFn: () => platformApi.deleteEntry(roundId, entry.id),
         onSuccess: () => {
-            refresh();
+            refreshEntryQueries(queryClient, roundId);
             toast.success(`"${entry.title}" deleted.`);
             setOpen(false);
         },
@@ -163,33 +176,61 @@ export function ExamineEntryDialog({
             <DialogTrigger asChild>
                 {trigger ?? (
                     <Button size="xs" variant="secondary">
+                        <Eye className="size-3.5" />
                         Examine
                     </Button>
                 )}
             </DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-                <DialogHeader>
-                    <div className="flex flex-wrap items-center gap-2">
+                <DialogHeader className="gap-2.5 text-left">
+                    {/* pad header clear of the dialog close button in top-right */}
+                    <div className="flex flex-wrap items-center gap-2 pr-8">
                         <EntryStatusBadge status={entry.status} />
                         {entry.isQuarantined && <ToneBadge tone={Tone.Negative}>Quarantined</ToneBadge>}
+                        {entry.aiFlags.length > 0 && <ToneBadge tone={Tone.Warning}>AI flag</ToneBadge>}
                         <span className="text-muted-foreground ml-auto font-mono text-xs">ID: {entry.id.slice(0, 8)}</span>
                     </div>
-                    <DialogTitle className="text-base font-semibold leading-snug">{entry.title}</DialogTitle>
-                    <DialogDescription className="text-xs">
-                        Submitted <RelativeTime value={entry.createdAt} />
-                        {entry.submittedBy !== null && ` · Submitter: ${entry.submittedBy.slice(0, 8)}`}
+                    <DialogTitle className="pr-8 text-base font-semibold leading-snug break-words [overflow-wrap:anywhere]">
+                        {entry.title}
+                    </DialogTitle>
+                    <DialogDescription asChild>
+                        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                            <UserChip
+                                user={entry.author}
+                                prefix={entry.author !== null ? "@" : ""}
+                                fallback={submitterFallbackLabel(entry)}
+                                size="sm"
+                            />
+                            <span aria-hidden="true">·</span>
+                            <span>
+                                Submitted <RelativeTime value={entry.createdAt} />
+                            </span>
+                        </div>
                     </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-4 py-2">
-                    <EntryMedia url={entry.mediaUrl} title={entry.title} />
+                <div className="space-y-4 py-1">
+                    {entry.mediaUrl !== null && (
+                        <div className="overflow-hidden rounded-lg border bg-muted/20">
+                            <EntryMedia url={entry.mediaUrl} title={entry.title} className="max-h-96 border-0 object-contain" />
+                        </div>
+                    )}
                     {entry.description !== null && entry.description.trim().length > 0 && (
-                        <div className="bg-muted/20 rounded-md border p-3">
-                            <MarkdownText className="text-sm">{entry.description}</MarkdownText>
+                        <div className="bg-muted/20 rounded-lg border p-3.5">
+                            <MarkdownText className="text-sm leading-relaxed">{entry.description}</MarkdownText>
+                        </div>
+                    )}
+                    {entry.aiFlags.length > 0 && (
+                        <div className="border-warning/40 bg-warning/5 text-warning space-y-1 rounded-lg border p-3 text-xs">
+                            <p className="flex items-center gap-1.5 font-semibold">
+                                <AlertTriangle className="size-3.5 shrink-0" />
+                                AI signature flags
+                            </p>
+                            <p className="text-muted-foreground font-mono text-[11px]">{entry.aiFlags.join(", ")}</p>
                         </div>
                     )}
                 </div>
                 <DialogFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         {isAdmin && (
                             <ConfirmButton
                                 title={`Delete "${entry.title}"?`}
@@ -221,7 +262,7 @@ export function ExamineEntryDialog({
                             </ConfirmButton>
                         )}
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         {canReview && entry.status !== EntryStatus.Rejected && (
                             <Button
                                 size="xs"
@@ -256,22 +297,21 @@ function EntryCard({
     roundId,
     entry,
     selected = false,
+    reviewLocked = false,
     onToggleSelect
 }: {
     readonly roundId: string;
     readonly entry: EntryDto;
     readonly selected?: boolean;
+    readonly reviewLocked?: boolean;
     readonly onToggleSelect?: (id: string) => void;
 }): ReactNode {
     const { user } = useSession();
     const queryClient = useQueryClient();
-    const refresh = (): void => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
-    };
     const review = useMutation({
         mutationFn: (status: EntryStatus) => platformApi.reviewEntry(roundId, entry.id, status),
         onSuccess: (updated) => {
-            refresh();
+            refreshEntryQueries(queryClient, roundId);
             toast.success(`"${updated.title}": ${entryStatusLabels[updated.status].toLowerCase()}.`);
         },
         onError: (error) => {
@@ -281,7 +321,7 @@ function EntryCard({
     const reinstate = useMutation({
         mutationFn: () => platformApi.reinstateEntry(roundId, entry.id),
         onSuccess: () => {
-            refresh();
+            refreshEntryQueries(queryClient, roundId);
             toast.success(`"${entry.title}" is back on the ballot.`);
         },
         onError: (error) => {
@@ -291,7 +331,7 @@ function EntryCard({
     const remove = useMutation({
         mutationFn: () => platformApi.deleteEntry(roundId, entry.id),
         onSuccess: () => {
-            refresh();
+            refreshEntryQueries(queryClient, roundId);
             toast.success(`"${entry.title}" deleted.`);
         },
         onError: (error) => {
@@ -299,12 +339,12 @@ function EntryCard({
         }
     });
     const busy = review.isPending || reinstate.isPending || remove.isPending;
-    const canReview = hasAtLeast(user, Role.Supervisor);
+    const canReview = !reviewLocked && hasAtLeast(user, Role.Supervisor);
     const isAdmin = hasAtLeast(user, Role.Admin);
 
     return (
-        <Card className={cn("h-full transition-colors", selected && "border-primary/60 bg-primary/[0.02]")}>
-            <CardHeader className="gap-2">
+        <Card className={cn("h-full gap-0 py-0 transition-colors", selected && "border-primary/60 bg-primary/[0.02]")}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-4 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                     {onToggleSelect !== undefined && (
                         <Checkbox
@@ -317,40 +357,42 @@ function EntryCard({
                     )}
                     <EntryStatusBadge status={entry.status} />
                     {entry.isQuarantined && <ToneBadge tone={Tone.Negative}>Quarantined</ToneBadge>}
-                    <span className="text-muted-foreground ml-auto text-xs">
-                        <RelativeTime value={entry.createdAt} />
-                    </span>
+                    {entry.aiFlags.length > 0 && <ToneBadge tone={Tone.Warning}>AI flag</ToneBadge>}
                 </div>
-                <CardTitle className="text-sm leading-snug">{entry.title}</CardTitle>
-            </CardHeader>
-            <CardContent className="mt-auto space-y-3">
-                {entry.description !== null && <MarkdownText className="text-muted-foreground text-sm">{entry.description}</MarkdownText>}
-                <EntryMedia url={entry.mediaUrl} title={entry.title} />
-                <div className="flex flex-wrap gap-1.5">
+                <span className="text-muted-foreground shrink-0 text-xs">
+                    <RelativeTime value={entry.createdAt} />
+                </span>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-3 p-4">
+                <div className="space-y-1.5">
+                    <h3 className="text-sm font-semibold leading-snug break-words [overflow-wrap:anywhere]">{entry.title}</h3>
+                    <UserChip
+                        user={entry.author}
+                        prefix={entry.author !== null ? "@" : ""}
+                        fallback={submitterFallbackLabel(entry)}
+                        size="sm"
+                        className="text-xs"
+                    />
+                </div>
+
+                {entry.mediaUrl !== null && (
+                    <div className="overflow-hidden rounded-lg border bg-muted/20">
+                        <EntryMedia url={entry.mediaUrl} title={entry.title} className="border-0" />
+                    </div>
+                )}
+
+                {entry.description !== null && entry.description.trim().length > 0 && (
+                    <MarkdownText compact className="text-muted-foreground text-xs leading-relaxed">
+                        {entry.description}
+                    </MarkdownText>
+                )}
+            </div>
+
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t bg-muted/15 px-4 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                     <ExamineEntryDialog roundId={roundId} entry={entry} />
-                    {canReview && entry.status !== EntryStatus.Approved && (
-                        <Button
-                            size="xs"
-                            disabled={busy}
-                            onClick={() => {
-                                review.mutate(EntryStatus.Approved);
-                            }}
-                        >
-                            Approve
-                        </Button>
-                    )}
-                    {canReview && entry.status !== EntryStatus.Rejected && (
-                        <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={busy}
-                            onClick={() => {
-                                review.mutate(EntryStatus.Rejected);
-                            }}
-                        >
-                            Reject
-                        </Button>
-                    )}
+                    {isAdmin && <EditEntryDialog key={entry.updatedAt} roundId={roundId} entry={entry} />}
                     {isAdmin && entry.isQuarantined && (
                         <ConfirmButton
                             title="Lift the quarantine?"
@@ -365,7 +407,6 @@ function EntryCard({
                             Reinstate
                         </ConfirmButton>
                     )}
-                    {isAdmin && <EditEntryDialog key={entry.updatedAt} roundId={roundId} entry={entry} />}
                     {isAdmin && (
                         <ConfirmButton
                             title={`Delete "${entry.title}"?`}
@@ -383,12 +424,47 @@ function EntryCard({
                         </ConfirmButton>
                     )}
                 </div>
-            </CardContent>
+                {(canReview || isAdmin) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {canReview && entry.status !== EntryStatus.Rejected && (
+                            <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => {
+                                    review.mutate(EntryStatus.Rejected);
+                                }}
+                            >
+                                Reject
+                            </Button>
+                        )}
+                        {canReview && entry.status !== EntryStatus.Approved && (
+                            <Button
+                                size="xs"
+                                disabled={busy}
+                                onClick={() => {
+                                    review.mutate(EntryStatus.Approved);
+                                }}
+                            >
+                                Approve
+                            </Button>
+                        )}
+                    </div>
+                )}
+            </div>
         </Card>
     );
 }
 
-export function EntryModeration({ roundId }: { readonly roundId: string }): ReactNode {
+export function EntryModeration({
+    roundId,
+    roundStatus,
+    pollType
+}: {
+    readonly roundId: string;
+    readonly roundStatus?: RoundStatus;
+    readonly pollType?: PollType;
+}): ReactNode {
     const { user } = useSession();
     const queryClient = useQueryClient();
     const [status, setStatus] = useState<EntryStatus>(EntryStatus.PendingReview);
@@ -403,7 +479,8 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
         placeholderData: keepPreviousData
     });
 
-    const canReview = hasAtLeast(user, Role.Supervisor);
+    const reviewLocked = pollType === PollType.RankedChoice && (roundStatus === RoundStatus.Open || roundStatus === RoundStatus.Draft);
+    const canReview = !reviewLocked && hasAtLeast(user, Role.Supervisor);
     const isAdmin = hasAtLeast(user, Role.Admin);
 
     const handleTabChange = (value: string): void => {
@@ -453,11 +530,6 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
         }
     };
 
-    const refreshAll = (): void => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
-        void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(roundId) });
-    };
-
     const handleBulkReject = async (): Promise<void> => {
         const ids = Array.from(selectedIds);
         if (ids.length === 0) {
@@ -468,7 +540,7 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
             const results = await Promise.allSettled(ids.map((id) => platformApi.reviewEntry(roundId, id, EntryStatus.Rejected)));
             const succeeded = results.filter((r) => r.status === "fulfilled").length;
             const failed = results.filter((r) => r.status === "rejected").length;
-            refreshAll();
+            refreshEntryQueries(queryClient, roundId);
             if (failed === 0) {
                 toast.success(`Rejected ${succeeded} ${succeeded === 1 ? "entry" : "entries"}.`);
             } else {
@@ -490,7 +562,7 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
             const results = await Promise.allSettled(ids.map((id) => platformApi.deleteEntry(roundId, id)));
             const succeeded = results.filter((r) => r.status === "fulfilled").length;
             const failed = results.filter((r) => r.status === "rejected").length;
-            refreshAll();
+            refreshEntryQueries(queryClient, roundId);
             if (failed === 0) {
                 toast.success(`Deleted ${succeeded} ${succeeded === 1 ? "entry" : "entries"}.`);
             } else {
@@ -504,6 +576,14 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
 
     return (
         <div className="space-y-4">
+            {reviewLocked && (
+                <Alert>
+                    <AlertDescription>
+                        Submissions are still open - contributors can continue editing their pitches. Approve and Reject controls unlock
+                        once you move this round to Under Review.
+                    </AlertDescription>
+                </Alert>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <Tabs value={status} onValueChange={handleTabChange}>
                     <TabsList>
@@ -516,17 +596,17 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
                 </Tabs>
                 {pageEntries.length > 0 && (canReview || isAdmin) && (
                     <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs">
+                        <div className="flex h-8 items-center gap-2 rounded-md border px-2.5 text-xs">
                             <Checkbox
                                 id="select-all-entries"
                                 checked={allOnPageSelected ? true : someOnPageSelected ? "indeterminate" : false}
                                 onCheckedChange={toggleSelectAll}
                                 disabled={isBulkOperating}
                             />
-                            <label htmlFor="select-all-entries" className="cursor-pointer select-none font-medium">
+                            <label htmlFor="select-all-entries" className="cursor-pointer font-medium select-none">
                                 Select all
                             </label>
-                            {selectedIds.size > 0 && <span className="text-muted-foreground ml-1 font-mono">({selectedIds.size})</span>}
+                            {selectedIds.size > 0 && <span className="text-muted-foreground font-mono">({selectedIds.size})</span>}
                         </div>
                         {selectedIds.size > 0 && (
                             <>
@@ -587,6 +667,7 @@ export function EntryModeration({ roundId }: { readonly roundId: string }): Reac
                                     roundId={roundId}
                                     entry={entry}
                                     selected={selectedIds.has(entry.id)}
+                                    reviewLocked={reviewLocked}
                                     onToggleSelect={canReview || isAdmin ? toggleSelect : undefined}
                                 />
                             </li>

@@ -82,10 +82,10 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
     application.patch(
         "/rounds/:roundId/entries/:entryId",
         {
-            preHandler: requireRole(Role.Admin),
+            preHandler: requireUser(),
             schema: {
                 tags: ["Entries"],
-                summary: "Edit an entry.",
+                summary: "Edit an entry (admins anytime before finalization; authors while the ranked round is open).",
                 security,
                 params: entryParams,
                 body: z

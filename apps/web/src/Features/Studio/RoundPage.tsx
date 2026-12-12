@@ -76,13 +76,13 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                     <TabsTrigger value="integrity">Integrity</TabsTrigger>
                 </TabsList>
                 <TabsContent value="entries">
-                    <EntryModeration roundId={round.id} />
+                    <EntryModeration roundId={round.id} roundStatus={round.status} pollType={round.pollType} />
                 </TabsContent>
                 <TabsContent value="standings">
                     <Standings round={round} onSelectEntry={() => setTab("entries")} />
                 </TabsContent>
                 <TabsContent value="integrity">
-                    <RoundIntegrity roundId={round.id} live={round.status === RoundStatus.Open} />
+                    <RoundIntegrity roundId={round.id} live={round.status === RoundStatus.Voting} />
                 </TabsContent>
             </Tabs>
         </>

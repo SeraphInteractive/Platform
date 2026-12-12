@@ -16,6 +16,7 @@ import { PollType, RoundStatus } from "../../Domain/Enums.js";
 import { Role } from "../../Domain/Roles.js";
 import type { RoundResultRecord } from "../../Infrastructure/Database/Schema.js";
 import { leaderboardSchema, roundResultSchema, type RoundResultResponse } from "../Leaderboards/LeaderboardTypes.js";
+import { toEntryResponse } from "../Entries/EntriesRoutes.js";
 import { roundDetailSchema, roundSchema, toRoundResponse } from "./RoundPresenter.js";
 
 const roundParams = z.object({ roundId: uuidSchema });
@@ -50,7 +51,7 @@ const updateBinaryChoiceSchema = z.object({
 });
 
 export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> = async (application, { services }) => {
-    const { roundsService, leaderboardService } = services;
+    const { roundsService, leaderboardService, objectStorage } = services;
     const security = [{ bearer: [] }];
     const supervisor = requireRole(Role.Supervisor);
 
@@ -65,8 +66,20 @@ export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
             }
         },
         async (request) => {
-            const page = await roundsService.list(request.query, optionalUser(request));
-            return { data: page.data.map(toRoundResponse), meta: page.meta };
+            const page = await roundsService.listWithPreviews(request.query, optionalUser(request));
+            return {
+                data: page.data.map((item) =>
+                    toRoundResponse(item.round, {
+                        entries: item.previewEntries.map((preview) => ({
+                            ...toEntryResponse(preview, objectStorage),
+                            rank: preview.rank,
+                            voteSharePercentage: preview.voteSharePercentage
+                        })),
+                        ballotCount: item.previewBallotCount
+                    })
+                ),
+                meta: page.meta
+            };
         }
     );
 

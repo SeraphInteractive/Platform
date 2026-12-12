@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EntryStatus, PollType, RoundStatus } from "../src/Domain/Enums.js";
 import { Role } from "../src/Domain/Roles.js";
-import { entries, users } from "../src/Infrastructure/Database/Schema.js";
+import { entries, users, votingRounds } from "../src/Infrastructure/Database/Schema.js";
 import { NotificationType } from "../src/Infrastructure/Notifications/Notification.js";
 import { StorageBucket } from "../src/Infrastructure/Storage/ObjectStorage.js";
 import { createTestContext, json, type TestContext, type TestUser } from "./Support/TestApplication.js";
@@ -108,7 +108,26 @@ describe("voting rounds", () => {
         expect(await setRoundStatus(roundId, RoundStatus.Open)).toBe(200);
 
         const pendingId = await addEntry(roundId, community, "Community pitch");
+
+        // author can edit pending pitch while open, and non-owners are blocked
+        const authorEdit = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${pendingId}`,
+            headers: community.headers,
+            payload: { title: "Community pitch v2", description: "Updated preview details" }
+        });
+        expect(authorEdit.statusCode).toBe(200);
+        expect(json<Envelope<{ title: string }>>(authorEdit).data.title).toBe("Community pitch v2");
+
         const aAuthor = await context.createUser(Role.Voter);
+        const nonOwnerEdit = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${pendingId}`,
+            headers: aAuthor.headers,
+            payload: { title: "Hijack" }
+        });
+        expect(nonOwnerEdit.statusCode).toBe(403);
+
         const bAuthor = await context.createUser(Role.Voter);
         const cAuthor = await context.createUser(Role.Voter);
         const dAuthor = await context.createUser(Role.Voter);
@@ -118,6 +137,31 @@ describe("voting rounds", () => {
         const c = await addEntry(roundId, cAuthor, "C");
         const d = await addEntry(roundId, dAuthor, "D");
         const e = await addEntry(roundId, eAuthor, "E");
+
+        // staff cannot approve entries while ranked-choice submissions are still open
+        const prematureReview = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${a}/status`,
+            headers: supervisor.headers,
+            payload: { status: EntryStatus.Approved }
+        });
+        expect(prematureReview.statusCode).toBe(409);
+
+        // cannot skip under review directly from open to voting
+        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(409);
+
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+
+        // author edits lock once round enters under review and round is hidden from public until voting
+        const lockedAuthorEdit = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${pendingId}`,
+            headers: community.headers,
+            payload: { title: "Too late" }
+        });
+        expect(lockedAuthorEdit.statusCode).toBe(409);
+        expect((await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}` })).statusCode).toBe(404);
+
         await approveEntry(roundId, supervisor, a);
         await approveEntry(roundId, supervisor, b);
         await approveEntry(roundId, supervisor, c);
@@ -126,6 +170,11 @@ describe("voting rounds", () => {
 
         const voter = await context.createUser(Role.Voter);
 
+        // voting is blocked while round is in under review stage
+        expect(await vote(voter, roundId, [a, b, c])).toBe(409);
+
+        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(200);
+
         const publicList = await context.application.inject({
             method: "GET",
             url: `/api/v1/rounds/${roundId}/entries?status=pending_review`
@@ -133,12 +182,6 @@ describe("voting rounds", () => {
         expect(json<{ data: { id: string }[] }>(publicList).data.map((entry) => entry.id)).not.toContain(pendingId);
         const hidden = await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}/entries/${pendingId}` });
         expect(hidden.statusCode).toBe(404);
-
-        // voting is blocked while round is still in submission (open) stage
-        expect(await vote(voter, roundId, [a, b, c])).toBe(409);
-
-        // cannot transition to voting if criteria not met, but 3 approved entries is valid for ranked choice
-        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(200);
 
         // submissions are blocked once round enters voting stage
         const lateSubmission = await context.application.inject({
@@ -420,14 +463,6 @@ describe("voting rounds", () => {
         });
         expect(forbidden.statusCode).toBe(403);
 
-        const approved = await context.application.inject({
-            method: "PATCH",
-            url: `/api/v1/rounds/${roundId}/entries/${entryId}/status`,
-            headers: supervisor.headers,
-            payload: { status: EntryStatus.Approved }
-        });
-        expect(json<Envelope<{ status: string }>>(approved).data.status).toBe(EntryStatus.Approved);
-
         const bAuthor = await context.createUser(Role.Voter);
         const cAuthor = await context.createUser(Role.Voter);
         const dAuthor = await context.createUser(Role.Voter);
@@ -436,6 +471,14 @@ describe("voting rounds", () => {
         const c = await addEntry(roundId, cAuthor, "C");
         const d = await addEntry(roundId, dAuthor, "D");
         const e = await addEntry(roundId, eAuthor, "E");
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+        const approved = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}/status`,
+            headers: supervisor.headers,
+            payload: { status: EntryStatus.Approved }
+        });
+        expect(json<Envelope<{ status: string }>>(approved).data.status).toBe(EntryStatus.Approved);
         await approveEntry(roundId, supervisor, b);
         await approveEntry(roundId, supervisor, c);
         await approveEntry(roundId, supervisor, d);
@@ -491,6 +534,7 @@ describe("voting rounds", () => {
             const author = await context.createUser(Role.Voter);
             entryIds.push(await addEntry(roundId, author, `Option ${i + 1}`));
         }
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
 
         // approve first 5 entries
         for (let i = 0; i < 5; i++) {
@@ -606,5 +650,223 @@ describe("voting rounds", () => {
             payload: { title: "Admin Entry 2" }
         });
         expect(adminSecond.statusCode).toBe(201);
+    });
+
+    it("includes author username and Discord avatar URL across entry create, list, update, and status endpoints", async () => {
+        const roundId = await createRound(PollType.RankedChoice);
+        await setRoundStatus(roundId, RoundStatus.Open);
+        const author = await context.createUser(Role.Voter, {
+            discordUsername: "pixel_artist",
+            discordAvatar: "0123456789abcdef0123456789abcdef"
+        });
+        const expectedAvatar = `https://cdn.discordapp.com/avatars/${author.record.discordId}/0123456789abcdef0123456789abcdef.png`;
+
+        const created = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/rounds/${roundId}/entries`,
+            headers: author.headers,
+            payload: { title: "Avatar Check" }
+        });
+        expect(created.statusCode).toBe(201);
+        const createdData = json<Envelope<{ id: string; author: { username: string; avatarUrl: string | null } | null }>>(created).data;
+        expect(createdData.author).toMatchObject({ username: "pixel_artist", avatarUrl: expectedAvatar });
+
+        const listed = await context.application.inject({
+            method: "GET",
+            url: `/api/v1/rounds/${roundId}/entries?status=pending_review`,
+            headers: supervisor.headers
+        });
+        expect(listed.statusCode).toBe(200);
+        const listedItem = json<{ data: { id: string; author: { username: string; avatarUrl: string | null } | null }[] }>(
+            listed
+        ).data.find((item) => item.id === createdData.id);
+        expect(listedItem?.author).toMatchObject({ username: "pixel_artist", avatarUrl: expectedAvatar });
+
+        const updated = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${createdData.id}`,
+            headers: admin.headers,
+            payload: { title: "Avatar Check Edited" }
+        });
+        expect(updated.statusCode).toBe(200);
+        expect(json<Envelope<{ author: { username: string; avatarUrl: string | null } | null }>>(updated).data.author).toMatchObject({
+            username: "pixel_artist",
+            avatarUrl: expectedAvatar
+        });
+
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+        const approved = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${createdData.id}/status`,
+            headers: supervisor.headers,
+            payload: { status: EntryStatus.Approved }
+        });
+        expect(approved.statusCode).toBe(200);
+        expect(json<Envelope<{ author: { username: string; avatarUrl: string | null } | null }>>(approved).data.author).toMatchObject({
+            username: "pixel_artist",
+            avatarUrl: expectedAvatar
+        });
+    });
+
+    it("includes entry previews for voting and finalized rounds only, ordered by certified rank when finalized", async () => {
+        const rankedId = await createRound(PollType.RankedChoice);
+        expect(await setRoundStatus(rankedId, RoundStatus.Open)).toBe(200);
+        const authors = await Promise.all(Array.from({ length: 5 }, () => context.createUser(Role.Voter)));
+        const rankedEntries = await Promise.all(authors.map((user, index) => addEntry(rankedId, user, `Pitch ${index + 1}`)));
+        expect(await setRoundStatus(rankedId, RoundStatus.UnderReview)).toBe(200);
+        await Promise.all(rankedEntries.map((entryId) => approveEntry(rankedId, supervisor, entryId)));
+
+        const binaryId = await createRound(PollType.Binary, [{ title: "Choice Alpha" }, { title: "Choice Beta" }]);
+        const binaryRows = await context.database.select().from(entries).where(eq(entries.roundId, binaryId));
+        const choiceAlpha = binaryRows.find((row) => row.title === "Choice Alpha")!.id;
+        const choiceBeta = binaryRows.find((row) => row.title === "Choice Beta")!.id;
+
+        // open ranked and draft binary should omit preview entries
+        const preVotingList = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/rounds?perPage=50",
+            headers: supervisor.headers
+        });
+        expect(preVotingList.statusCode).toBe(200);
+        const preItems = json<{ data: { id: string; previewEntries?: unknown[] }[] }>(preVotingList).data;
+        expect(preItems.find((r) => r.id === rankedId)?.previewEntries).toEqual([]);
+        expect(preItems.find((r) => r.id === binaryId)?.previewEntries).toEqual([]);
+
+        expect(await setRoundStatus(rankedId, RoundStatus.Voting)).toBe(200);
+        expect(await setRoundStatus(binaryId, RoundStatus.Voting)).toBe(200);
+
+        const duringVotingList = await context.application.inject({ method: "GET", url: "/api/v1/rounds?perPage=50" });
+        expect(duringVotingList.statusCode).toBe(200);
+        const votingItems = json<{
+            data: { id: string; previewEntries?: { id: string; rank: number | null; voteSharePercentage: number | null }[] }[];
+        }>(duringVotingList).data;
+        const rankedVoting = votingItems.find((r) => r.id === rankedId)?.previewEntries ?? [];
+        const binaryVoting = votingItems.find((r) => r.id === binaryId)?.previewEntries ?? [];
+        expect(rankedVoting).toHaveLength(5);
+        expect(rankedVoting.every((item) => item.rank === null && item.voteSharePercentage === null)).toBe(true);
+        expect(binaryVoting).toHaveLength(2);
+
+        const voter = await context.createUser(Role.Voter);
+        expect(await vote(voter, rankedId, [rankedEntries[2]!, rankedEntries[0]!, rankedEntries[1]!])).toBe(200);
+        expect(await vote(voter, binaryId, [choiceBeta])).toBe(200);
+
+        expect(
+            (await context.application.inject({ method: "POST", url: `/api/v1/rounds/${rankedId}/finalize`, headers: supervisor.headers }))
+                .statusCode
+        ).toBe(200);
+        expect(
+            (await context.application.inject({ method: "POST", url: `/api/v1/rounds/${binaryId}/finalize`, headers: supervisor.headers }))
+                .statusCode
+        ).toBe(200);
+
+        const finalizedList = await context.application.inject({ method: "GET", url: "/api/v1/rounds?status=finalized&perPage=50" });
+        expect(finalizedList.statusCode).toBe(200);
+        const finalizedItems = json<{
+            data: {
+                id: string;
+                previewBallotCount?: number | null;
+                previewEntries?: { id: string; rank: number | null; voteSharePercentage: number | null }[];
+            }[];
+        }>(finalizedList).data;
+        const rankedFinal = finalizedItems.find((r) => r.id === rankedId);
+        expect(rankedFinal?.previewBallotCount).toBe(1);
+        expect(rankedFinal?.previewEntries).toHaveLength(5);
+        expect(rankedFinal?.previewEntries?.[0]?.id).toBe(rankedEntries[2]);
+        expect(rankedFinal?.previewEntries?.[0]?.rank).toBe(1);
+        expect((rankedFinal?.previewEntries?.[0]?.voteSharePercentage ?? 0) > 0).toBe(true);
+
+        const binaryFinal = finalizedItems.find((r) => r.id === binaryId);
+        expect(binaryFinal?.previewBallotCount).toBe(1);
+        expect(binaryFinal?.previewEntries).toHaveLength(2);
+        expect(binaryFinal?.previewEntries?.[0]?.id).toBe(choiceBeta);
+        expect(binaryFinal?.previewEntries?.[0]?.rank).toBe(1);
+        expect(binaryFinal?.previewEntries?.[0]?.voteSharePercentage).toBe(100);
+        expect(binaryFinal?.previewEntries?.[1]?.id).toBe(choiceAlpha);
+        expect(binaryFinal?.previewEntries?.[1]?.rank).toBe(2);
+    });
+
+    it("lets authors edit pending entries and swap media while Open, hides pre-voting entries from public, and auto-closes expired Open rounds into UnderReview", async () => {
+        const roundId = await createRound(PollType.RankedChoice);
+        expect(await setRoundStatus(roundId, RoundStatus.Open)).toBe(200);
+        const author = await context.createUser(Role.Voter);
+        const other = await context.createUser(Role.Voter);
+
+        const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+        const key1 = `media/${author.record.id}/11111111-1111-4111-8111-111111111111.png`;
+        const key2 = `media/${author.record.id}/22222222-2222-4222-8222-222222222222.png`;
+        const foreignKey = `media/${other.record.id}/33333333-3333-4333-8333-333333333333.png`;
+        context.storage.store(StorageBucket.Media, key1, pngHeader.length, "image/png", pngHeader);
+        context.storage.store(StorageBucket.Media, key2, pngHeader.length, "image/png", pngHeader);
+        context.storage.store(StorageBucket.Media, foreignKey, pngHeader.length, "image/png", pngHeader);
+
+        const createRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/rounds/${roundId}/entries`,
+            headers: author.headers,
+            payload: { title: "Initial Idea", description: "Draft notes", mediaKey: key1 }
+        });
+        expect(createRes.statusCode).toBe(201);
+        const entryId = json<Envelope<{ id: string }>>(createRes).data.id;
+
+        // another user's media upload cannot be attached by the author
+        const stolenMedia = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}`,
+            headers: author.headers,
+            payload: { mediaKey: foreignKey }
+        });
+        expect(stolenMedia.statusCode).toBe(422);
+
+        // author replaces media and description cleanly while open
+        const replaced = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}`,
+            headers: author.headers,
+            payload: { title: "Polished Idea", description: "Updated markdown details", mediaKey: key2 }
+        });
+        expect(replaced.statusCode).toBe(200);
+        expect(json<Envelope<{ title: string; mediaUrl: string | null }>>(replaced).data.mediaUrl).toContain(key2);
+
+        // author clears media to null
+        const cleared = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}`,
+            headers: author.headers,
+            payload: { mediaKey: null }
+        });
+        expect(cleared.statusCode).toBe(200);
+        expect(json<Envelope<{ mediaUrl: string | null }>>(cleared).data.mediaUrl).toBeNull();
+
+        // even if an entry is marked approved in DB while Open, public list and round detail expose zero entries
+        await context.database.update(entries).set({ status: EntryStatus.Approved }).where(eq(entries.id, entryId));
+        const openPublicEntries = await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}/entries` });
+        expect(openPublicEntries.statusCode).toBe(200);
+        expect(json<{ data: unknown[] }>(openPublicEntries).data).toHaveLength(0);
+        const openPublicDetail = await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}` });
+        expect(json<Envelope<{ eligibleEntryCount: number }>>(openPublicDetail).data.eligibleEntryCount).toBe(0);
+
+        // expire open round schedule and run scheduler transition -> UnderReview
+        await context.database
+            .update(votingRounds)
+            .set({ opensAt: new Date(Date.now() - 7200_000), closesAt: new Date(Date.now() - 1000) })
+            .where(eq(votingRounds.id, roundId));
+        const closedResult = await context.services.roundsService.closeExpiredSubmissions();
+        expect(closedResult.roundIds).toContain(roundId);
+
+        const [afterClose] = await context.database.select().from(votingRounds).where(eq(votingRounds.id, roundId));
+        expect(afterClose?.status).toBe(RoundStatus.UnderReview);
+        expect(afterClose?.closesAt).toBeNull();
+        expect(afterClose?.opensAt).toBeNull();
+
+        // author cannot edit once auto-transitioned to UnderReview, and public cannot inspect UnderReview round
+        await context.database.update(entries).set({ status: EntryStatus.PendingReview }).where(eq(entries.id, entryId));
+        const lockedRes = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}`,
+            headers: author.headers,
+            payload: { title: "Late Edit" }
+        });
+        expect(lockedRes.statusCode).toBe(409);
+        expect((await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}` })).statusCode).toBe(404);
     });
 });

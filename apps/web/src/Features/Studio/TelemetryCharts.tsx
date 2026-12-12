@@ -1,9 +1,9 @@
 "use client";
 
-import { RaidSeverity, type LeaderboardItemDto, type RaidTelemetryDto } from "@platform/contracts";
-import { Bot, Database, Layers, Pause, Play, RefreshCw, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button } from "@/Components/Ui/button";
+import { PollType, RaidSeverity, type LeaderboardItemDto, type RaidTelemetryDto } from "@platform/contracts";
+import { RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { EmptyState } from "@/Components/Common/States";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
 import { formatNumber } from "@/Lib/Format";
 import { cn } from "@/Lib/Utils";
@@ -15,9 +15,18 @@ interface CartesianBounds {
     readonly maxY: number;
 }
 
+interface CartesianPadding {
+    readonly left: number;
+    readonly right: number;
+    readonly top: number;
+    readonly bottom: number;
+}
+
 function generateNiceTicks(min: number, max: number, maxTicks = 5): number[] {
     const range = max - min;
-    if (range <= 0 || !Number.isFinite(range)) return [min];
+    if (range <= 0 || !Number.isFinite(range)) {
+        return [min];
+    }
 
     const roughStep = range / Math.max(1, maxTicks - 1);
     const exponent = Math.floor(Math.log10(roughStep));
@@ -41,15 +50,14 @@ function generateNiceTicks(min: number, max: number, maxTicks = 5): number[] {
     const ticks: number[] = [];
     const precision = Math.max(0, -exponent + (niceFraction === 1 ? 0 : 1));
     for (let t = firstTick; t <= lastTick + step * 0.5; t += step) {
-        const rounded = Number(t.toFixed(Math.min(precision + 2, 6)));
-        ticks.push(rounded);
+        ticks.push(Number(t.toFixed(Math.min(precision + 2, 6))));
     }
     return ticks;
 }
 
 function formatTickValue(val: number): string {
-    if (Math.abs(val) >= 10_000) return (val / 1000).toFixed(0) + "k";
-    if (Math.abs(val) >= 1_000) return (val / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    if (Math.abs(val) >= 10_000) return `${(val / 1000).toFixed(0)}k`;
+    if (Math.abs(val) >= 1_000) return `${(val / 1000).toFixed(1).replace(/\.0$/, "")}k`;
     if (Number.isInteger(val)) return String(val);
     const abs = Math.abs(val);
     if (abs < 0.01) return val.toFixed(3);
@@ -57,40 +65,30 @@ function formatTickValue(val: number): string {
     return val.toFixed(1).replace(/\.0$/, "");
 }
 
-interface CartesianPadding {
-    readonly left: number;
-    readonly right: number;
-    readonly top: number;
-    readonly bottom: number;
-}
-
-// measures container width dynamically so the svg fills 100% of the card
-function useContainerDimensions(initialHeight = 320, defaultWidth = 800) {
+function useContainerDimensions(initialHeight = 300, defaultWidth = 800) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const [dimensions, setDimensions] = useState({ width: defaultWidth, height: initialHeight });
 
     useEffect(() => {
         const el = containerRef.current;
-        if (!el) return;
-
-        const update = (w: number) => {
+        if (el === null) {
+            return;
+        }
+        const update = (w: number): void => {
             if (w > 0) {
                 setDimensions((prev) => (prev.width === w ? prev : { width: w, height: initialHeight }));
             }
         };
-
         const rect = el.getBoundingClientRect();
         if (rect.width > 0) {
             update(Math.round(rect.width));
         }
-
         const observer = new ResizeObserver((entries) => {
             for (const entry of entries) {
                 const w = Math.round(entry.contentRect.width);
                 if (w > 0) update(w);
             }
         });
-
         observer.observe(el);
         return () => observer.disconnect();
     }, [initialHeight]);
@@ -107,7 +105,7 @@ function useCartesianZoom({
 }: {
     readonly width: number;
     readonly height: number;
-    readonly padding: CartesianPadding | number;
+    readonly padding: CartesianPadding;
     readonly initialBounds: CartesianBounds;
     readonly maxZoom?: number;
 }) {
@@ -118,92 +116,72 @@ function useCartesianZoom({
         clientY: 0,
         bounds: initialBounds
     });
-    const [mouseDataPos, setMouseDataPos] = useState<{ x: number; y: number; px: number; py: number } | null>(null);
-    const svgRef = useRef<SVGSVGElement | null>(null);
+    const [mouseDataPos, setMouseDataPos] = useState<{ x: number; y: number } | null>(null);
+    const [svgNode, setSvgNode] = useState<SVGSVGElement | null>(null);
 
-    // normalize padding to asymmetric directional margins
-    const padLeft = typeof padding === "number" ? padding : padding.left;
-    const padRight = typeof padding === "number" ? padding : padding.right;
-    const padTop = typeof padding === "number" ? padding : padding.top;
-    const padBottom = typeof padding === "number" ? padding : padding.bottom;
-
-    // sync bounds when initialBounds change from external data updates
+    // reset zoom smoothly whenever the underlying round bounds change
     useEffect(() => {
         setBounds(initialBounds);
-    }, [initialBounds.minX, initialBounds.maxX, initialBounds.minY, initialBounds.maxY]);
+    }, [initialBounds.minX, initialBounds.maxX, initialBounds.minY, initialBounds.maxY, initialBounds]);
 
-    const plotW = Math.max(1, width - padLeft - padRight);
-    const plotH = Math.max(1, height - padTop - padBottom);
+    const plotW = Math.max(1, width - padding.left - padding.right);
+    const plotH = Math.max(1, height - padding.top - padding.bottom);
 
     const projectX = useCallback(
-        (val: number): number => padLeft + ((val - bounds.minX) / (bounds.maxX - bounds.minX)) * plotW,
-        [bounds.minX, bounds.maxX, padLeft, plotW]
+        (val: number): number => padding.left + ((val - bounds.minX) / (bounds.maxX - bounds.minX)) * plotW,
+        [bounds.minX, bounds.maxX, padding.left, plotW]
     );
-
     const projectY = useCallback(
-        (val: number): number => height - padBottom - ((val - bounds.minY) / (bounds.maxY - bounds.minY)) * plotH,
-        [bounds.minY, bounds.maxY, height, padBottom, plotH]
+        (val: number): number => height - padding.bottom - ((val - bounds.minY) / (bounds.maxY - bounds.minY)) * plotH,
+        [bounds.minY, bounds.maxY, height, padding.bottom, plotH]
     );
-
     const invertX = useCallback(
-        (screenX: number): number => bounds.minX + ((screenX - padLeft) / plotW) * (bounds.maxX - bounds.minX),
-        [bounds.minX, bounds.maxX, padLeft, plotW]
+        (screenX: number): number => bounds.minX + ((screenX - padding.left) / plotW) * (bounds.maxX - bounds.minX),
+        [bounds.minX, bounds.maxX, padding.left, plotW]
     );
-
     const invertY = useCallback(
-        (screenY: number): number => bounds.minY + ((height - padBottom - screenY) / plotH) * (bounds.maxY - bounds.minY),
-        [bounds.minY, bounds.maxY, height, padBottom, plotH]
+        (screenY: number): number => bounds.minY + ((height - padding.bottom - screenY) / plotH) * (bounds.maxY - bounds.minY),
+        [bounds.minY, bounds.maxY, height, padding.bottom, plotH]
     );
 
     const initSpanX = initialBounds.maxX - initialBounds.minX;
-    const currentSpanX = bounds.maxX - bounds.minX;
-    const zoomLevel = Math.max(1, initSpanX / currentSpanX);
+    const zoomLevel = Math.max(1, initSpanX / (bounds.maxX - bounds.minX));
     const isZoomed = zoomLevel > 1.02;
 
-    const resetZoom = useCallback(() => {
+    const resetZoom = useCallback((): void => {
         setBounds(initialBounds);
     }, [initialBounds]);
 
-    // non-passive wheel zoom centered directly at cursor
+    // wheel zoom needs a non-passive listener so scrolling over the svg doesn't scroll the page
     useEffect(() => {
-        const svg = svgRef.current;
-        if (!svg) return;
-
-        const onWheel = (e: WheelEvent) => {
+        if (svgNode === null) {
+            return;
+        }
+        const onWheel = (e: WheelEvent): void => {
             e.preventDefault();
-            const rect = svg.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const mouseY = e.clientY - rect.top;
-            const svgX = (mouseX / rect.width) * width;
-            const svgY = (mouseY / rect.height) * height;
-
-            if (svgX < padLeft || svgX > width - padRight || svgY < padTop || svgY > height - padBottom) {
+            const rect = svgNode.getBoundingClientRect();
+            const svgX = ((e.clientX - rect.left) / rect.width) * width;
+            const svgY = ((e.clientY - rect.top) / rect.height) * height;
+            if (svgX < padding.left || svgX > width - padding.right || svgY < padding.top || svgY > height - padding.bottom) {
                 return;
             }
-
             const factor = e.deltaY < 0 ? 1.2 : 0.83;
-
             setBounds((prev) => {
                 const prevSpanX = prev.maxX - prev.minX;
                 const prevSpanY = prev.maxY - prev.minY;
                 const nextZoom = (initSpanX / prevSpanX) * factor;
-
                 if (nextZoom <= 1.01) {
                     return initialBounds;
                 }
                 if (nextZoom > maxZoom) {
                     return prev;
                 }
-
-                const ratioX = (svgX - padLeft) / plotW;
-                const ratioY = (height - padBottom - svgY) / plotH;
-
+                const ratioX = (svgX - padding.left) / plotW;
+                const ratioY = (height - padding.bottom - svgY) / plotH;
                 const pivotX = prev.minX + ratioX * prevSpanX;
                 const pivotY = prev.minY + ratioY * prevSpanY;
-
                 const nextSpanX = prevSpanX / factor;
                 const nextSpanY = prevSpanY / factor;
-
                 return {
                     minX: pivotX - ratioX * nextSpanX,
                     maxX: pivotX + (1 - ratioX) * nextSpanX,
@@ -212,47 +190,38 @@ function useCartesianZoom({
                 };
             });
         };
+        svgNode.addEventListener("wheel", onWheel, { passive: false });
+        return () => svgNode.removeEventListener("wheel", onWheel);
+    }, [svgNode, width, height, padding.left, padding.right, padding.top, padding.bottom, plotW, plotH, initSpanX, initialBounds, maxZoom]);
 
-        svg.addEventListener("wheel", onWheel, { passive: false });
-        return () => svg.removeEventListener("wheel", onWheel);
-    }, [width, height, padLeft, padRight, padTop, padBottom, plotW, plotH, initSpanX, initialBounds, maxZoom]);
-
-    const onMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
+    const onMouseDown = (e: React.MouseEvent<SVGSVGElement>): void => {
         if (e.button !== 0) return;
         isDraggingRef.current = true;
         dragStartRef.current = { clientX: e.clientX, clientY: e.clientY, bounds };
     };
 
-    const onMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-        const svg = svgRef.current;
-        if (svg) {
-            const rect = svg.getBoundingClientRect();
+    const onMouseMove = (e: React.MouseEvent<SVGSVGElement>): void => {
+        if (svgNode !== null) {
+            const rect = svgNode.getBoundingClientRect();
             const svgX = ((e.clientX - rect.left) / rect.width) * width;
             const svgY = ((e.clientY - rect.top) / rect.height) * height;
-            if (svgX >= padLeft && svgX <= width - padRight && svgY >= padTop && svgY <= height - padBottom) {
-                setMouseDataPos({
-                    x: invertX(svgX),
-                    y: invertY(svgY),
-                    px: svgX,
-                    py: svgY
-                });
+            if (svgX >= padding.left && svgX <= width - padding.right && svgY >= padding.top && svgY <= height - padding.bottom) {
+                setMouseDataPos({ x: invertX(svgX), y: invertY(svgY) });
             } else {
                 setMouseDataPos(null);
             }
         }
-
-        if (!isDraggingRef.current || !svg) return;
-        const rect = svg.getBoundingClientRect();
+        if (!isDraggingRef.current || svgNode === null) {
+            return;
+        }
+        const rect = svgNode.getBoundingClientRect();
         const scale = width / rect.width;
         const dx = (e.clientX - dragStartRef.current.clientX) * scale;
         const dy = (e.clientY - dragStartRef.current.clientY) * scale;
-
         const startSpanX = dragStartRef.current.bounds.maxX - dragStartRef.current.bounds.minX;
         const startSpanY = dragStartRef.current.bounds.maxY - dragStartRef.current.bounds.minY;
-
         const deltaDataX = -(dx / plotW) * startSpanX;
         const deltaDataY = (dy / plotH) * startSpanY;
-
         setBounds({
             minX: dragStartRef.current.bounds.minX + deltaDataX,
             maxX: dragStartRef.current.bounds.maxX + deltaDataX,
@@ -261,33 +230,24 @@ function useCartesianZoom({
         });
     };
 
-    const onMouseUp = () => {
+    const onMouseUp = (): void => {
         isDraggingRef.current = false;
     };
 
-    const onMouseLeave = () => {
+    const onMouseLeave = (): void => {
         isDraggingRef.current = false;
         setMouseDataPos(null);
     };
 
-    const xTicks = generateNiceTicks(bounds.minX, bounds.maxX, 6);
-    const yTicks = generateNiceTicks(bounds.minY, bounds.maxY, 5);
-
     return {
-        svgRef,
-        bounds,
-        padding: { left: padLeft, right: padRight, top: padTop, bottom: padBottom },
-        plotW,
-        plotH,
+        setSvgNode,
         projectX,
         projectY,
-        invertX,
-        invertY,
         zoomLevel,
         isZoomed,
         resetZoom,
-        xTicks,
-        yTicks,
+        xTicks: generateNiceTicks(bounds.minX, bounds.maxX, 6),
+        yTicks: generateNiceTicks(bounds.minY, bounds.maxY, 5),
         mouseDataPos,
         onMouseDown,
         onMouseMove,
@@ -297,159 +257,143 @@ function useCartesianZoom({
     };
 }
 
-interface ScatterChartProps {
-    readonly telemetryList: readonly RaidTelemetryDto[];
-    readonly leaderboardItems?: readonly LeaderboardItemDto[];
-    readonly titleOf?: (entryId: string) => string;
-    readonly onHover?: (item: RaidTelemetryDto | null) => void;
-    readonly hovered?: RaidTelemetryDto | null;
-}
-
-export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, onHover, hovered }: ScatterChartProps): ReactNode {
-    const [localHovered, setLocalHovered] = useState<RaidTelemetryDto | null>(null);
-    const activeHover = hovered !== undefined ? hovered : localHovered;
-    const setActiveHover = onHover ?? setLocalHovered;
-
-    // fluid container measurement for 100% responsive width
-    const { containerRef, width, height } = useContainerDimensions(320);
-    const padding: CartesianPadding = useMemo(
-        () => ({
-            left: 64,
-            right: 24,
-            top: 28,
-            bottom: 44
-        }),
-        []
-    );
-
-    const initialBounds = useMemo(() => ({ minX: -2, maxX: 8, minY: 0.0, maxY: 1.0 }), []);
-    const {
-        svgRef,
-        projectX,
-        projectY,
-        zoomLevel,
-        isZoomed,
-        resetZoom,
-        xTicks,
-        yTicks,
-        mouseDataPos,
-        onMouseDown,
-        onMouseMove,
-        onMouseUp,
-        onMouseLeave,
-        onDoubleClick
-    } = useCartesianZoom({
-        width,
-        height,
-        padding,
-        initialBounds
-    });
-
-    const titlesById = new Map(leaderboardItems.map((i) => [i.entryId, i.title]));
-    const getTitle = (entryId: string): string => {
-        if (titleOf !== undefined) return titleOf(entryId);
-        return titlesById.get(entryId) ?? `Entry #${entryId.slice(0, 6)}`;
-    };
-
-    const points: readonly RaidTelemetryDto[] =
-        telemetryList.length > 0
-            ? telemetryList
-            : leaderboardItems.map((item, index) => ({
-                  id: `synthetic-${index}`,
-                  entryId: item.entryId,
-                  roundId: "",
-                  compositeScore: 0.1,
-                  severity: RaidSeverity.Normal,
-                  skewRatio: 1.0,
-                  rankEntropy: Math.max(0.2, 0.85 - index * 0.08),
-                  velocityZScore: 0.4 + index * 0.35,
-                  flags: [],
-                  breakdown: {
-                      topRankPoints: Math.round(item.rawScore * (item.voteSharePercentage / 100)),
-                      lowerRankPoints: Math.round(item.rawScore * (1 - item.voteSharePercentage / 100)),
-                      topRankShare: item.voteSharePercentage / 100
-                  },
-                  createdAt: new Date().toISOString()
-              }));
+function PointChip({
+    cx,
+    cy,
+    label,
+    plotRight,
+    plotTop,
+    selected
+}: {
+    readonly cx: number;
+    readonly cy: number;
+    readonly label: string;
+    readonly plotRight: number;
+    readonly plotTop: number;
+    readonly selected: boolean;
+}): ReactNode {
+    const chipW = label.length * 5.6 + 10;
+    const chipH = 14;
+    // flip label left/down when near the right or top edges so text never clips against the frame
+    const flipLeft = cx + 8 + chipW > plotRight;
+    const x = flipLeft ? cx - 8 - chipW : cx + 8;
+    const y = cy - chipH - 2 < plotTop ? cy + 5 : cy - chipH - 1;
 
     return (
-        <div ref={containerRef} className="w-full space-y-2">
-            <div className="relative overflow-hidden rounded-md border bg-card p-2 bezel">
-                {/* top corner toolbar with reset and active zoom indicator */}
-                <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
-                    <span className="hidden sm:inline text-[10px] font-mono text-muted-foreground/60 select-none">
-                        Scroll to zoom · Drag to pan
-                    </span>
+        <g className="pointer-events-none select-none">
+            <rect
+                x={x}
+                y={y}
+                width={chipW}
+                height={chipH}
+                rx="3"
+                className={cn("transition-colors", selected ? "fill-card stroke-primary/80" : "fill-card/90 stroke-border/70")}
+                strokeWidth="0.9"
+            />
+            <text
+                x={x + 5}
+                y={y + 10}
+                fontSize="8.5"
+                className={cn("font-mono", selected ? "fill-foreground font-semibold" : "fill-muted-foreground")}
+            >
+                {label}
+            </text>
+        </g>
+    );
+}
+
+interface PlotCardProps {
+    readonly width: number;
+    readonly height: number;
+    readonly padding: CartesianPadding;
+    readonly xAxisLabel: string;
+    readonly yAxisLabel: string;
+    readonly headerLeft: ReactNode;
+    readonly xTicks: readonly number[];
+    readonly yTicks: readonly number[];
+    readonly projectX: (val: number) => number;
+    readonly projectY: (val: number) => number;
+    readonly zoomLevel: number;
+    readonly isZoomed: boolean;
+    readonly onResetZoom: () => void;
+    readonly setSvgNode: (node: SVGSVGElement | null) => void;
+    readonly onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
+    readonly onMouseMove: (e: React.MouseEvent<SVGSVGElement>) => void;
+    readonly onMouseUp: () => void;
+    readonly onMouseLeave: () => void;
+    readonly onDoubleClick: () => void;
+    readonly activeXCallout?: { readonly x: number; readonly label: string } | null;
+    readonly activeYCallout?: { readonly y: number; readonly label: string } | null;
+    readonly children: ReactNode;
+}
+
+function CartesianPlotCard({
+    width,
+    height,
+    padding,
+    xAxisLabel,
+    yAxisLabel,
+    headerLeft,
+    xTicks,
+    yTicks,
+    projectX,
+    projectY,
+    zoomLevel,
+    isZoomed,
+    onResetZoom,
+    setSvgNode,
+    onMouseDown,
+    onMouseMove,
+    onMouseUp,
+    onMouseLeave,
+    onDoubleClick,
+    activeXCallout,
+    activeYCallout,
+    children
+}: PlotCardProps): ReactNode {
+    const clipId = useId();
+    const plotW = Math.max(1, width - padding.left - padding.right);
+    const plotH = Math.max(1, height - padding.top - padding.bottom);
+
+    return (
+        <div className="bg-card overflow-hidden rounded-lg border">
+            <div className="bg-muted/20 flex min-h-9 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">{headerLeft}</div>
+                <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-muted-foreground hidden font-mono text-[10px] sm:inline">Scroll to zoom - Drag to pan</span>
                     {isZoomed && (
                         <button
                             type="button"
-                            onClick={resetZoom}
-                            className="flex items-center gap-1 rounded border bg-background/95 px-2 py-0.5 text-[10px] font-mono text-muted-foreground shadow-xs backdrop-blur-xs hover:text-foreground"
+                            onClick={onResetZoom}
+                            className="bg-background text-muted-foreground hover:text-foreground flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px]"
                         >
                             <RotateCcw className="size-2.5" />
-                            <span>{zoomLevel.toFixed(1)}x · Reset</span>
+                            <span>{zoomLevel.toFixed(1)}x - Reset</span>
                         </button>
                     )}
                 </div>
+            </div>
 
-                {/* compact corner hud metric telemetry */}
-                {activeHover !== null ? (
-                    <div className="absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded border bg-background/95 px-2.5 py-1 text-[11px] font-mono shadow-xs backdrop-blur-xs">
-                        <span
-                            className={cn(
-                                "size-2 shrink-0 rounded-full",
-                                activeHover.severity === RaidSeverity.CriticalRaid
-                                    ? "bg-destructive"
-                                    : activeHover.severity === RaidSeverity.Suspicious
-                                      ? "bg-amber-500"
-                                      : "bg-emerald-500"
-                            )}
-                        />
-                        <span className="truncate font-semibold text-foreground">{getTitle(activeHover.entryId)}</span>
-                        <span className="text-muted-foreground shrink-0">·</span>
-                        <span className="shrink-0 text-muted-foreground">Z: {formatNumber(activeHover.velocityZScore)}</span>
-                        <span className="shrink-0 text-muted-foreground">H: {formatNumber(activeHover.rankEntropy, 2)}</span>
-                    </div>
-                ) : mouseDataPos !== null ? (
-                    <div className="absolute left-3 top-3 z-10 flex items-center gap-2 rounded border bg-background/80 px-2 py-0.5 text-[10px] font-mono text-muted-foreground backdrop-blur-xs">
-                        <span>Z: {formatNumber(mouseDataPos.x, 2)}</span>
-                        <span>·</span>
-                        <span>H: {formatNumber(mouseDataPos.y, 2)}</span>
-                    </div>
-                ) : null}
-
+            <div className="p-2">
                 <svg
-                    ref={svgRef}
+                    ref={setSvgNode}
                     viewBox={`0 0 ${width} ${height}`}
                     onMouseDown={onMouseDown}
                     onMouseMove={onMouseMove}
                     onMouseUp={onMouseUp}
                     onMouseLeave={onMouseLeave}
                     onDoubleClick={onDoubleClick}
-                    className={cn("w-full block select-none", isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair")}
+                    className={cn("block w-full select-none", isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair")}
                 >
                     <defs>
-                        <clipPath id="scatter-plot-clip">
-                            <rect
-                                x={padding.left}
-                                y={padding.top}
-                                width={width - padding.left - padding.right}
-                                height={height - padding.top - padding.bottom}
-                            />
+                        <clipPath id={clipId}>
+                            <rect x={padding.left} y={padding.top} width={plotW} height={plotH} />
                         </clipPath>
                     </defs>
 
-                    {/* precision plot boundary frame */}
-                    <rect
-                        x={padding.left}
-                        y={padding.top}
-                        width={width - padding.left - padding.right}
-                        height={height - padding.top - padding.bottom}
-                        className="stroke-border/40 fill-none"
-                    />
+                    <rect x={padding.left} y={padding.top} width={plotW} height={plotH} className="stroke-border/50 fill-none" />
 
-                    {/* dynamic hairline grid lines */}
-                    <g clipPath="url(#scatter-plot-clip)">
+                    <g clipPath={`url(#${clipId})`}>
                         {xTicks.map((tick) => {
                             const x = projectX(tick);
                             return (
@@ -459,7 +403,7 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                                     y1={padding.top}
                                     x2={x}
                                     y2={height - padding.bottom}
-                                    className="stroke-border/15"
+                                    className="stroke-border/20"
                                 />
                             );
                         })}
@@ -472,122 +416,13 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                                     y1={y}
                                     x2={width - padding.right}
                                     y2={y}
-                                    className="stroke-border/15"
+                                    className="stroke-border/20"
                                 />
                             );
                         })}
-
-                        {/* declarative threat zone box */}
-                        <g>
-                            <rect
-                                x={projectX(2.5)}
-                                y={projectY(0.35)}
-                                width={Math.max(0, projectX(100) - projectX(2.5))}
-                                height={Math.max(0, projectY(-50) - projectY(0.35))}
-                                className="fill-destructive/15 stroke-destructive/40"
-                                strokeDasharray="4 4"
-                            />
-                            <text
-                                x={Math.max(padding.left + 8, projectX(2.5) + 8)}
-                                y={Math.max(padding.top + 16, projectY(0.35) + 16)}
-                                fontSize="9"
-                                className="fill-destructive font-mono font-medium pointer-events-none select-none"
-                            >
-                                THREAT ZONE (Z &gt; 2.5, H &lt; 0.35)
-                            </text>
-                        </g>
-
-                        {/* hover crosshair lines */}
-                        {activeHover !== null && (
-                            <g>
-                                <line
-                                    x1={padding.left}
-                                    y1={projectY(activeHover.rankEntropy)}
-                                    x2={width - padding.right}
-                                    y2={projectY(activeHover.rankEntropy)}
-                                    className="stroke-primary/40"
-                                    strokeDasharray="2 2"
-                                />
-                                <line
-                                    x1={projectX(activeHover.velocityZScore)}
-                                    y1={padding.top}
-                                    x2={projectX(activeHover.velocityZScore)}
-                                    y2={height - padding.bottom}
-                                    className="stroke-primary/40"
-                                    strokeDasharray="2 2"
-                                />
-                            </g>
-                        )}
-
-                        {/* data points with contextual rank chips */}
-                        {points.map((p, idx) => {
-                            const cx = projectX(p.velocityZScore);
-                            const cy = projectY(p.rankEntropy);
-                            const isSelected = activeHover?.entryId === p.entryId;
-                            const fillColor =
-                                p.severity === RaidSeverity.CriticalRaid
-                                    ? "#ef4444"
-                                    : p.severity === RaidSeverity.Suspicious
-                                      ? "#f59e0b"
-                                      : "#10b981";
-                            const label = `#${idx + 1} ${getTitle(p.entryId).slice(0, 10)}`;
-
-                            return (
-                                <g
-                                    key={p.id}
-                                    onMouseEnter={() => setActiveHover(p)}
-                                    onMouseLeave={() => setActiveHover(null)}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setActiveHover(p);
-                                    }}
-                                    className="cursor-pointer"
-                                >
-                                    {isSelected && (
-                                        <circle cx={cx} cy={cy} r={11} fill={fillColor} fillOpacity={0.2} className="animate-pulse" />
-                                    )}
-                                    <circle
-                                        cx={cx}
-                                        cy={cy}
-                                        r={isSelected ? 6 : 4}
-                                        fill={fillColor}
-                                        stroke="#0b0c10"
-                                        strokeWidth={isSelected ? 2 : 1.2}
-                                        className="transition-all"
-                                    />
-                                    {points.length <= 12 && (
-                                        <g className="pointer-events-none select-none">
-                                            <rect
-                                                x={cx + 8}
-                                                y={cy - 14}
-                                                width={label.length * 5.6 + 8}
-                                                height={13}
-                                                rx="3"
-                                                className={cn(
-                                                    "transition-colors",
-                                                    isSelected ? "fill-card stroke-primary/80" : "fill-card/85 stroke-border/60"
-                                                )}
-                                                strokeWidth="0.8"
-                                            />
-                                            <text
-                                                x={cx + 12}
-                                                y={cy - 4.5}
-                                                fontSize="8"
-                                                className={cn(
-                                                    "font-mono",
-                                                    isSelected ? "fill-foreground font-semibold" : "fill-muted-foreground"
-                                                )}
-                                            >
-                                                {label}
-                                            </text>
-                                        </g>
-                                    )}
-                                </g>
-                            );
-                        })}
+                        {children}
                     </g>
 
-                    {/* dynamic x ticks */}
                     {xTicks.map((tick) => {
                         const x = projectX(tick);
                         if (x < padding.left || x > width - padding.right) return null;
@@ -602,10 +437,10 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                                 />
                                 <text
                                     x={x}
-                                    y={height - padding.bottom + 16}
+                                    y={height - padding.bottom + 15}
                                     fontSize="9"
                                     textAnchor="middle"
-                                    className="fill-muted-foreground font-mono select-none pointer-events-none"
+                                    className="fill-muted-foreground pointer-events-none font-mono select-none"
                                 >
                                     {formatTickValue(tick)}
                                 </text>
@@ -613,7 +448,6 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                         );
                     })}
 
-                    {/* dynamic y ticks */}
                     {yTicks.map((tick) => {
                         const y = projectY(tick);
                         if (y < padding.top || y > height - padding.bottom) return null;
@@ -625,7 +459,7 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                                     y={y + 3}
                                     fontSize="9"
                                     textAnchor="end"
-                                    className="fill-muted-foreground font-mono select-none pointer-events-none"
+                                    className="fill-muted-foreground pointer-events-none font-mono select-none"
                                 >
                                     {formatTickValue(tick)}
                                 </text>
@@ -633,15 +467,14 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                         );
                     })}
 
-                    {/* axis titles with generous non-overlapping spacing */}
                     <text
                         x={(padding.left + width - padding.right) / 2}
                         y={height - 8}
                         fontSize="9.5"
                         textAnchor="middle"
-                        className="fill-muted-foreground/80 font-mono"
+                        className="fill-muted-foreground font-mono"
                     >
-                        Velocity Z-Score &rarr;
+                        {xAxisLabel}
                     </text>
                     <text
                         x={-(padding.top + height - padding.bottom) / 2}
@@ -649,97 +482,93 @@ export function ScatterChart({ telemetryList, leaderboardItems = [], titleOf, on
                         transform="rotate(-90)"
                         fontSize="9.5"
                         textAnchor="middle"
-                        className="fill-muted-foreground/80 font-mono"
+                        className="fill-muted-foreground font-mono"
                     >
-                        Rank Entropy (H) &rarr;
+                        {yAxisLabel}
                     </text>
 
-                    {/* axis callout pills on active hover */}
-                    {activeHover !== null && (
+                    {activeXCallout !== undefined && activeXCallout !== null && (
                         <g className="pointer-events-none select-none">
                             <rect
-                                x={projectX(activeHover.velocityZScore) - 17}
+                                x={Math.max(padding.left, Math.min(width - padding.right - 36, activeXCallout.x - 18))}
                                 y={height - padding.bottom + 2}
-                                width={34}
+                                width={36}
                                 height={13}
                                 rx="2"
                                 className="fill-primary stroke-primary/30"
                             />
                             <text
-                                x={projectX(activeHover.velocityZScore)}
+                                x={Math.max(padding.left + 18, Math.min(width - padding.right - 18, activeXCallout.x))}
                                 y={height - padding.bottom + 11}
                                 fontSize="8"
                                 textAnchor="middle"
                                 className="fill-primary-foreground font-mono font-semibold"
                             >
-                                {formatNumber(activeHover.velocityZScore, 2)}
+                                {activeXCallout.label}
                             </text>
+                        </g>
+                    )}
 
+                    {activeYCallout !== undefined && activeYCallout !== null && (
+                        <g className="pointer-events-none select-none">
                             <rect
-                                x={padding.left - 39}
-                                y={projectY(activeHover.rankEntropy) - 6.5}
-                                width={34}
+                                x={padding.left - 40}
+                                y={Math.max(padding.top, Math.min(height - padding.bottom - 13, activeYCallout.y - 6.5))}
+                                width={36}
                                 height={13}
                                 rx="2"
                                 className="fill-primary stroke-primary/30"
                             />
                             <text
                                 x={padding.left - 22}
-                                y={projectY(activeHover.rankEntropy) + 3}
+                                y={Math.max(padding.top + 9.5, Math.min(height - padding.bottom - 3.5, activeYCallout.y + 3))}
                                 fontSize="8"
                                 textAnchor="middle"
                                 className="fill-primary-foreground font-mono font-semibold"
                             >
-                                {formatNumber(activeHover.rankEntropy, 2)}
+                                {activeYCallout.label}
                             </text>
                         </g>
                     )}
                 </svg>
             </div>
-
-            {/* details footer when selected */}
-            {activeHover !== null && (
-                <div className="flex flex-wrap items-center gap-3 rounded border bg-card/60 px-3 py-1.5 text-xs font-mono bezel">
-                    <span className="font-semibold text-foreground">
-                        {getTitle(activeHover.entryId)} (#{activeHover.entryId.slice(0, 6)})
-                    </span>
-                    <span className="text-muted-foreground">·</span>
-                    <span>Z: {formatNumber(activeHover.velocityZScore)}</span>
-                    <span>H: {formatNumber(activeHover.rankEntropy, 3)}</span>
-                    <span>Skew: {formatNumber(activeHover.skewRatio)}</span>
-                    <span className="capitalize text-muted-foreground">Severity: {activeHover.severity}</span>
-                </div>
-            )}
         </div>
     );
 }
 
-interface ShrinkageChartProps {
-    readonly items: readonly LeaderboardItemDto[];
+const plotPadding: CartesianPadding = { left: 60, right: 24, top: 20, bottom: 42 };
+
+interface ScatterChartProps {
+    readonly telemetryList: readonly RaidTelemetryDto[];
+    readonly titleOf?: (entryId: string) => string;
+    readonly hoveredEntryId?: string | null;
+    readonly onHoverEntryId?: (entryId: string | null) => void;
 }
 
-export function ShrinkageChart({ items }: ShrinkageChartProps): ReactNode {
-    const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
+export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEntryId }: ScatterChartProps): ReactNode {
+    const [localHoverId, setLocalHoverId] = useState<string | null>(null);
+    const activeId = hoveredEntryId !== undefined ? hoveredEntryId : localHoverId;
+    const setHover = onHoverEntryId ?? setLocalHoverId;
 
-    // fluid container measurement for 100% responsive width
-    const { containerRef, width, height } = useContainerDimensions(280);
-    const padding: CartesianPadding = useMemo(
-        () => ({
-            left: 64,
-            right: 24,
-            top: 28,
-            bottom: 44
-        }),
-        []
-    );
+    const { containerRef, width, height } = useContainerDimensions(310);
 
-    const maxRaw = items.length > 0 ? Math.max(...items.map((i) => i.rawScore), 10) : 10;
-    const maxReg = items.length > 0 ? Math.max(...items.map((i) => i.regularizedMeanScore ?? i.rawScore), 10) : 10;
-    const maxVal = Math.max(maxRaw, maxReg) * 1.15;
+    const initialBounds = useMemo(() => {
+        if (telemetryList.length === 0) {
+            return { minX: -1, maxX: 6, minY: 0, maxY: 1 };
+        }
+        const zValues = telemetryList.map((p) => p.velocityZScore);
+        const minZ = Math.min(...zValues, 0);
+        const maxZ = Math.max(...zValues, 3);
+        return {
+            minX: Math.min(-1, Math.floor(minZ - 0.5)),
+            maxX: Math.max(6, Math.ceil(maxZ * 1.15)),
+            minY: 0,
+            maxY: 1
+        };
+    }, [telemetryList]);
 
-    const initialBounds = useMemo(() => ({ minX: 0, maxX: maxVal, minY: 0, maxY: maxVal }), [maxVal]);
     const {
-        svgRef,
+        setSvgNode,
         projectX,
         projectY,
         zoomLevel,
@@ -753,361 +582,389 @@ export function ShrinkageChart({ items }: ShrinkageChartProps): ReactNode {
         onMouseUp,
         onMouseLeave,
         onDoubleClick
-    } = useCartesianZoom({
-        width,
-        height,
-        padding,
-        initialBounds
-    });
+    } = useCartesianZoom({ width, height, padding: plotPadding, initialBounds });
 
-    if (items.length === 0) {
-        return <p className="text-muted-foreground text-xs font-mono">No entries to display.</p>;
+    if (telemetryList.length === 0) {
+        return <EmptyState title="No raid telemetry recorded yet" />;
     }
 
-    const activeItem = items.find((i) => i.entryId === hoveredEntryId) ?? null;
+    const sorted = [...telemetryList].sort((a, b) => b.compositeScore - a.compositeScore);
+    const activeHover = sorted.find((p) => p.entryId === activeId) ?? null;
+    const getTitle = (entryId: string): string => (titleOf !== undefined ? titleOf(entryId) : `Entry #${entryId.slice(0, 6)}`);
+
+    const headerLeft =
+        activeHover !== null ? (
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span
+                    className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        activeHover.severity === RaidSeverity.CriticalRaid
+                            ? "bg-destructive"
+                            : activeHover.severity === RaidSeverity.Suspicious
+                              ? "bg-amber-500"
+                              : "bg-emerald-500"
+                    )}
+                />
+                <span className="text-foreground max-w-52 truncate font-semibold">{getTitle(activeHover.entryId)}</span>
+                <span className="text-muted-foreground">Z: {formatNumber(activeHover.velocityZScore)}</span>
+                <span className="text-muted-foreground">H: {formatNumber(activeHover.rankEntropy, 2)}</span>
+                <span className="text-muted-foreground">Skew: {formatNumber(activeHover.skewRatio)}</span>
+                <span className="text-muted-foreground">Risk: {formatNumber(activeHover.compositeScore)}</span>
+            </div>
+        ) : mouseDataPos !== null ? (
+            <div className="text-muted-foreground flex items-center gap-2 font-mono text-[11px]">
+                <span>Velocity Z: {formatNumber(mouseDataPos.x, 2)}</span>
+                <span>-</span>
+                <span>Entropy H: {formatNumber(mouseDataPos.y, 2)}</span>
+            </div>
+        ) : (
+            <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[11px]">
+                <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-emerald-500" />
+                    Normal
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-amber-500" />
+                    Suspicious
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-destructive" />
+                    Critical
+                </span>
+                <span className="text-destructive/90 font-mono text-[10px]">Threat zone: Z &gt;= 2.5, H &lt;= 0.35</span>
+            </div>
+        );
 
     return (
-        <div ref={containerRef} className="w-full space-y-2">
-            <div className="relative overflow-hidden rounded-md border bg-card p-2 bezel">
-                {/* top corner toolbar with reset and active zoom indicator */}
-                <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
-                    <span className="hidden sm:inline text-[10px] font-mono text-muted-foreground/60 select-none">
-                        Scroll to zoom · Drag to pan
-                    </span>
-                    {isZoomed && (
-                        <button
-                            type="button"
-                            onClick={resetZoom}
-                            className="flex items-center gap-1 rounded border bg-background/95 px-2 py-0.5 text-[10px] font-mono text-muted-foreground shadow-xs backdrop-blur-xs hover:text-foreground"
-                        >
-                            <RotateCcw className="size-2.5" />
-                            <span>{zoomLevel.toFixed(1)}x · Reset</span>
-                        </button>
-                    )}
-                </div>
-
-                {/* compact corner hud metric telemetry */}
-                {activeItem !== null ? (
-                    <div className="absolute left-3 top-3 z-10 flex max-w-[65%] items-center gap-2 rounded border bg-background/95 px-2.5 py-1 text-[11px] font-mono shadow-xs backdrop-blur-xs">
-                        <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
-                        <span className="truncate font-semibold text-foreground">{activeItem.title}</span>
-                        <span className="text-muted-foreground shrink-0">·</span>
-                        <span className="shrink-0 text-muted-foreground">Raw: {formatNumber(activeItem.rawScore)}</span>
-                        <span className="shrink-0 text-muted-foreground">
-                            Reg: {formatNumber(activeItem.regularizedTotalScore ?? activeItem.rawScore)}
-                        </span>
-                    </div>
-                ) : mouseDataPos !== null ? (
-                    <div className="absolute left-3 top-3 z-10 flex items-center gap-2 rounded border bg-background/80 px-2 py-0.5 text-[10px] font-mono text-muted-foreground backdrop-blur-xs">
-                        <span>Raw: {formatNumber(mouseDataPos.x, 1)}</span>
-                        <span>·</span>
-                        <span>Reg: {formatNumber(mouseDataPos.y, 1)}</span>
-                    </div>
-                ) : null}
-
-                <svg
-                    ref={svgRef}
-                    viewBox={`0 0 ${width} ${height}`}
-                    onMouseDown={onMouseDown}
-                    onMouseMove={onMouseMove}
-                    onMouseUp={onMouseUp}
-                    onMouseLeave={onMouseLeave}
-                    onDoubleClick={onDoubleClick}
-                    className={cn("w-full block select-none", isZoomed ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair")}
-                >
-                    <defs>
-                        <clipPath id="shrinkage-plot-clip">
-                            <rect
-                                x={padding.left}
-                                y={padding.top}
-                                width={width - padding.left - padding.right}
-                                height={height - padding.top - padding.bottom}
-                            />
-                        </clipPath>
-                    </defs>
-
-                    {/* precision plot boundary frame */}
+        <div ref={containerRef} className="w-full">
+            <CartesianPlotCard
+                width={width}
+                height={height}
+                padding={plotPadding}
+                xAxisLabel="Vote Velocity Z-Score"
+                yAxisLabel="Rank Entropy (H)"
+                headerLeft={headerLeft}
+                xTicks={xTicks}
+                yTicks={yTicks}
+                projectX={projectX}
+                projectY={projectY}
+                zoomLevel={zoomLevel}
+                isZoomed={isZoomed}
+                onResetZoom={resetZoom}
+                setSvgNode={setSvgNode}
+                onMouseDown={onMouseDown}
+                onMouseMove={onMouseMove}
+                onMouseUp={onMouseUp}
+                onMouseLeave={onMouseLeave}
+                onDoubleClick={onDoubleClick}
+                activeXCallout={
+                    activeHover === null
+                        ? null
+                        : { x: projectX(activeHover.velocityZScore), label: formatNumber(activeHover.velocityZScore, 2) }
+                }
+                activeYCallout={
+                    activeHover === null ? null : { y: projectY(activeHover.rankEntropy), label: formatNumber(activeHover.rankEntropy, 2) }
+                }
+            >
+                <g>
                     <rect
-                        x={padding.left}
-                        y={padding.top}
-                        width={width - padding.left - padding.right}
-                        height={height - padding.top - padding.bottom}
-                        className="stroke-border/40 fill-none"
+                        x={projectX(2.5)}
+                        y={projectY(0.35)}
+                        width={Math.max(0, projectX(100) - projectX(2.5))}
+                        height={Math.max(0, projectY(-50) - projectY(0.35))}
+                        className="fill-destructive/12 stroke-destructive/40"
+                        strokeDasharray="4 4"
                     />
+                    <text
+                        x={Math.max(plotPadding.left + 8, projectX(2.5) + 6)}
+                        y={Math.min(height - plotPadding.bottom - 8, Math.max(plotPadding.top + 14, projectY(0.35) + 14))}
+                        fontSize="8.5"
+                        className="fill-destructive pointer-events-none font-mono font-medium select-none"
+                    >
+                        THREAT ZONE
+                    </text>
+                </g>
 
-                    {/* dynamic hairline grid lines */}
-                    <g clipPath="url(#shrinkage-plot-clip)">
-                        {xTicks.map((tick) => {
-                            const x = projectX(tick);
-                            return (
-                                <line
-                                    key={`sgx-${tick}`}
-                                    x1={x}
-                                    y1={padding.top}
-                                    x2={x}
-                                    y2={height - padding.bottom}
-                                    className="stroke-border/15"
-                                />
-                            );
-                        })}
-                        {yTicks.map((tick) => {
-                            const y = projectY(tick);
-                            return (
-                                <line
-                                    key={`sgy-${tick}`}
-                                    x1={padding.left}
-                                    y1={y}
-                                    x2={width - padding.right}
-                                    y2={y}
-                                    className="stroke-border/15"
-                                />
-                            );
-                        })}
-
-                        {/* declarative 45-degree parity reference line */}
+                {activeHover !== null && (
+                    <g>
                         <line
-                            x1={projectX(-1000)}
-                            y1={projectY(-1000)}
-                            x2={projectX(10000)}
-                            y2={projectY(10000)}
-                            className="stroke-muted-foreground/35"
-                            strokeDasharray="3 3"
+                            x1={plotPadding.left}
+                            y1={projectY(activeHover.rankEntropy)}
+                            x2={width - plotPadding.right}
+                            y2={projectY(activeHover.rankEntropy)}
+                            className="stroke-primary/45"
+                            strokeDasharray="2 2"
                         />
-
-                        {/* hover crosshair lines */}
-                        {activeItem !== null && (
-                            <g>
-                                <line
-                                    x1={padding.left}
-                                    y1={projectY(activeItem.regularizedMeanScore ?? activeItem.rawScore)}
-                                    x2={width - padding.right}
-                                    y2={projectY(activeItem.regularizedMeanScore ?? activeItem.rawScore)}
-                                    className="stroke-primary/40"
-                                    strokeDasharray="2 2"
-                                />
-                                <line
-                                    x1={projectX(activeItem.rawScore)}
-                                    y1={padding.top}
-                                    x2={projectX(activeItem.rawScore)}
-                                    y2={height - padding.bottom}
-                                    className="stroke-primary/40"
-                                    strokeDasharray="2 2"
-                                />
-                            </g>
-                        )}
-
-                        {/* shrinkage connector drop lines and pins */}
-                        {items.map((datum) => {
-                            const raw = datum.rawScore;
-                            const reg = datum.regularizedMeanScore ?? datum.rawScore;
-                            const px = projectX(raw);
-                            const py = projectY(reg);
-                            const parityPy = projectY(raw);
-                            const isSelected = hoveredEntryId === datum.entryId;
-                            const label = `#${datum.position} ${datum.title.slice(0, 10)}`;
-
-                            return (
-                                <g
-                                    key={datum.entryId}
-                                    onMouseEnter={() => setHoveredEntryId(datum.entryId)}
-                                    onMouseLeave={() => setHoveredEntryId(null)}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setHoveredEntryId(datum.entryId);
-                                    }}
-                                    className="cursor-pointer"
-                                >
-                                    {/* shrinkage drop line */}
-                                    <line
-                                        x1={px}
-                                        y1={parityPy}
-                                        x2={px}
-                                        y2={py}
-                                        stroke="#3b82f6"
-                                        strokeWidth={isSelected ? 2 : 1.2}
-                                        strokeDasharray="2 2"
-                                        opacity={isSelected ? 1 : 0.6}
-                                    />
-                                    {isSelected && (
-                                        <circle cx={px} cy={py} r={11} fill="#10b981" fillOpacity={0.2} className="animate-pulse" />
-                                    )}
-                                    <circle
-                                        cx={px}
-                                        cy={py}
-                                        r={isSelected ? 6 : 4}
-                                        fill="#10b981"
-                                        stroke="#0b0c10"
-                                        strokeWidth={isSelected ? 2 : 1.2}
-                                        className="transition-all"
-                                    />
-                                    {items.length <= 15 && (
-                                        <g className="pointer-events-none select-none">
-                                            <rect
-                                                x={px + 8}
-                                                y={py - 14}
-                                                width={label.length * 5.6 + 8}
-                                                height={13}
-                                                rx="3"
-                                                className={cn(
-                                                    "transition-colors",
-                                                    isSelected ? "fill-card stroke-primary/80" : "fill-card/85 stroke-border/60"
-                                                )}
-                                                strokeWidth="0.8"
-                                            />
-                                            <text
-                                                x={px + 12}
-                                                y={py - 4.5}
-                                                fontSize="8"
-                                                className={cn(
-                                                    "font-mono",
-                                                    isSelected ? "fill-foreground font-semibold" : "fill-muted-foreground"
-                                                )}
-                                            >
-                                                {label}
-                                            </text>
-                                        </g>
-                                    )}
-                                </g>
-                            );
-                        })}
+                        <line
+                            x1={projectX(activeHover.velocityZScore)}
+                            y1={plotPadding.top}
+                            x2={projectX(activeHover.velocityZScore)}
+                            y2={height - plotPadding.bottom}
+                            className="stroke-primary/45"
+                            strokeDasharray="2 2"
+                        />
                     </g>
+                )}
 
-                    {/* dynamic x ticks */}
-                    {xTicks.map((tick) => {
-                        const x = projectX(tick);
-                        if (x < padding.left || x > width - padding.right) return null;
-                        return (
-                            <g key={`stx-${tick}`}>
-                                <line
-                                    x1={x}
-                                    y1={height - padding.bottom}
-                                    x2={x}
-                                    y2={height - padding.bottom + 4}
-                                    className="stroke-muted-foreground/60"
+                {sorted.map((point, idx) => {
+                    const cx = projectX(point.velocityZScore);
+                    const cy = projectY(point.rankEntropy);
+                    const isSelected = activeHover?.entryId === point.entryId;
+                    const fillColor =
+                        point.severity === RaidSeverity.CriticalRaid
+                            ? "#ef4444"
+                            : point.severity === RaidSeverity.Suspicious
+                              ? "#f59e0b"
+                              : "#10b981";
+                    const showChip = sorted.length <= 10 || isSelected;
+                    const chipLabel = `#${idx + 1} ${getTitle(point.entryId).slice(0, 14)}`;
+
+                    return (
+                        <g
+                            key={point.id}
+                            onMouseEnter={() => setHover(point.entryId)}
+                            onMouseLeave={() => setHover(null)}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setHover(point.entryId);
+                            }}
+                            className="cursor-pointer"
+                        >
+                            {isSelected && <circle cx={cx} cy={cy} r={10} fill={fillColor} fillOpacity={0.22} />}
+                            <circle
+                                cx={cx}
+                                cy={cy}
+                                r={isSelected ? 6 : 4.5}
+                                fill={fillColor}
+                                stroke="var(--background)"
+                                strokeWidth={isSelected ? 2 : 1.5}
+                            />
+                            {showChip && (
+                                <PointChip
+                                    cx={cx}
+                                    cy={cy}
+                                    label={chipLabel}
+                                    plotRight={width - plotPadding.right}
+                                    plotTop={plotPadding.top}
+                                    selected={isSelected}
                                 />
-                                <text
-                                    x={x}
-                                    y={height - padding.bottom + 16}
-                                    fontSize="9"
-                                    textAnchor="middle"
-                                    className="fill-muted-foreground font-mono select-none pointer-events-none"
-                                >
-                                    {formatTickValue(tick)}
-                                </text>
-                            </g>
-                        );
-                    })}
-
-                    {/* dynamic y ticks */}
-                    {yTicks.map((tick) => {
-                        const y = projectY(tick);
-                        if (y < padding.top || y > height - padding.bottom) return null;
-                        return (
-                            <g key={`sty-${tick}`}>
-                                <line x1={padding.left - 4} y1={y} x2={padding.left} y2={y} className="stroke-muted-foreground/60" />
-                                <text
-                                    x={padding.left - 7}
-                                    y={y + 3}
-                                    fontSize="9"
-                                    textAnchor="end"
-                                    className="fill-muted-foreground font-mono select-none pointer-events-none"
-                                >
-                                    {formatTickValue(tick)}
-                                </text>
-                            </g>
-                        );
-                    })}
-
-                    {/* axis titles with generous non-overlapping spacing */}
-                    <text
-                        x={(padding.left + width - padding.right) / 2}
-                        y={height - 8}
-                        fontSize="9.5"
-                        textAnchor="middle"
-                        className="fill-muted-foreground/80 font-mono"
-                    >
-                        Raw Points &rarr;
-                    </text>
-                    <text
-                        x={-(padding.top + height - padding.bottom) / 2}
-                        y={16}
-                        transform="rotate(-90)"
-                        fontSize="9.5"
-                        textAnchor="middle"
-                        className="fill-muted-foreground/80 font-mono"
-                    >
-                        Regularized Score &rarr;
-                    </text>
-
-                    {/* axis callout pills on active hover */}
-                    {activeItem !== null && (
-                        <g className="pointer-events-none select-none">
-                            <rect
-                                x={projectX(activeItem.rawScore) - 17}
-                                y={height - padding.bottom + 2}
-                                width={34}
-                                height={13}
-                                rx="2"
-                                className="fill-primary stroke-primary/30"
-                            />
-                            <text
-                                x={projectX(activeItem.rawScore)}
-                                y={height - padding.bottom + 11}
-                                fontSize="8"
-                                textAnchor="middle"
-                                className="fill-primary-foreground font-mono font-semibold"
-                            >
-                                {formatNumber(activeItem.rawScore, 1)}
-                            </text>
-
-                            <rect
-                                x={padding.left - 39}
-                                y={projectY(activeItem.regularizedMeanScore ?? activeItem.rawScore) - 6.5}
-                                width={34}
-                                height={13}
-                                rx="2"
-                                className="fill-primary stroke-primary/30"
-                            />
-                            <text
-                                x={padding.left - 22}
-                                y={projectY(activeItem.regularizedMeanScore ?? activeItem.rawScore) + 3}
-                                fontSize="8"
-                                textAnchor="middle"
-                                className="fill-primary-foreground font-mono font-semibold"
-                            >
-                                {formatNumber(activeItem.regularizedMeanScore ?? activeItem.rawScore, 1)}
-                            </text>
+                            )}
                         </g>
-                    )}
-                </svg>
-            </div>
+                    );
+                })}
+            </CartesianPlotCard>
+        </div>
+    );
+}
 
-            {/* details footer when selected */}
-            {activeItem !== null && (
-                <div className="flex flex-wrap items-center gap-3 rounded border bg-card/60 px-3 py-1.5 text-xs font-mono bezel">
-                    <span className="font-semibold text-foreground">
-                        {activeItem.title} (#{activeItem.entryId.slice(0, 6)})
+interface ShrinkageChartProps {
+    readonly items: readonly LeaderboardItemDto[];
+    readonly hoveredEntryId?: string | null;
+    readonly onHoverEntryId?: (entryId: string | null) => void;
+}
+
+export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: ShrinkageChartProps): ReactNode {
+    const [localHoverId, setLocalHoverId] = useState<string | null>(null);
+    const activeId = hoveredEntryId !== undefined ? hoveredEntryId : localHoverId;
+    const setHover = onHoverEntryId ?? setLocalHoverId;
+
+    const { containerRef, width, height } = useContainerDimensions(290);
+
+    const maxVal = useMemo(() => {
+        if (items.length === 0) return 10;
+        const scores = items.flatMap((i) => [i.rawScore, i.regularizedTotalScore ?? i.rawScore]);
+        return Math.max(10, ...scores) * 1.15;
+    }, [items]);
+
+    const initialBounds = useMemo(() => ({ minX: 0, maxX: maxVal, minY: 0, maxY: maxVal }), [maxVal]);
+    const {
+        setSvgNode,
+        projectX,
+        projectY,
+        zoomLevel,
+        isZoomed,
+        resetZoom,
+        xTicks,
+        yTicks,
+        mouseDataPos,
+        onMouseDown,
+        onMouseMove,
+        onMouseUp,
+        onMouseLeave,
+        onDoubleClick
+    } = useCartesianZoom({ width, height, padding: plotPadding, initialBounds });
+
+    if (items.length === 0) {
+        return <EmptyState title="No entries to evaluate" />;
+    }
+
+    const activeItem = items.find((i) => i.entryId === activeId) ?? null;
+    const activeReg = activeItem !== null ? (activeItem.regularizedTotalScore ?? activeItem.rawScore) : null;
+    const activeDelta = activeItem !== null && activeReg !== null ? activeReg - activeItem.rawScore : null;
+
+    const headerLeft =
+        activeItem !== null && activeReg !== null ? (
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
+                <span className="text-foreground max-w-52 truncate font-semibold">{activeItem.title}</span>
+                <span className="text-muted-foreground">Raw: {formatNumber(activeItem.rawScore)} pts</span>
+                <span className="text-muted-foreground">Reg: {formatNumber(activeReg)} pts</span>
+                {activeDelta !== null && (
+                    <span className={activeDelta >= 0 ? "text-emerald-500" : "text-amber-500"}>
+                        Delta: {activeDelta >= 0 ? "+" : ""}
+                        {formatNumber(activeDelta)}
                     </span>
-                    <span className="text-muted-foreground">·</span>
-                    <span>
-                        Raw: {formatNumber(activeItem.rawScore)} pts (#{activeItem.position})
-                    </span>
-                    <span>Regularized: {formatNumber(activeItem.regularizedTotalScore ?? activeItem.rawScore)} pts</span>
-                </div>
-            )}
+                )}
+            </div>
+        ) : mouseDataPos !== null ? (
+            <div className="text-muted-foreground flex items-center gap-2 font-mono text-[11px]">
+                <span>Raw: {formatNumber(mouseDataPos.x, 1)}</span>
+                <span>-</span>
+                <span>Reg: {formatNumber(mouseDataPos.y, 1)}</span>
+            </div>
+        ) : (
+            <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[11px]">
+                <span className="font-mono">Dashed diagonal: unshifted parity (y = x)</span>
+                <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-emerald-500" />
+                    Lifted toward prior
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-amber-500" />
+                    Shrunk toward prior
+                </span>
+            </div>
+        );
+
+    return (
+        <div ref={containerRef} className="w-full">
+            <CartesianPlotCard
+                width={width}
+                height={height}
+                padding={plotPadding}
+                xAxisLabel="Raw Total Score (Points)"
+                yAxisLabel="Bayesian Regularized Score"
+                headerLeft={headerLeft}
+                xTicks={xTicks}
+                yTicks={yTicks}
+                projectX={projectX}
+                projectY={projectY}
+                zoomLevel={zoomLevel}
+                isZoomed={isZoomed}
+                onResetZoom={resetZoom}
+                setSvgNode={setSvgNode}
+                onMouseDown={onMouseDown}
+                onMouseMove={onMouseMove}
+                onMouseUp={onMouseUp}
+                onMouseLeave={onMouseLeave}
+                onDoubleClick={onDoubleClick}
+                activeXCallout={
+                    activeItem === null ? null : { x: projectX(activeItem.rawScore), label: formatNumber(activeItem.rawScore, 1) }
+                }
+                activeYCallout={activeReg === null ? null : { y: projectY(activeReg), label: formatNumber(activeReg, 1) }}
+            >
+                <line
+                    x1={projectX(-maxVal)}
+                    y1={projectY(-maxVal)}
+                    x2={projectX(maxVal * 100)}
+                    y2={projectY(maxVal * 100)}
+                    className="stroke-muted-foreground/40"
+                    strokeDasharray="3 3"
+                />
+
+                {activeItem !== null && activeReg !== null && (
+                    <g>
+                        <line
+                            x1={plotPadding.left}
+                            y1={projectY(activeReg)}
+                            x2={width - plotPadding.right}
+                            y2={projectY(activeReg)}
+                            className="stroke-primary/45"
+                            strokeDasharray="2 2"
+                        />
+                        <line
+                            x1={projectX(activeItem.rawScore)}
+                            y1={plotPadding.top}
+                            x2={projectX(activeItem.rawScore)}
+                            y2={height - plotPadding.bottom}
+                            className="stroke-primary/45"
+                            strokeDasharray="2 2"
+                        />
+                    </g>
+                )}
+
+                {items.map((datum) => {
+                    const raw = datum.rawScore;
+                    const reg = datum.regularizedTotalScore ?? datum.rawScore;
+                    const px = projectX(raw);
+                    const py = projectY(reg);
+                    const parityPy = projectY(raw);
+                    const lifted = reg >= raw;
+                    const color = lifted ? "#10b981" : "#f59e0b";
+                    const isSelected = activeId === datum.entryId;
+                    const showChip = items.length <= 12 || isSelected;
+                    const chipLabel = `#${datum.position} ${datum.title.slice(0, 14)}`;
+
+                    return (
+                        <g
+                            key={datum.entryId}
+                            onMouseEnter={() => setHover(datum.entryId)}
+                            onMouseLeave={() => setHover(null)}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setHover(datum.entryId);
+                            }}
+                            className="cursor-pointer"
+                        >
+                            <line
+                                x1={px}
+                                y1={parityPy}
+                                x2={px}
+                                y2={py}
+                                stroke={color}
+                                strokeWidth={isSelected ? 2 : 1.2}
+                                strokeDasharray="2 2"
+                                opacity={isSelected ? 1 : 0.65}
+                            />
+                            {isSelected && <circle cx={px} cy={py} r={10} fill={color} fillOpacity={0.2} />}
+                            <circle
+                                cx={px}
+                                cy={py}
+                                r={isSelected ? 6 : 4.5}
+                                fill={color}
+                                stroke="var(--background)"
+                                strokeWidth={isSelected ? 2 : 1.5}
+                            />
+                            {showChip && (
+                                <PointChip
+                                    cx={px}
+                                    cy={py}
+                                    label={chipLabel}
+                                    plotRight={width - plotPadding.right}
+                                    plotTop={plotPadding.top}
+                                    selected={isSelected}
+                                />
+                            )}
+                        </g>
+                    );
+                })}
+            </CartesianPlotCard>
         </div>
     );
 }
 
 export interface InvarianceSummaryProps {
     readonly items: readonly LeaderboardItemDto[];
+    readonly pollType: PollType;
     readonly totalBallots: number;
     readonly totalPoints: number;
     readonly isConserved: boolean;
 }
 
-export function InvarianceSummary({ items, totalBallots, totalPoints, isConserved }: InvarianceSummaryProps): ReactNode {
-    // ranks after applying Bayesian shrinkage regularization
+export function InvarianceSummary({ items, pollType, totalBallots, totalPoints, isConserved }: InvarianceSummaryProps): ReactNode {
+    const [hoveredEntryId, setHoveredEntryId] = useState<string | null>(null);
+    const hasRegularization = pollType === PollType.RankedChoice && items.some((i) => i.regularizedTotalScore !== null);
+
     const regularizedRanks = [...items]
         .sort((a, b) => (b.regularizedTotalScore ?? b.rawScore) - (a.regularizedTotalScore ?? a.rawScore))
         .map((item, index) => ({ entryId: item.entryId, regRank: index + 1 }));
@@ -1121,342 +978,77 @@ export function InvarianceSummary({ items, totalBallots, totalPoints, isConserve
     return (
         <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded border bg-card p-3">
-                    <p className="text-[11px] text-muted-foreground">Point Conservation</p>
+                <div className="bg-card rounded-lg border p-3">
+                    <p className="text-muted-foreground text-[11px]">Point Conservation</p>
                     <p className="mt-1 font-mono text-sm font-semibold">
                         {isConserved ? (
                             <span className="text-emerald-500">Invariant Preserved</span>
                         ) : (
-                            <span className="text-destructive">Invariant Violated</span>
+                            <span className="text-destructive">Mismatch</span>
                         )}
                     </p>
                 </div>
-                <div className="rounded border bg-card p-3">
-                    <p className="text-[11px] text-muted-foreground">Total Ballots / Points</p>
-                    <p className="mt-1 font-mono text-sm font-semibold">
+                <div className="bg-card rounded-lg border p-3">
+                    <p className="text-muted-foreground text-[11px]">Total Ballots / Points</p>
+                    <p className="mt-1 font-mono text-sm font-semibold tabular-nums">
                         {totalBallots} / {formatNumber(totalPoints)}
                     </p>
                 </div>
-                <div className="rounded border bg-card p-3">
-                    <p className="text-[11px] text-muted-foreground">Bayesian Prior Weight</p>
-                    <p className="mt-1 font-mono text-sm font-semibold">K = 30</p>
+                <div className="bg-card rounded-lg border p-3">
+                    <p className="text-muted-foreground text-[11px]">Bayesian Prior Weight</p>
+                    <p className="mt-1 font-mono text-sm font-semibold">{hasRegularization ? "K = 30" : "N/A (Binary)"}</p>
                 </div>
-                <div className="rounded border bg-card p-3">
-                    <p className="text-[11px] text-muted-foreground">Max Invariance Shift</p>
-                    <p className="mt-1 font-mono text-sm font-semibold">{maxShift === 0 ? "0 ranks (stable)" : `±${maxShift} ranks`}</p>
-                </div>
-            </div>
-
-            <ShrinkageChart items={items} />
-
-            <div className="overflow-x-auto rounded border">
-                <table className="w-full text-xs">
-                    <thead className="border-b bg-muted/40">
-                        <tr className="text-muted-foreground">
-                            <th className="p-2 text-left">Entry</th>
-                            <th className="p-2 text-right">Raw Rank</th>
-                            <th className="p-2 text-right">Reg. Rank</th>
-                            <th className="p-2 text-right">Raw Points</th>
-                            <th className="p-2 text-right">Regularized Score</th>
-                            <th className="p-2 text-right">Shift (Δ)</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                        {items.map((item) => {
-                            const regRank = regRankMap.get(item.entryId) ?? item.position;
-                            const diff = item.position - regRank;
-                            return (
-                                <tr key={item.entryId} className="hover:bg-muted/30">
-                                    <td className="p-2 font-medium">{item.title}</td>
-                                    <td className="p-2 text-right font-mono tabular-nums">#{item.position}</td>
-                                    <td className="p-2 text-right font-mono tabular-nums">#{regRank}</td>
-                                    <td className="p-2 text-right font-mono tabular-nums">{formatNumber(item.rawScore)}</td>
-                                    <td className="p-2 text-right font-mono tabular-nums">
-                                        {formatNumber(item.regularizedTotalScore ?? item.rawScore)}
-                                    </td>
-                                    <td className="p-2 text-right font-mono tabular-nums">
-                                        {diff === 0 ? (
-                                            <span className="text-muted-foreground">0</span>
-                                        ) : diff > 0 ? (
-                                            <span className="text-emerald-500">+{diff}</span>
-                                        ) : (
-                                            <span className="text-amber-500">{diff}</span>
-                                        )}
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    );
-}
-interface HealthProbeResponse {
-    readonly status: "ok" | "degraded" | "unavailable";
-    readonly uptimeSeconds: number;
-    readonly database: {
-        readonly status: "ok" | "error";
-        readonly latencyMs: number;
-    };
-    readonly redis: {
-        readonly status: "ok" | "error";
-        readonly latencyMs: number;
-    };
-    readonly discord: {
-        readonly status: "ok" | "error";
-        readonly latencyMs: number | null;
-    };
-    readonly timestamp: string;
-}
-
-interface ServiceMetricState {
-    readonly history: readonly number[];
-    readonly currentLatency: number | null;
-    readonly status: "operational" | "degraded" | "down" | "probing";
-}
-
-function formatUptime(seconds: number): string {
-    const days = Math.floor(seconds / 86400);
-    const hours = Math.floor((seconds % 86400) / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    if (days > 0) return `${days}d ${hours}h ${minutes}m`;
-    if (hours > 0) return `${hours}h ${minutes}m`;
-    return `${minutes}m ${seconds % 60}s`;
-}
-
-export function NetworkMonitor(): ReactNode {
-    const [isStreaming, setIsStreaming] = useState<boolean>(true);
-    const [isPinging, setIsPinging] = useState<boolean>(false);
-    const [uptime, setUptime] = useState<number | null>(null);
-    const [overallStatus, setOverallStatus] = useState<"ok" | "degraded" | "unavailable" | "probing">("probing");
-    const [lastChecked, setLastChecked] = useState<Date | null>(null);
-
-    const [dbState, setDbState] = useState<ServiceMetricState>({
-        history: [],
-        currentLatency: null,
-        status: "probing"
-    });
-    const [redisState, setRedisState] = useState<ServiceMetricState>({
-        history: [],
-        currentLatency: null,
-        status: "probing"
-    });
-    const [discordState, setDiscordState] = useState<ServiceMetricState>({
-        history: [],
-        currentLatency: null,
-        status: "probing"
-    });
-
-    const isPingingRef = useRef(false);
-
-    const runProbe = useCallback(async () => {
-        if (isPingingRef.current) return;
-        isPingingRef.current = true;
-        setIsPinging(true);
-
-        try {
-            const response = await fetch("/api/v1/health/detailed", {
-                method: "GET",
-                headers: { Accept: "application/json" },
-                credentials: "same-origin",
-                cache: "no-store",
-                signal: AbortSignal.timeout(5000)
-            });
-
-            if (!response.ok && response.status !== 503) {
-                throw new Error(`health probe returned ${response.status}`);
-            }
-
-            const data = (await response.json()) as HealthProbeResponse;
-            setUptime(data.uptimeSeconds);
-            setOverallStatus(data.status);
-            setLastChecked(new Date());
-
-            // update rolling stats for each service
-            const updateMetric =
-                (item: { status: "ok" | "error"; latencyMs: number | null }, degradedThreshold: number) =>
-                (prev: ServiceMetricState): ServiceMetricState => {
-                    const latency = item.status === "ok" && item.latencyMs !== null ? item.latencyMs : null;
-                    const nextHistory = latency !== null ? [...prev.history, latency].slice(-30) : prev.history;
-                    let status: ServiceMetricState["status"] = "down";
-                    if (item.status === "ok" && latency !== null) {
-                        status = latency > degradedThreshold ? "degraded" : "operational";
-                    }
-                    return {
-                        history: nextHistory,
-                        currentLatency: latency,
-                        status
-                    };
-                };
-
-            setDbState(updateMetric(data.database, 100));
-            setRedisState(updateMetric(data.redis, 50));
-            setDiscordState(updateMetric(data.discord, 250));
-        } catch {
-            setOverallStatus("unavailable");
-            setDbState((prev) => ({ ...prev, currentLatency: null, status: "down" }));
-            setRedisState((prev) => ({ ...prev, currentLatency: null, status: "down" }));
-            setDiscordState((prev) => ({ ...prev, currentLatency: null, status: "down" }));
-        } finally {
-            setIsPinging(false);
-            isPingingRef.current = false;
-        }
-    }, []);
-
-    useEffect(() => {
-        void runProbe();
-    }, [runProbe]);
-
-    useEffect(() => {
-        if (!isStreaming) return;
-        const interval = setInterval(() => {
-            void runProbe();
-        }, 3000);
-        return () => clearInterval(interval);
-    }, [isStreaming, runProbe]);
-
-    const services = [
-        {
-            id: "database",
-            name: "Database",
-            icon: Database,
-            state: dbState
-        },
-        {
-            id: "redis",
-            name: "Redis",
-            icon: Layers,
-            state: redisState
-        },
-        {
-            id: "discord",
-            name: "Discord WebSocket",
-            icon: Bot,
-            state: discordState
-        }
-    ];
-
-    const overallLabel =
-        overallStatus === "ok"
-            ? "All Systems Operational"
-            : overallStatus === "degraded"
-              ? "Service Degraded"
-              : overallStatus === "unavailable"
-                ? "Service Outage Detected"
-                : "Probing Cluster…";
-
-    const overallColor = overallStatus === "ok" ? "bg-emerald-500" : overallStatus === "degraded" ? "bg-amber-500" : "bg-destructive";
-
-    return (
-        <div className="space-y-4">
-            <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                    <span className="relative flex size-3">
-                        {isStreaming && (
-                            <span className={cn("absolute inline-flex h-full w-full animate-ping rounded-full opacity-75", overallColor)} />
-                        )}
-                        <span className={cn("relative inline-flex size-3 rounded-full", overallColor)} />
-                    </span>
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-foreground">{overallLabel}</span>
-                            <span className="rounded-full border px-2 py-0.5 text-[10px] font-mono text-muted-foreground">3 TARGETS</span>
-                        </div>
-                        {uptime !== null && <div className="text-muted-foreground text-xs font-mono">Uptime: {formatUptime(uptime)}</div>}
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                    {lastChecked !== null && (
-                        <span className="text-muted-foreground text-xs font-mono hidden sm:inline mr-2">
-                            Updated {lastChecked.toLocaleTimeString()}
-                        </span>
-                    )}
-                    <Button variant="outline" size="xs" onClick={() => setIsStreaming((prev) => !prev)} className="gap-1 text-xs">
-                        {isStreaming ? (
-                            <>
-                                <Pause className="size-3" />
-                                <span>Pause</span>
-                            </>
-                        ) : (
-                            <>
-                                <Play className="size-3" />
-                                <span>Resume</span>
-                            </>
-                        )}
-                    </Button>
-                    <Button variant="outline" size="xs" disabled={isPinging} onClick={() => void runProbe()} className="gap-1 text-xs">
-                        <RefreshCw className={cn("size-3", isPinging && "animate-spin")} />
-                        <span>Ping Now</span>
-                    </Button>
+                <div className="bg-card rounded-lg border p-3">
+                    <p className="text-muted-foreground text-[11px]">Max Rank Shift</p>
+                    <p className="mt-1 font-mono text-sm font-semibold">
+                        {!hasRegularization ? "0 ranks" : maxShift === 0 ? "0 ranks (stable)" : `+/-${maxShift} ranks`}
+                    </p>
                 </div>
             </div>
 
-            <div className="overflow-x-auto border rounded-md">
+            {hasRegularization && <ShrinkageChart items={items} hoveredEntryId={hoveredEntryId} onHoverEntryId={setHoveredEntryId} />}
+
+            <div className="overflow-x-auto rounded-lg border">
                 <Table>
                     <TableHeader>
                         <TableRow>
-                            <TableHead>Target</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead className="text-right">Latency</TableHead>
-                            <TableHead className="text-right">Avg</TableHead>
-                            <TableHead className="text-right">Min / Max</TableHead>
+                            <TableHead>Entry</TableHead>
+                            <TableHead className="text-right">Raw Rank</TableHead>
+                            {hasRegularization && <TableHead className="text-right">Reg. Rank</TableHead>}
+                            <TableHead className="text-right">Raw Points</TableHead>
+                            {hasRegularization && <TableHead className="text-right">Regularized Score</TableHead>}
+                            {hasRegularization && <TableHead className="text-right">Delta</TableHead>}
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {services.map((service) => {
-                            const Icon = service.icon;
-                            const hist = service.state.history;
-                            const avg = hist.length > 0 ? Math.round((hist.reduce((a, b) => a + b, 0) / hist.length) * 10) / 10 : null;
-                            const min = hist.length > 0 ? Math.min(...hist) : null;
-                            const max = hist.length > 0 ? Math.max(...hist) : null;
-
-                            const statusColor =
-                                service.state.status === "operational"
-                                    ? "text-emerald-500"
-                                    : service.state.status === "degraded"
-                                      ? "text-amber-500"
-                                      : "text-destructive";
-
-                            const statusBadge =
-                                service.state.status === "operational"
-                                    ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20"
-                                    : service.state.status === "degraded"
-                                      ? "bg-amber-500/10 text-amber-500 border-amber-500/20"
-                                      : "bg-destructive/10 text-destructive border-destructive/20";
+                        {items.map((item) => {
+                            const regRank = regRankMap.get(item.entryId) ?? item.position;
+                            const regScore = item.regularizedTotalScore ?? item.rawScore;
+                            const deltaScore = regScore - item.rawScore;
+                            const isHovered = hoveredEntryId === item.entryId;
 
                             return (
-                                <TableRow key={service.id}>
-                                    <TableCell>
-                                        <div className="flex items-center gap-2">
-                                            <Icon className="text-muted-foreground size-4 shrink-0" />
-                                            <span className="font-medium text-foreground text-sm">{service.name}</span>
-                                        </div>
-                                    </TableCell>
-                                    <TableCell>
-                                        <span
-                                            className={cn(
-                                                "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-mono uppercase font-medium",
-                                                statusBadge
-                                            )}
-                                        >
-                                            {service.state.status}
-                                        </span>
-                                    </TableCell>
-                                    <TableCell className="text-right font-mono font-semibold tabular-nums">
-                                        {service.state.currentLatency !== null ? (
-                                            <span className={statusColor}>{service.state.currentLatency} ms</span>
-                                        ) : (
-                                            <span className="text-muted-foreground">-</span>
-                                        )}
-                                    </TableCell>
-                                    <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">
-                                        {avg !== null ? `${avg} ms` : "-"}
-                                    </TableCell>
-                                    <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">
-                                        {min !== null && max !== null ? `${min} / ${max} ms` : "-"}
-                                    </TableCell>
+                                <TableRow
+                                    key={item.entryId}
+                                    onMouseEnter={() => hasRegularization && setHoveredEntryId(item.entryId)}
+                                    onMouseLeave={() => hasRegularization && setHoveredEntryId(null)}
+                                    className={cn(hasRegularization && "cursor-pointer", isHovered && "bg-muted/60")}
+                                >
+                                    <TableCell className="max-w-56 truncate font-medium">{item.title}</TableCell>
+                                    <TableCell className="text-right font-mono tabular-nums">#{item.position}</TableCell>
+                                    {hasRegularization && <TableCell className="text-right font-mono tabular-nums">#{regRank}</TableCell>}
+                                    <TableCell className="text-right font-mono tabular-nums">{formatNumber(item.rawScore)}</TableCell>
+                                    {hasRegularization && (
+                                        <TableCell className="text-right font-mono tabular-nums">{formatNumber(regScore)}</TableCell>
+                                    )}
+                                    {hasRegularization && (
+                                        <TableCell className="text-right font-mono tabular-nums">
+                                            <span className={deltaScore >= 0 ? "text-emerald-500" : "text-amber-500"}>
+                                                {deltaScore >= 0 ? "+" : ""}
+                                                {formatNumber(deltaScore)}
+                                            </span>
+                                        </TableCell>
+                                    )}
                                 </TableRow>
                             );
                         })}

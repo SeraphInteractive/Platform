@@ -359,10 +359,12 @@ export function specialtyLabel(specialty: Specialty): string {
 }
 
 export enum RoundStatus {
+    // Postgres enum order is append-only: add new values at the end.
     Draft = "draft",
     Open = "open",
     Voting = "voting",
-    Finalized = "finalized"
+    Finalized = "finalized",
+    UnderReview = "under_review"
 }
 
 export enum EntryStatus {

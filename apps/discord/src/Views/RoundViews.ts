@@ -46,6 +46,7 @@ export enum RoundView {
 const statusLabels: Readonly<Record<RoundStatus, string>> = {
     [RoundStatus.Draft]: "Draft",
     [RoundStatus.Open]: "Open",
+    [RoundStatus.UnderReview]: "Under Review",
     [RoundStatus.Voting]: "Voting",
     [RoundStatus.Finalized]: "Finalized"
 };
@@ -60,6 +61,9 @@ function schedule(round: RoundDto): string {
     }
     if (round.status === RoundStatus.Open && round.closesAt !== null) {
         return `submissions close ${when(round.closesAt)}`;
+    }
+    if (round.status === RoundStatus.UnderReview) {
+        return "awaiting shortlist review";
     }
     if (round.status === RoundStatus.Draft && round.opensAt !== null) {
         return `opens ${when(round.opensAt)}`;

@@ -12,7 +12,7 @@ import { z } from "zod";
 import { dataEnvelope, errorResponses, pageEnvelope, paginationQuerySchema, toIso, uuidSchema } from "../../Common/Http/Schemas.js";
 import { currentUser, optionalUser, requireRole, requireSignedCla, requireUser, userActorOf } from "../../Common/Security/Authorization.js";
 import type { ServiceContainer } from "../../Composition/ServiceContainer.js";
-import { DeliverableKind, DifficultyTier, ReviewDecision, ShotStatus } from "../../Domain/Enums.js";
+import { DeliverableKind, DifficultyTier, ReviewDecision, ShotStatus, SubmissionStatus } from "../../Domain/Enums.js";
 import { Role } from "../../Domain/Roles.js";
 import type { ShotRecord, SubmissionRecord } from "../../Infrastructure/Database/Schema.js";
 import { toUserSummary } from "../Users/UserPresenter.js";
@@ -92,7 +92,7 @@ function toSubmissionResponse(
 }
 
 function toReviewQueueResponse(item: ReviewQueueItem, storage: ObjectStorage): z.infer<typeof reviewQueueItemSchema> {
-    return { ...toSubmissionResponse({ ...item, reviewer: null }), shot: toShotCore(item.shot, storage) };
+    return { ...toSubmissionResponse(item), shot: toShotCore(item.shot, storage) };
 }
 
 export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> = async (application, { services }) => {
@@ -402,6 +402,28 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
         },
         async (request, reply) => {
             const page = await reviewsService.queue(request.query, userActorOf(request));
+            void reply.header("Cache-Control", "private, no-store");
+            return { data: page.data.map((item) => toReviewQueueResponse(item, objectStorage)), meta: page.meta };
+        }
+    );
+
+    application.get(
+        "/reviews/history",
+        {
+            preHandler: supervisor,
+            schema: {
+                tags: ["Reviews"],
+                summary: "Review history ledger across task submissions, newest activity first.",
+                security,
+                querystring: paginationQuerySchema.extend({
+                    status: z.enum(SubmissionStatus).optional(),
+                    search: z.string().trim().max(100).optional()
+                }),
+                response: { 200: pageEnvelope(reviewQueueItemSchema), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            const page = await reviewsService.history(request.query, userActorOf(request));
             void reply.header("Cache-Control", "private, no-store");
             return { data: page.data.map((item) => toReviewQueueResponse(item, objectStorage)), meta: page.meta };
         }

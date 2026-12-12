@@ -289,7 +289,15 @@ describe("every notification", () => {
         { type: NotificationType.RoundUpdated, occurredAt, round, actor: admin, opensAt: null, closesAt: occurredAt },
         { type: NotificationType.RoundDeleted, occurredAt, round, actor: admin },
         { type: NotificationType.RoundStatusChanged, occurredAt, round, from: RoundStatus.Draft, to: RoundStatus.Open, actor: admin },
-        { type: NotificationType.RoundStatusChanged, occurredAt, round, from: RoundStatus.Open, to: RoundStatus.Voting, actor: admin },
+        { type: NotificationType.RoundStatusChanged, occurredAt, round, from: RoundStatus.Open, to: RoundStatus.UnderReview, actor: admin },
+        {
+            type: NotificationType.RoundStatusChanged,
+            occurredAt,
+            round,
+            from: RoundStatus.UnderReview,
+            to: RoundStatus.Voting,
+            actor: admin
+        },
         {
             type: NotificationType.RoundFinalized,
             occurredAt,

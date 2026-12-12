@@ -2,7 +2,7 @@
 
 import { PollType, Role, RoundStatus, type EntryDto, type RoundDetailDto } from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, Sparkles } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -13,13 +13,12 @@ import { CountdownTimer } from "@/Components/Common/CountdownTimer";
 import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { Pagination } from "@/Components/Common/Pagination";
-import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
 import { EntryStatusBadge, RoundStatusBadge } from "@/Components/Common/StatusBadge";
 import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/Components/Ui/avatar";
 import { Button } from "@/Components/Ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/Components/Ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/Components/Ui/dialog";
 import { Skeleton } from "@/Components/Ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
@@ -28,25 +27,29 @@ import { useSession } from "@/Hooks/UseSession";
 import { formatDateTime, pluralize, pollTypeLabels } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
-import { cn } from "@/Lib/Utils";
 import { BallotPanel } from "./BallotPanel";
+import { EntryCard } from "./EntryCard";
 import { EntryMedia } from "./EntryMedia";
 import { Standings } from "./Standings";
 import { SubmitEntryDialog } from "./SubmitEntryDialog";
 import { hasSubmittedEntry, useApprovedEntries } from "./UseApprovedEntries";
 
-function EntryDetailDialog({
+export function EntryDetailDialog({
     entry,
     open,
     onOpenChange,
     isMyEntry,
-    hideAuthor = false
+    hideAuthor = false,
+    roundHref,
+    roundActionLabel
 }: {
     readonly entry: EntryDto | null;
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => void;
     readonly isMyEntry: boolean;
     readonly hideAuthor?: boolean;
+    readonly roundHref?: Route;
+    readonly roundActionLabel?: string;
 }): ReactNode {
     const { user } = useSession();
     const isStaff = user !== null && hasAtLeast(user, Role.Supervisor);
@@ -61,7 +64,7 @@ function EntryDetailDialog({
             <DialogContent className="max-w-2xl sm:max-w-3xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader className="space-y-2">
                     {hasTopBadges && (
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2 pr-8">
                             {!hideAuthor && <EntryStatusBadge status={entry.status} />}
                             {!hideAuthor && isMyEntry && (
                                 <span className="bg-primary/15 text-primary border-primary/30 border rounded-sm px-1.5 py-0.5 text-[11px] font-semibold">
@@ -75,7 +78,7 @@ function EntryDetailDialog({
                             )}
                         </div>
                     )}
-                    <DialogTitle className="text-lg font-bold leading-tight">{entry.title}</DialogTitle>
+                    <DialogTitle className="pr-8 text-lg font-bold leading-tight">{entry.title}</DialogTitle>
                     {!hideAuthor && (
                         <DialogDescription asChild>
                             <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground pt-1">
@@ -130,89 +133,19 @@ function EntryDetailDialog({
                         </div>
                     )}
                 </div>
+
+                {roundHref !== undefined && (
+                    <DialogFooter className="border-t pt-3">
+                        <Button asChild size="sm" variant="outline">
+                            <Link href={roundHref} onClick={() => onOpenChange(false)}>
+                                <span>{roundActionLabel ?? "Open round"}</span>
+                                <ArrowRight className="size-3.5" />
+                            </Link>
+                        </Button>
+                    </DialogFooter>
+                )}
             </DialogContent>
         </Dialog>
-    );
-}
-
-function EntryCard({ entry, onClick }: { readonly entry: EntryDto; readonly onClick: () => void }): ReactNode {
-    const { user } = useSession();
-    const isMyEntry = user !== null && entry.submittedBy === user.id;
-    const authorAvatar = entry.author?.avatarUrl ? safeHttpUrl(entry.author.avatarUrl) : null;
-
-    return (
-        <article
-            className={cn(
-                "group bg-card text-card-foreground hover:border-primary/50 relative flex flex-col overflow-hidden rounded-xl border shadow-xs transition-all duration-200 hover:shadow-md has-[h3>button:focus-visible]:ring-ring has-[h3>button:focus-visible]:ring-2",
-                isMyEntry && "border-primary/30 bg-primary/[0.02]"
-            )}
-        >
-            <div className="relative aspect-video w-full overflow-hidden bg-muted/40 border-b">
-                {entry.mediaUrl !== null ? (
-                    <EntryMedia
-                        url={entry.mediaUrl}
-                        title={entry.title}
-                        controls={false}
-                        className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                ) : (
-                    <div className="flex size-full flex-col items-center justify-center gap-1.5 text-muted-foreground/40 bg-muted/20">
-                        <Sparkles className="size-8 stroke-[1.25]" aria-hidden="true" />
-                        <span className="text-[11px] font-medium tracking-wide">Pitch Idea</span>
-                    </div>
-                )}
-                <div className="absolute top-2 left-2 flex items-center gap-1.5">
-                    {isMyEntry && (
-                        <span className="bg-primary/95 text-primary-foreground shadow-xs backdrop-blur-xs rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide border border-primary/40">
-                            Your Entry
-                        </span>
-                    )}
-                </div>
-                <div className="absolute top-2 right-2">
-                    <EntryStatusBadge status={entry.status} />
-                </div>
-            </div>
-
-            <div className="flex flex-1 flex-col p-3.5 gap-2">
-                <h3 className="line-clamp-2 text-sm font-semibold leading-snug group-hover:text-primary transition-colors">
-                    <button
-                        type="button"
-                        onClick={onClick}
-                        className="text-left focus-visible:outline-none after:absolute after:inset-0 after:content-['']"
-                    >
-                        {entry.title}
-                    </button>
-                </h3>
-
-                {entry.description !== null && (
-                    <MarkdownText compact disableLinks className="text-muted-foreground/85 text-xs leading-relaxed">
-                        {entry.description}
-                    </MarkdownText>
-                )}
-
-                <div className="mt-auto pt-2.5 border-t flex items-center justify-between text-xs text-muted-foreground gap-2">
-                    {entry.author !== null ? (
-                        <div className="flex min-w-0 items-center gap-1.5">
-                            <Avatar size="sm" className="size-5 border">
-                                {authorAvatar !== null && <AvatarImage src={authorAvatar} alt="" />}
-                                <AvatarFallback className="text-[9px] font-semibold">
-                                    {entry.author.username.slice(0, 2).toUpperCase()}
-                                </AvatarFallback>
-                            </Avatar>
-                            <span className="truncate font-medium text-foreground">{isMyEntry ? "You" : `@${entry.author.username}`}</span>
-                        </div>
-                    ) : isMyEntry ? (
-                        <span className="font-medium text-primary">Submitted by you</span>
-                    ) : (
-                        <span className="text-muted-foreground">Community pitch</span>
-                    )}
-
-                    <span className="text-muted-foreground shrink-0 text-[11px]">
-                        <RelativeTime value={entry.createdAt} />
-                    </span>
-                </div>
-            </div>
-        </article>
     );
 }
 
@@ -223,6 +156,7 @@ function EntriesGrid({
     readonly roundId: string;
     readonly onSelectEntry: (entryId: string) => void;
 }): ReactNode {
+    const { user } = useSession();
     const entries = useApprovedEntries(roundId);
 
     if (entries.isPending) {
@@ -252,7 +186,17 @@ function EntriesGrid({
     return (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {entries.data.map((entry) => (
-                <EntryCard key={entry.id} entry={entry} onClick={() => onSelectEntry(entry.id)} />
+                <EntryCard
+                    key={entry.id}
+                    title={entry.title}
+                    description={entry.description}
+                    status={entry.status}
+                    mediaUrl={entry.mediaUrl}
+                    author={entry.author}
+                    createdAt={entry.createdAt}
+                    isMyEntry={user !== null && entry.submittedBy === user.id}
+                    onClick={() => onSelectEntry(entry.id)}
+                />
             ))}
         </div>
     );
@@ -372,8 +316,13 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                 }
                 actions={
                     !canPropose ? undefined : hasAlreadySubmitted ? (
-                        <Button size="sm" variant="outline" disabled title="You can only submit one entry per round.">
-                            Entry submitted
+                        <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            title="Preview and edit your submission from your Profile until submissions close."
+                        >
+                            <Link href="/profile">Edit on Profile</Link>
                         </Button>
                     ) : user?.isVerified ? (
                         <SubmitEntryDialog round={round} />

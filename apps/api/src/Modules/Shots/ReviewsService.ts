@@ -1,5 +1,6 @@
 import { departmentDefinitions, shotTypeToDepartment } from "@platform/contracts";
-import { and, asc, count, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { UserActor } from "../../Common/Security/Principal.js";
@@ -28,14 +29,38 @@ import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/
 import { deliverableVaultAffirmedPrefix, deliverableVaultPendingPrefix } from "./DeliverablePolicy.js";
 import { ShotsService } from "./ShotsService.js";
 
+type SummaryPerson = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
+
 export interface ReviewQueueItem {
     readonly submission: SubmissionRecord;
     readonly shot: ShotRecord;
-    readonly contributor: Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar"> | null;
+    readonly contributor: SummaryPerson | null;
+    readonly reviewer: SummaryPerson | null;
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
     readonly vaultUrl: string | null;
 }
+
+export interface ReviewHistoryQuery extends PaginationQuery {
+    readonly status?: SubmissionStatus;
+    readonly search?: string;
+}
+
+const reviewers = alias(users, "reviewers");
+
+const contributorColumns = {
+    id: users.id,
+    discordId: users.discordId,
+    discordUsername: users.discordUsername,
+    discordAvatar: users.discordAvatar
+};
+
+const reviewerColumns = {
+    id: reviewers.id,
+    discordId: reviewers.discordId,
+    discordUsername: reviewers.discordUsername,
+    discordAvatar: reviewers.discordAvatar
+};
 
 export class ReviewsService {
     public constructor(
@@ -45,51 +70,98 @@ export class ReviewsService {
     ) {}
 
     public async queue(query: PaginationQuery, reviewer?: UserActor): Promise<Page<ReviewQueueItem>> {
-        const pending = eq(submissions.status, SubmissionStatus.PendingReview);
-        let whereClause = pending;
-        if (reviewer !== undefined && !hasAtLeast(reviewer.role, Role.Admin)) {
-            const deptRows = await this.database.select().from(departments);
-            const supervisedDepts = deptRows.filter((d) => reviewer.specialties.some((s) => d.supervisorSpecialties.includes(s)));
-            const supervisedIds = supervisedDepts.map((d) => d.id);
-            const supervisedSlugs = new Set(supervisedDepts.map((d) => d.slug));
-            const supervisedShotTypes = departmentDefinitions
-                .filter((def) => supervisedSlugs.has(def.slug))
-                .flatMap((def) => def.shotTypes);
-            if (supervisedIds.length === 0 && supervisedShotTypes.length === 0) {
-                return createPage([], 0, query);
-            }
-            const deptFilter =
-                supervisedIds.length > 0 && supervisedShotTypes.length > 0
-                    ? or(
-                          inArray(shots.departmentId, supervisedIds),
-                          and(isNull(shots.departmentId), inArray(shots.shotType, supervisedShotTypes))
-                      )
-                    : supervisedIds.length > 0
-                      ? inArray(shots.departmentId, supervisedIds)
-                      : and(isNull(shots.departmentId), inArray(shots.shotType, supervisedShotTypes));
-            whereClause = and(pending, deptFilter) ?? pending;
+        const deptFilter = await this.departmentClause(reviewer);
+        if (deptFilter === "empty") {
+            return createPage([], 0, query);
         }
+        const pending = eq(submissions.status, SubmissionStatus.PendingReview);
+        const whereClause = deptFilter === null ? pending : (and(pending, deptFilter) ?? pending);
+        return this.listItems(whereClause, [asc(submissions.createdAt), asc(submissions.id)], query);
+    }
 
+    public async history(query: ReviewHistoryQuery, reviewer?: UserActor): Promise<Page<ReviewQueueItem>> {
+        const deptFilter = await this.departmentClause(reviewer);
+        if (deptFilter === "empty") {
+            return createPage([], 0, query);
+        }
+        const conditions: SQL[] = [];
+        if (deptFilter !== null) {
+            conditions.push(deptFilter);
+        }
+        if (query.status !== undefined) {
+            conditions.push(eq(submissions.status, query.status));
+        }
+        const trimmedSearch = query.search?.trim() ?? "";
+        if (trimmedSearch.length > 0) {
+            const escaped = trimmedSearch.replace(/[\\%_]/gu, "\\$&");
+            const pattern = `%${escaped}%`;
+            const searchMatch = or(
+                ilike(shots.shotCode, pattern),
+                ilike(shots.title, pattern),
+                ilike(users.discordUsername, pattern),
+                ilike(reviewers.discordUsername, pattern)
+            );
+            if (searchMatch !== undefined) {
+                conditions.push(searchMatch);
+            }
+        }
+        const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+        return this.listItems(
+            whereClause,
+            [sql`COALESCE(${submissions.reviewedAt}, ${submissions.createdAt}) DESC`, desc(submissions.createdAt), desc(submissions.id)],
+            query
+        );
+    }
+
+    private async departmentClause(reviewer?: UserActor): Promise<SQL | null | "empty"> {
+        if (reviewer === undefined || hasAtLeast(reviewer.role, Role.Admin)) {
+            return null;
+        }
+        const deptRows = await this.database.select().from(departments);
+        const supervisedDepts = deptRows.filter((d) => reviewer.specialties.some((s) => d.supervisorSpecialties.includes(s)));
+        const supervisedIds = supervisedDepts.map((d) => d.id);
+        const supervisedSlugs = new Set(supervisedDepts.map((d) => d.slug));
+        const supervisedShotTypes = departmentDefinitions.filter((def) => supervisedSlugs.has(def.slug)).flatMap((def) => def.shotTypes);
+        if (supervisedIds.length === 0 && supervisedShotTypes.length === 0) {
+            return "empty";
+        }
+        if (supervisedIds.length > 0 && supervisedShotTypes.length > 0) {
+            return (
+                or(
+                    inArray(shots.departmentId, supervisedIds),
+                    and(isNull(shots.departmentId), inArray(shots.shotType, supervisedShotTypes))
+                ) ?? null
+            );
+        }
+        return supervisedIds.length > 0
+            ? inArray(shots.departmentId, supervisedIds)
+            : (and(isNull(shots.departmentId), inArray(shots.shotType, supervisedShotTypes)) ?? null);
+    }
+
+    private async listItems(whereClause: SQL | undefined, orderBy: SQL[], query: PaginationQuery): Promise<Page<ReviewQueueItem>> {
         const [rows, totals] = await Promise.all([
             this.database
                 .select({
                     submission: submissions,
                     shot: shots,
-                    contributor: {
-                        id: users.id,
-                        discordId: users.discordId,
-                        discordUsername: users.discordUsername,
-                        discordAvatar: users.discordAvatar
-                    }
+                    contributor: contributorColumns,
+                    reviewer: reviewerColumns
                 })
                 .from(submissions)
                 .innerJoin(shots, eq(shots.id, submissions.shotId))
                 .leftJoin(users, eq(users.id, submissions.contributorId))
+                .leftJoin(reviewers, eq(reviewers.id, submissions.reviewedBy))
                 .where(whereClause)
-                .orderBy(asc(submissions.createdAt), asc(submissions.id))
+                .orderBy(...orderBy)
                 .limit(query.perPage)
                 .offset(offsetOf(query)),
-            this.database.select({ total: count() }).from(submissions).innerJoin(shots, eq(shots.id, submissions.shotId)).where(whereClause)
+            this.database
+                .select({ total: count() })
+                .from(submissions)
+                .innerJoin(shots, eq(shots.id, submissions.shotId))
+                .leftJoin(users, eq(users.id, submissions.contributorId))
+                .leftJoin(reviewers, eq(reviewers.id, submissions.reviewedBy))
+                .where(whereClause)
         ]);
 
         const enabled = this.storage.isEnabled(StorageBucket.Deliverables);

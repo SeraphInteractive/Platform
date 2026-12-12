@@ -435,7 +435,7 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
     }
 
     const allowedOptions: RoundStatus[] = isAdmin
-        ? [RoundStatus.Draft, RoundStatus.Open, RoundStatus.Voting, RoundStatus.Finalized]
+        ? [RoundStatus.Draft, RoundStatus.Open, RoundStatus.UnderReview, RoundStatus.Voting, RoundStatus.Finalized]
         : round.pollType === PollType.Binary
           ? round.status === RoundStatus.Draft
               ? [RoundStatus.Draft, RoundStatus.Voting]
@@ -443,8 +443,10 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
           : round.status === RoundStatus.Draft
             ? [RoundStatus.Draft, RoundStatus.Open]
             : round.status === RoundStatus.Open
-              ? [RoundStatus.Open, RoundStatus.Voting]
-              : [RoundStatus.Voting];
+              ? [RoundStatus.Open, RoundStatus.UnderReview]
+              : round.status === RoundStatus.UnderReview
+                ? [RoundStatus.UnderReview, RoundStatus.Voting]
+                : [RoundStatus.Voting];
 
     return (
         <Select
@@ -457,7 +459,7 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
                 }
             }}
         >
-            <SelectTrigger size="sm" className="h-7 w-28 text-xs font-medium">
+            <SelectTrigger size="sm" className="h-7 w-32 text-xs font-medium">
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -468,6 +470,79 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
                 ))}
             </SelectContent>
         </Select>
+    );
+}
+
+function StartVotingDialog({
+    round,
+    size,
+    compact,
+    disabled,
+    onStart
+}: {
+    readonly round: RoundDto;
+    readonly size: "xs" | "sm";
+    readonly compact: boolean;
+    readonly disabled: boolean;
+    readonly onStart: (closesAt: string | null) => void;
+}): ReactNode {
+    const inputId = useId();
+    const [open, setOpen] = useState(false);
+    const [closesAt, setClosesAt] = useState("");
+    const parsedClose = fromLocalInputValue(closesAt);
+    const scheduleProblem =
+        closesAt.trim().length > 0 ? validateRoundWindow(new Date().toISOString(), parsedClose, { isDraft: true }) : null;
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                if (next) {
+                    setClosesAt("");
+                }
+                setOpen(next);
+            }}
+        >
+            <DialogTrigger asChild>
+                <Button size={size} variant={compact ? "outline" : "default"} disabled={disabled}>
+                    Start Voting
+                </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader className="pr-8">
+                    <DialogTitle className="pr-8">Publish finalists &amp; start voting?</DialogTitle>
+                    <DialogDescription>
+                        The 5 approved finalists for &quot;{round.title}&quot; will go live on the ballot immediately.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-2 py-1">
+                    <Label htmlFor={inputId}>Voting closes at (optional)</Label>
+                    <Input
+                        id={inputId}
+                        type="datetime-local"
+                        value={closesAt}
+                        disabled={disabled}
+                        onChange={(event) => {
+                            setClosesAt(event.target.value);
+                        }}
+                    />
+                    <p className="text-muted-foreground text-xs">Leave blank to keep voting open until finalized manually.</p>
+                    {scheduleProblem !== null && <p className="text-destructive text-xs">{scheduleProblem}</p>}
+                </div>
+                <DialogFooter>
+                    <Button
+                        type="button"
+                        disabled={disabled || scheduleProblem !== null}
+                        onClick={() => {
+                            onStart(parsedClose);
+                            setOpen(false);
+                        }}
+                    >
+                        Start Voting
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 
@@ -482,7 +557,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
         void queryClient.invalidateQueries({ queryKey: queryKeys.results(round.id) });
     };
     const update = useMutation({
-        mutationFn: (status: RoundStatus.Open | RoundStatus.Voting) => platformApi.updateRound(round.id, { status }),
+        mutationFn: (payload: UpdateRoundInput) => platformApi.updateRound(round.id, payload),
         onSuccess: (updated) => {
             refresh();
             toast.success(`"${updated.title}" is now ${roundStatusLabels[updated.status].toLowerCase()}.`);
@@ -539,7 +614,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
                     variant={compact ? "outline" : "default"}
                     disabled={busy}
                     onConfirm={() => {
-                        update.mutate(RoundStatus.Voting);
+                        update.mutate({ status: RoundStatus.Voting });
                     }}
                 >
                     Start Voting
@@ -548,32 +623,58 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
             {round.status === RoundStatus.Draft && round.pollType !== PollType.Binary && (
                 <ConfirmButton
                     title={`Open "${round.title}" for submissions?`}
-                    description="Community members can begin submitting proposal entries."
+                    description="Community members can begin submitting and editing proposal entries."
                     confirmLabel="Open Submissions"
                     size={size}
                     variant={compact ? "outline" : "default"}
                     disabled={busy}
                     onConfirm={() => {
-                        update.mutate(RoundStatus.Open);
+                        update.mutate({ status: RoundStatus.Open });
                     }}
                 >
                     Open Submissions
                 </ConfirmButton>
             )}
-            {round.status === RoundStatus.Open && (
+            {round.status === RoundStatus.Open && round.pollType === PollType.Binary && (
                 <ConfirmButton
-                    title={`Publish finalists & start voting for "${round.title}"?`}
-                    description="Entry submissions will close and community ballot voting will begin for approved entries."
+                    title={`Start voting for "${round.title}"?`}
+                    description="Voters can begin casting ballots for the two options immediately."
                     confirmLabel="Start Voting"
                     size={size}
                     variant={compact ? "outline" : "default"}
                     disabled={busy}
                     onConfirm={() => {
-                        update.mutate(RoundStatus.Voting);
+                        update.mutate({ status: RoundStatus.Voting });
                     }}
                 >
                     Start Voting
                 </ConfirmButton>
+            )}
+            {round.status === RoundStatus.Open && round.pollType !== PollType.Binary && (
+                <ConfirmButton
+                    title={`Close submissions and move "${round.title}" to Under Review?`}
+                    description="New pitches and contributor edits will lock so supervisors can review and select up to 5 finalists."
+                    confirmLabel="Close & Review"
+                    size={size}
+                    variant={compact ? "outline" : "default"}
+                    disabled={busy}
+                    onConfirm={() => {
+                        update.mutate({ status: RoundStatus.UnderReview });
+                    }}
+                >
+                    Close &amp; Review
+                </ConfirmButton>
+            )}
+            {round.status === RoundStatus.UnderReview && (
+                <StartVotingDialog
+                    round={round}
+                    size={size}
+                    compact={compact}
+                    disabled={busy}
+                    onStart={(closesAt) => {
+                        update.mutate({ status: RoundStatus.Voting, opensAt: null, closesAt });
+                    }}
+                />
             )}
             {round.status === RoundStatus.Voting && (
                 <ConfirmButton

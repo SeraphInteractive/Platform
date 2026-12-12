@@ -1,9 +1,18 @@
 "use client";
 
-import { EntryStatus, fieldRules, MediaContentType, problemOf, textLimits, type RoundDetailDto } from "@platform/contracts";
+import {
+    EntryStatus,
+    fieldRules,
+    MediaContentType,
+    problemOf,
+    textLimits,
+    type EntryDto,
+    type RoundDetailDto,
+    type UserSummaryDto
+} from "@platform/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
-import { useId, useState, type SubmitEvent, type ReactNode } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode, type SubmitEvent } from "react";
 import { toast } from "sonner";
 import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
@@ -11,10 +20,16 @@ import { queryKeys } from "@/Api/QueryKeys";
 import { uploadToStorage } from "@/Api/Uploads";
 import { FilePicker } from "@/Components/Common/FilePicker";
 import { RichTextInputField, TextInputField } from "@/Components/Common/FormField";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
+import { UserChip } from "@/Components/Common/UserChip";
 import { Button } from "@/Components/Ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
+import { useSession } from "@/Hooks/UseSession";
+import { EntryCard } from "./EntryCard";
+import { EntryMedia } from "./EntryMedia";
 
 const acceptedMediaTypes: readonly string[] = Object.values(MediaContentType);
 
@@ -22,6 +37,7 @@ interface EntryDraft {
     readonly title: string;
     readonly description: string;
     readonly file: File | null;
+    readonly removeMedia: boolean;
 }
 
 function fileProblem(file: File | null): string | null {
@@ -38,43 +54,87 @@ function validate(draft: EntryDraft): string | null {
     );
 }
 
-export function SubmitEntryDialog({ round }: { readonly round: RoundDetailDto }): ReactNode {
+interface EntryFormDialogProps {
+    readonly mode: "create" | "edit";
+    readonly roundId: string;
+    readonly entry?: EntryDto;
+    readonly trigger: ReactNode;
+}
+
+function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps): ReactNode {
     const formId = useId();
+    const { user } = useSession();
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState<EntryDraft>({ title: "", description: "", file: null });
+    const [draft, setDraft] = useState<EntryDraft>({
+        title: entry?.title ?? "",
+        description: entry?.description ?? "",
+        file: null,
+        removeMedia: false
+    });
     const [formKey, setFormKey] = useState(0);
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+    const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (draft.file === null) {
+            setLocalPreviewUrl(null);
+            return;
+        }
+        const objectUrl = URL.createObjectURL(draft.file);
+        setLocalPreviewUrl(objectUrl);
+        return () => {
+            URL.revokeObjectURL(objectUrl);
+        };
+    }, [draft.file]);
 
     const resetForm = (): void => {
-        setDraft({ title: "", description: "", file: null });
+        setDraft({
+            title: entry?.title ?? "",
+            description: entry?.description ?? "",
+            file: null,
+            removeMedia: false
+        });
         setUploadProgress(null);
         setFormKey((k) => k + 1);
     };
 
     const submit = useMutation({
         mutationFn: async (input: EntryDraft) => {
-            let mediaKey: string | null = null;
+            let uploadedKey: string | undefined = undefined;
             if (input.file !== null) {
                 const upload = await platformApi.requestMediaUpload(input.file.type as MediaContentType, input.file.size);
                 setUploadProgress(0);
                 await uploadToStorage(upload, input.file, setUploadProgress);
-                mediaKey = upload.key;
+                uploadedKey = upload.key;
             }
-            const description = input.description.trim();
-            return platformApi.createEntry(round.id, {
+            const trimmedDescription = input.description.trim();
+            const description = trimmedDescription.length === 0 ? null : trimmedDescription;
+
+            if (mode === "edit" && entry !== undefined) {
+                const mediaKey = uploadedKey !== undefined ? uploadedKey : input.removeMedia ? null : undefined;
+                return platformApi.updateEntry(roundId, entry.id, {
+                    title: input.title.trim(),
+                    description,
+                    ...(mediaKey === undefined ? {} : { mediaKey })
+                });
+            }
+            return platformApi.createEntry(roundId, {
                 title: input.title.trim(),
-                description: description.length === 0 ? null : description,
-                mediaKey
+                description,
+                mediaKey: uploadedKey ?? null
             });
         },
-        onSuccess: (entry) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.round(round.id) });
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
             void queryClient.invalidateQueries({ queryKey: queryKeys.myEntries });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.approvedEntries(round.id) });
-            void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(round.id) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.approvedEntries(roundId) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(roundId) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.roundsAll });
             toast.success(
-                entry.status === EntryStatus.Approved ? "Entry added to the ballot." : "Entry submitted. A supervisor will review it."
+                mode === "edit"
+                    ? "Entry updated. Changes remain private until staff review after submissions close."
+                    : "Entry submitted. You can preview and edit it on your Profile until submissions close."
             );
             resetForm();
             setOpen(false);
@@ -105,67 +165,212 @@ export function SubmitEntryDialog({ round }: { readonly round: RoundDetailDto })
         }
     };
 
+    const previewMediaUrl = localPreviewUrl ?? (!draft.removeMedia && entry?.mediaUrl !== undefined ? entry.mediaUrl : null);
+    const previewMediaKindHint: "image" | "video" | null =
+        draft.file !== null ? (draft.file.type.startsWith("video/") ? "video" : "image") : null;
+    const previewTitle = draft.title.trim().length > 0 ? draft.title.trim() : "Untitled proposal";
+    const previewDescription = draft.description.trim().length > 0 ? draft.description.trim() : null;
+    const previewAuthor: UserSummaryDto | null = useMemo(() => {
+        if (entry?.author !== undefined && entry.author !== null) {
+            return entry.author;
+        }
+        if (user === null) {
+            return null;
+        }
+        return { id: user.id, username: user.username, avatarUrl: user.avatarUrl };
+    }, [entry?.author, user]);
+
+    const hasExistingMedia =
+        mode === "edit" && entry?.mediaUrl !== null && entry?.mediaUrl !== undefined && !draft.removeMedia && draft.file === null;
+
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogTrigger asChild>
-                <Button size="sm">
-                    <Plus />
-                    Propose entry
-                </Button>
-            </DialogTrigger>
-            <DialogContent>
+            <DialogTrigger asChild>{trigger}</DialogTrigger>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
                 <DialogHeader>
-                    <DialogTitle>Propose an entry</DialogTitle>
-                    <DialogDescription>Entries are reviewed before they appear on the ballot.</DialogDescription>
+                    <DialogTitle>{mode === "edit" ? "Edit proposed entry" : "Propose an entry"}</DialogTitle>
+                    <DialogDescription>
+                        {mode === "edit"
+                            ? "Update your proposal and preview how it will appear once staff shortlist finalists for voting."
+                            : "Submissions stay private until supervisors review finalists in Under Review. You can edit on your Profile while the round is open."}
+                    </DialogDescription>
                 </DialogHeader>
-                <form key={formKey} id={formId} onSubmit={onSubmit} className="space-y-4">
-                    <TextInputField
-                        id={`${formId}-title`}
-                        label="Title"
-                        value={draft.title}
-                        rule={fieldRules.entryTitle}
-                        limit={textLimits.entryTitle}
-                        hint="Keep it short. Put the detail in the description."
-                        required
-                        autoComplete="off"
-                        disabled={submit.isPending}
-                        onValueChange={(title) => {
-                            setDraft((current) => ({ ...current, title }));
-                        }}
-                    />
-                    <RichTextInputField
-                        id={`${formId}-description`}
-                        label="Description (optional)"
-                        value={draft.description}
-                        rule={fieldRules.entryDescription}
-                        limit={textLimits.entryDescription}
-                        disabled={submit.isPending}
-                        onValueChange={(description) => {
-                            setDraft((current) => ({ ...current, description }));
-                        }}
-                    />
-                    <div className="space-y-2">
-                        <Label htmlFor={`${formId}-media`}>Media (optional)</Label>
-                        <FilePicker
-                            id={`${formId}-media`}
-                            file={draft.file}
-                            accept={acceptedMediaTypes.join(",")}
+
+                <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,300px)]">
+                    <form key={formKey} id={formId} onSubmit={onSubmit} className="space-y-4">
+                        <TextInputField
+                            id={`${formId}-title`}
+                            label="Title"
+                            value={draft.title}
+                            rule={fieldRules.entryTitle}
+                            limit={textLimits.entryTitle}
+                            hint="Keep it short. Put the detail in the description."
+                            required
+                            autoComplete="off"
                             disabled={submit.isPending}
-                            invalid={fileProblem(draft.file) !== null}
-                            onChange={(file) => {
-                                setDraft((current) => ({ ...current, file }));
+                            onValueChange={(title) => {
+                                setDraft((current) => ({ ...current, title }));
                             }}
                         />
-                        {fileProblem(draft.file) !== null && <p className="text-destructive text-xs">{fileProblem(draft.file)}</p>}
-                        {uploadProgress !== null && <Progress value={uploadProgress * 100} aria-label="Upload progress" />}
+                        <RichTextInputField
+                            id={`${formId}-description`}
+                            label="Description (optional)"
+                            value={draft.description}
+                            rule={fieldRules.entryDescription}
+                            limit={textLimits.entryDescription}
+                            disabled={submit.isPending}
+                            onValueChange={(description) => {
+                                setDraft((current) => ({ ...current, description }));
+                            }}
+                        />
+                        <div className="space-y-2">
+                            <Label htmlFor={`${formId}-media`}>Media (optional)</Label>
+                            {hasExistingMedia && (
+                                <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
+                                    <span className="text-muted-foreground truncate">
+                                        Current media attached. Pick a file below to replace it.
+                                    </span>
+                                    <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="ghost"
+                                        disabled={submit.isPending}
+                                        onClick={() => {
+                                            setDraft((current) => ({ ...current, removeMedia: true }));
+                                        }}
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                        Remove
+                                    </Button>
+                                </div>
+                            )}
+                            {mode === "edit" && draft.removeMedia && entry?.mediaUrl !== null && draft.file === null && (
+                                <div className="flex items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-xs">
+                                    <span className="text-muted-foreground">Current media will be removed on save.</span>
+                                    <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="ghost"
+                                        disabled={submit.isPending}
+                                        onClick={() => {
+                                            setDraft((current) => ({ ...current, removeMedia: false }));
+                                        }}
+                                    >
+                                        Undo
+                                    </Button>
+                                </div>
+                            )}
+                            <FilePicker
+                                id={`${formId}-media`}
+                                file={draft.file}
+                                accept={acceptedMediaTypes.join(",")}
+                                disabled={submit.isPending}
+                                invalid={fileProblem(draft.file) !== null}
+                                onChange={(file) => {
+                                    setDraft((current) => ({ ...current, file, removeMedia: file !== null ? false : current.removeMedia }));
+                                }}
+                            />
+                            {fileProblem(draft.file) !== null && <p className="text-destructive text-xs">{fileProblem(draft.file)}</p>}
+                            {uploadProgress !== null && <Progress value={uploadProgress * 100} aria-label="Upload progress" />}
+                        </div>
+                    </form>
+
+                    <div className="space-y-2.5">
+                        <p className="text-muted-foreground text-xs font-medium uppercase tracking-wider">Web preview</p>
+                        <Tabs defaultValue="card" className="space-y-3">
+                            <TabsList className="w-full">
+                                <TabsTrigger value="card" className="flex-1 text-xs">
+                                    Grid card
+                                </TabsTrigger>
+                                <TabsTrigger value="detail" className="flex-1 text-xs">
+                                    Detail view
+                                </TabsTrigger>
+                            </TabsList>
+                            <TabsContent value="card" className="mt-0">
+                                <EntryCard
+                                    title={previewTitle}
+                                    description={previewDescription}
+                                    status={entry?.status ?? EntryStatus.PendingReview}
+                                    mediaUrl={previewMediaUrl}
+                                    mediaKindHint={previewMediaKindHint}
+                                    author={previewAuthor}
+                                    createdAt={entry?.createdAt}
+                                    isMyEntry
+                                />
+                            </TabsContent>
+                            <TabsContent value="detail" className="mt-0">
+                                <div className="bg-card space-y-3 rounded-xl border p-3.5 text-sm">
+                                    {previewMediaUrl !== null && (
+                                        <div className="overflow-hidden rounded-lg border bg-black/30">
+                                            <EntryMedia
+                                                url={previewMediaUrl}
+                                                mediaKindHint={previewMediaKindHint}
+                                                title={previewTitle}
+                                                controls
+                                                className="max-h-48 object-contain"
+                                            />
+                                        </div>
+                                    )}
+                                    <div className="space-y-1">
+                                        <h4 className="font-semibold leading-snug break-words">{previewTitle}</h4>
+                                        {previewAuthor !== null && <UserChip user={previewAuthor} prefix="@" size="xs" />}
+                                    </div>
+                                    {previewDescription !== null ? (
+                                        <div className="bg-muted/30 rounded-lg border p-2.5 text-xs leading-relaxed">
+                                            <MarkdownText>{previewDescription}</MarkdownText>
+                                        </div>
+                                    ) : (
+                                        <p className="text-muted-foreground text-xs italic">No pitch description added yet.</p>
+                                    )}
+                                </div>
+                            </TabsContent>
+                        </Tabs>
                     </div>
-                </form>
+                </div>
+
                 <DialogFooter>
                     <Button type="submit" form={formId} disabled={problem !== null || submit.isPending}>
-                        {submit.isPending ? "Submitting…" : "Submit entry"}
+                        {submit.isPending
+                            ? mode === "edit"
+                                ? "Saving..."
+                                : "Submitting..."
+                            : mode === "edit"
+                              ? "Save changes"
+                              : "Submit entry"}
                     </Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
+    );
+}
+
+export function SubmitEntryDialog({ round }: { readonly round: RoundDetailDto }): ReactNode {
+    return (
+        <EntryFormDialog
+            mode="create"
+            roundId={round.id}
+            trigger={
+                <Button size="sm">
+                    <Plus />
+                    Propose entry
+                </Button>
+            }
+        />
+    );
+}
+
+export function EditEntryProposalDialog({ entry }: { readonly entry: EntryDto }): ReactNode {
+    return (
+        <EntryFormDialog
+            mode="edit"
+            roundId={entry.roundId}
+            entry={entry}
+            trigger={
+                <Button size="xs" variant="outline">
+                    <Pencil className="size-3" />
+                    Edit
+                </Button>
+            }
+        />
     );
 }

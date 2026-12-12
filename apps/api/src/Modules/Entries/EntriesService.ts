@@ -23,7 +23,7 @@ import {
 } from "../../Infrastructure/Notifications/Notification.js";
 import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
 import type { LeaderboardCache } from "../Leaderboards/LeaderboardCache.js";
-import { canSeeDrafts } from "../Rounds/RoundVisibility.js";
+import { canViewRound } from "../Rounds/RoundVisibility.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
 import { assertUploadedMedia } from "../Uploads/MediaPolicy.js";
 
@@ -46,22 +46,26 @@ export interface UpdateEntryInput {
 const submissionStatuses: readonly RoundStatus[] = [RoundStatus.Open];
 const maxApprovedEntriesPerRound = 5;
 
-export interface EntryWithAuthor {
-    readonly entry: EntryRecord;
-    readonly author: {
-        readonly id: string;
-        readonly discordId: string | null;
-        readonly discordUsername: string;
-        readonly discordAvatar: string | null;
-    } | null;
+export interface EntryAuthor {
+    readonly id: string;
+    readonly discordId: string;
+    readonly discordUsername: string;
+    readonly discordAvatar: string | null;
 }
 
-const authorColumns = {
+export interface EntryWithAuthor {
+    readonly entry: EntryRecord;
+    readonly author: EntryAuthor | null;
+}
+
+export const entryAuthorColumns = {
     id: users.id,
     discordId: users.discordId,
     discordUsername: users.discordUsername,
     discordAvatar: users.discordAvatar
 };
+
+const authorColumns = entryAuthorColumns;
 
 export class EntriesService {
     public constructor(
@@ -74,10 +78,19 @@ export class EntriesService {
 
     public async list(roundId: string, query: EntryListQuery, viewer: AuthenticatedUser | null): Promise<Page<EntryWithAuthor>> {
         const round = await this.requireRound(this.database, roundId);
-        if (round.status === RoundStatus.Draft && !canSeeDrafts(viewer)) {
+        if (!canViewRound(round.status, viewer)) {
             throw new NotFoundError("Round");
         }
         const isStaff = viewer !== null && hasAtLeast(viewer.role, Role.Supervisor);
+        // keep ranked-choice pitches hidden from the public until voting opens
+        if (
+            !isStaff &&
+            round.pollType === PollType.RankedChoice &&
+            round.status !== RoundStatus.Voting &&
+            round.status !== RoundStatus.Finalized
+        ) {
+            return createPage([], 0, query);
+        }
         const conditions: SQL[] = [eq(entries.roundId, roundId)];
         if (!isStaff) {
             conditions.push(eq(entries.status, EntryStatus.Approved), eq(entries.isQuarantined, false));
@@ -110,12 +123,14 @@ export class EntriesService {
         if (row === undefined) {
             throw new NotFoundError("Entry");
         }
-        const isVisible =
-            (row.entry.status === EntryStatus.Approved &&
-                !row.entry.isQuarantined &&
-                (round.status !== RoundStatus.Draft || canSeeDrafts(viewer))) ||
-            (viewer !== null && (hasAtLeast(viewer.role, Role.Supervisor) || row.entry.submittedBy === viewer.id));
-        if (!isVisible) {
+        const isAuthor = viewer !== null && row.entry.submittedBy === viewer.id;
+        const isStaff = viewer !== null && hasAtLeast(viewer.role, Role.Supervisor);
+        const isPubliclyVisible =
+            row.entry.status === EntryStatus.Approved &&
+            !row.entry.isQuarantined &&
+            canViewRound(round.status, viewer) &&
+            (round.pollType === PollType.Binary || round.status === RoundStatus.Voting || round.status === RoundStatus.Finalized);
+        if (!isPubliclyVisible && !isStaff && !isAuthor) {
             throw new NotFoundError("Entry");
         }
         return row;
@@ -130,7 +145,7 @@ export class EntriesService {
             .orderBy(desc(entries.createdAt));
     }
 
-    public async create(author: AuthenticatedUser, roundId: string, input: CreateEntryInput): Promise<EntryRecord> {
+    public async create(author: AuthenticatedUser, roundId: string, input: CreateEntryInput): Promise<EntryWithAuthor> {
         if (author.isBlacklisted) {
             throw new ForbiddenError("Your account is blacklisted from participating in rounds.", ErrorCode.UserBlacklisted);
         }
@@ -208,15 +223,17 @@ export class EntriesService {
                 snippet: aiSnippet
             });
         }
-        return entry;
+        return { entry, author: await this.authorOf(entry) };
     }
 
-    public async update(actor: Actor, roundId: string, entryId: string, input: UpdateEntryInput): Promise<EntryRecord> {
+    public async update(actor: Actor, roundId: string, entryId: string, input: UpdateEntryInput): Promise<EntryWithAuthor> {
+        const isAdmin = actor.userId === null || hasAtLeast(actor.role, Role.Admin);
         let aiFlags: string[] | undefined = undefined;
         let aiSnippet: string | null = null;
         if (input.mediaKey !== undefined) {
             if (input.mediaKey !== null) {
-                await assertUploadedMedia(this.storage, input.mediaKey, null, this.storageConfiguration.mediaMaxBytes);
+                const expectedOwnerId = isAdmin || actor.userId === null ? null : actor.userId;
+                await assertUploadedMedia(this.storage, input.mediaKey, expectedOwnerId, this.storageConfiguration.mediaMaxBytes);
                 const buffer = await this.storage.getObject(StorageBucket.Media, input.mediaKey, 524288);
                 const detection = inspectMediaAiSignatures(buffer);
                 aiFlags = [...detection.flags];
@@ -225,7 +242,37 @@ export class EntriesService {
                 aiFlags = [];
             }
         }
-        const { entry, round } = await this.mutate(roundId, entryId, async (transaction) => {
+        let replacedMediaKey: string | null = null;
+        const { entry, round } = await this.mutate(roundId, entryId, async (transaction, lockedRound, existing) => {
+            if (!isAdmin) {
+                const actorUserId = actor.userId;
+                if (actorUserId === null) {
+                    throw new ForbiddenError("Only entry authors can edit their submission.");
+                }
+                const [authorRow] = await transaction
+                    .select({ isBlacklisted: users.isBlacklisted })
+                    .from(users)
+                    .where(eq(users.id, actorUserId))
+                    .limit(1);
+                if (authorRow?.isBlacklisted) {
+                    throw new ForbiddenError("Your account is blacklisted from participating in rounds.", ErrorCode.UserBlacklisted);
+                }
+                if (existing.submittedBy !== actorUserId) {
+                    throw new ForbiddenError("You can only edit your own entry.", ErrorCode.Forbidden);
+                }
+                if (lockedRound.pollType === PollType.Binary) {
+                    throw new ForbiddenError("Binary round entries cannot be edited by contributors.", ErrorCode.Forbidden);
+                }
+                if (lockedRound.status !== RoundStatus.Open) {
+                    throw new ConflictError("Entries can only be edited while the round is open for submissions.", ErrorCode.Conflict);
+                }
+                if (existing.status !== EntryStatus.PendingReview || existing.isQuarantined) {
+                    throw new ConflictError("This entry can no longer be edited.", ErrorCode.Conflict);
+                }
+            }
+            if (input.mediaKey !== undefined && existing.mediaKey !== null && existing.mediaKey !== input.mediaKey) {
+                replacedMediaKey = existing.mediaKey;
+            }
             const [updated] = await transaction
                 .update(entries)
                 .set({
@@ -238,6 +285,14 @@ export class EntriesService {
                 .returning();
             return updated;
         });
+        if (replacedMediaKey !== null) {
+            const scheduledDeleteAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+            await this.database.insert(deletedStorageObjects).values({
+                bucket: StorageBucket.Media,
+                objectKey: replacedMediaKey,
+                scheduledDeleteAt
+            });
+        }
         await this.leaderboardCache.invalidateRound(roundId);
         const mediaUrl = entry.mediaKey === null ? null : this.storage.getPublicUrl(StorageBucket.Media, entry.mediaKey);
         this.notifier.notify({
@@ -247,23 +302,32 @@ export class EntriesService {
             actor: personOfActor(actor)
         });
 
+        const entryAuthor = await this.authorOf(entry);
         if (aiFlags !== undefined && aiFlags.length > 0) {
-            const author = await this.authorOf(entry);
             this.notifier.notify({
                 type: NotificationType.MediaFlaggedAi,
                 mediaKind: "entry",
                 targetId: entry.id,
                 title: entry.title,
-                author: author === null ? personOfActor(actor) : { discordId: author.discordId, username: author.discordUsername },
+                author: entryAuthor === null ? personOfActor(actor) : personOfUser(entryAuthor),
                 flags: aiFlags,
                 snippet: aiSnippet
             });
         }
-        return entry;
+        return { entry, author: entryAuthor };
     }
 
-    public async setStatus(actor: Actor, roundId: string, entryId: string, status: EntryStatus): Promise<EntryRecord> {
-        const { entry, round } = await this.mutate(roundId, entryId, async (transaction) => {
+    public async setStatus(actor: Actor, roundId: string, entryId: string, status: EntryStatus): Promise<EntryWithAuthor> {
+        const { entry, round } = await this.mutate(roundId, entryId, async (transaction, lockedRound) => {
+            if (
+                lockedRound.pollType === PollType.RankedChoice &&
+                (lockedRound.status === RoundStatus.Draft || lockedRound.status === RoundStatus.Open)
+            ) {
+                throw new ConflictError(
+                    "Entries in a ranked-choice round can only be reviewed once submissions close and the round is Under Review.",
+                    ErrorCode.Conflict
+                );
+            }
             if (status === EntryStatus.Approved) {
                 const [approvedCount] = await transaction
                     .select({ total: count() })
@@ -290,10 +354,10 @@ export class EntriesService {
             author: author === null ? null : personOfUser(author),
             actor: personOfActor(actor)
         });
-        return entry;
+        return { entry, author };
     }
 
-    public async reinstate(actor: Actor, roundId: string, entryId: string): Promise<EntryRecord> {
+    public async reinstate(actor: Actor, roundId: string, entryId: string): Promise<EntryWithAuthor> {
         const { entry, round } = await this.mutate(roundId, entryId, async (transaction) => {
             const [approvedCount] = await transaction
                 .select({ total: count() })
@@ -320,7 +384,7 @@ export class EntriesService {
             entry: { id: entry.id, title: entry.title, mediaUrl },
             actor: personOfActor(actor)
         });
-        return entry;
+        return { entry, author: await this.authorOf(entry) };
     }
 
     public async delete(actor: Actor, roundId: string, entryId: string): Promise<void> {
@@ -369,30 +433,26 @@ export class EntriesService {
         }
     }
 
-    private async authorOf(entry: EntryRecord): Promise<{ discordId: string; discordUsername: string } | null> {
+    private async authorOf(entry: EntryRecord): Promise<EntryAuthor | null> {
         if (entry.submittedBy === null) {
             return null;
         }
-        const [author] = await this.database
-            .select({ discordId: users.discordId, discordUsername: users.discordUsername })
-            .from(users)
-            .where(eq(users.id, entry.submittedBy))
-            .limit(1);
+        const [author] = await this.database.select(authorColumns).from(users).where(eq(users.id, entry.submittedBy)).limit(1);
         return author ?? null;
     }
 
     private async mutate(
         roundId: string,
         entryId: string,
-        operation: (transaction: Transaction, round: VotingRoundRecord) => Promise<EntryRecord | undefined>
+        operation: (transaction: Transaction, round: VotingRoundRecord, existing: EntryRecord) => Promise<EntryRecord | undefined>
     ): Promise<{ entry: EntryRecord; round: VotingRoundRecord }> {
         return this.database.transaction(async (transaction) => {
             const round = await this.requireRound(transaction, roundId, true);
             if (round.status === RoundStatus.Finalized) {
                 throw new ConflictError("Entries of a finalized round cannot be changed.", ErrorCode.RoundFinalized);
             }
-            await this.requireEntry(transaction, roundId, entryId);
-            const entry = await operation(transaction, round);
+            const existing = await this.requireEntry(transaction, roundId, entryId);
+            const entry = await operation(transaction, round, existing);
             if (entry === undefined) {
                 throw new NotFoundError("Entry");
             }

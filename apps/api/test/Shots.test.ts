@@ -890,4 +890,147 @@ describe("shot grab-box", () => {
         });
         expect(okSub.statusCode).toBe(201);
     });
+
+    it("lists review ledger history with reviewer metadata, filters, and department scoping", async () => {
+        const animSup = await context.createUser(Role.Supervisor, { specialties: [Specialty.AnimationSupervisor] });
+        const modelSup = await context.createUser(Role.Supervisor, { specialties: [Specialty.ModelingAndSurfacingSupervisor] });
+        const admin = await context.createUser(Role.Admin);
+        const animator = await context.createUser(Role.Contributor, { specialties: [Specialty.Animator] });
+        const modeler = await context.createUser(Role.Contributor, { specialties: [Specialty.Modeler3d] });
+        await context.signCla(animator);
+        await context.signCla(modeler);
+
+        const animShotId = await createShot("SC10-010");
+        const modelShotRes = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/shots",
+            headers: admin.headers,
+            payload: {
+                sceneNumber: 10,
+                shotCode: "SC10-020",
+                title: "Oak Bridge Kit",
+                shotType: ShotType.Modelling3d,
+                difficultyTier: DifficultyTier.Medium
+            }
+        });
+        expect(modelShotRes.statusCode).toBe(201);
+        const modelShotId = json<Envelope<{ id: string }>>(modelShotRes).data.id;
+
+        // contributor cannot view staff review history
+        const denied = await context.application.inject({
+            method: "GET",
+            url: "/api/v1/reviews/history",
+            headers: animator.headers
+        });
+        expect(denied.statusCode).toBe(403);
+
+        // pass 1 animation submission -> revision requested
+        expect(
+            (await context.application.inject({ method: "POST", url: `/api/v1/shots/${animShotId}/claim`, headers: animator.headers }))
+                .statusCode
+        ).toBe(200);
+        const animUp = json<Envelope<{ key: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${animShotId}/uploads`,
+                headers: animator.headers,
+                payload: { kind: "video", fileName: "anim_v1.mp4", contentType: "video/mp4", sizeBytes: 12 }
+            })
+        ).data;
+        context.storage.store(StorageBucket.Deliverables, animUp.key, 12, "video/mp4", Buffer.from("\x00\x00\x00\x18ftypmp42"));
+        const animSub = json<Envelope<{ id: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${animShotId}/submissions`,
+                headers: animator.headers,
+                payload: { videoKey: animUp.key, notes: "First block pass" }
+            })
+        ).data;
+        expect(
+            (
+                await context.application.inject({
+                    method: "POST",
+                    url: `/api/v1/submissions/${animSub.id}/review`,
+                    headers: animSup.headers,
+                    payload: { decision: "revision_requested", notes: "Tighten step arcs on frame 42" }
+                })
+            ).statusCode
+        ).toBe(200);
+
+        // modelling submission -> approved by modelling supervisor
+        expect(
+            (await context.application.inject({ method: "POST", url: `/api/v1/shots/${modelShotId}/claim`, headers: modeler.headers }))
+                .statusCode
+        ).toBe(200);
+        const modelUp = json<Envelope<{ key: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${modelShotId}/uploads`,
+                headers: modeler.headers,
+                payload: { kind: "blend", fileName: "oak_bridge.blend", contentType: "application/octet-stream", sizeBytes: 24 }
+            })
+        ).data;
+        context.storage.store(
+            StorageBucket.Deliverables,
+            modelUp.key,
+            24,
+            "application/octet-stream",
+            Buffer.from("BLENDER17-01v050_BRIDGE")
+        );
+        const modelSub = json<Envelope<{ id: string }>>(
+            await context.application.inject({
+                method: "POST",
+                url: `/api/v1/shots/${modelShotId}/submissions`,
+                headers: modeler.headers,
+                payload: { blendKey: modelUp.key, notes: "UVs packed" }
+            })
+        ).data;
+        expect(
+            (
+                await context.application.inject({
+                    method: "POST",
+                    url: `/api/v1/submissions/${modelSub.id}/review`,
+                    headers: modelSup.headers,
+                    payload: { decision: "approved", notes: "Clean bevel topology" }
+                })
+            ).statusCode
+        ).toBe(200);
+
+        // animation supervisor sees only animation history
+        const animSupHistory = json<
+            Envelope<
+                {
+                    id: string;
+                    status: string;
+                    supervisorNotes: string | null;
+                    reviewer: { id: string } | null;
+                    reviewedAt: string | null;
+                    shot: { shotCode: string };
+                }[]
+            >
+        >(
+            await context.application.inject({
+                method: "GET",
+                url: "/api/v1/reviews/history",
+                headers: animSup.headers
+            })
+        ).data;
+        const animEntry = animSupHistory.find((entry) => entry.id === animSub.id);
+        expect(animEntry).toBeDefined();
+        expect(animEntry?.status).toBe("revision_requested");
+        expect(animEntry?.supervisorNotes).toBe("Tighten step arcs on frame 42");
+        expect(animEntry?.reviewer?.id).toBe(animSup.record.id);
+        expect(animEntry?.reviewedAt).not.toBeNull();
+        expect(animSupHistory.some((entry) => entry.shot.shotCode === "SC10-020")).toBe(false);
+
+        // admin sees all departments and can filter by status and search
+        const approvedOnly = json<Envelope<{ id: string; shot: { shotCode: string } }[]>>(
+            await context.application.inject({
+                method: "GET",
+                url: "/api/v1/reviews/history?status=approved&search=Bridge",
+                headers: admin.headers
+            })
+        ).data;
+        expect(approvedOnly.map((entry) => entry.id)).toEqual([modelSub.id]);
+    });
 });

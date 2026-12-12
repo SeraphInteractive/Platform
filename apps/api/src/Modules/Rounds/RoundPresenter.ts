@@ -1,4 +1,4 @@
-import { roundDetailSchema, roundSchema, type RoundDto } from "@platform/contracts";
+import { roundDetailSchema, roundSchema, type RoundDto, type RoundPreviewEntryDto } from "@platform/contracts";
 import { toIso } from "../../Common/Http/Schemas.js";
 import { RoundStatus } from "../../Domain/Enums.js";
 import type { VotingRoundRecord } from "../../Infrastructure/Database/Schema.js";
@@ -13,7 +13,10 @@ export function isAcceptingVotes(round: Pick<VotingRoundRecord, "status" | "open
     );
 }
 
-export function toRoundResponse(round: VotingRoundRecord): RoundDto {
+export function toRoundResponse(
+    round: VotingRoundRecord,
+    preview?: { readonly entries: readonly RoundPreviewEntryDto[]; readonly ballotCount: number | null }
+): RoundDto {
     return {
         id: round.id,
         title: round.title,
@@ -24,6 +27,7 @@ export function toRoundResponse(round: VotingRoundRecord): RoundDto {
         isAcceptingVotes: isAcceptingVotes(round),
         createdBy: round.createdBy,
         createdAt: toIso(round.createdAt),
-        updatedAt: toIso(round.updatedAt)
+        updatedAt: toIso(round.updatedAt),
+        ...(preview === undefined ? {} : { previewEntries: [...preview.entries], previewBallotCount: preview.ballotCount })
     };
 }

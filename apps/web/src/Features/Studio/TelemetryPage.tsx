@@ -2,7 +2,6 @@
 
 import { Role, RoundStatus, type RoundDto } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { Activity } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
@@ -27,16 +26,17 @@ function TelemetryView(): ReactNode {
 
     const roundList: readonly RoundDto[] = rounds.data?.data ?? [];
 
-    // prefer open rounds, then closed, then drafts
+    // prefer rounds with active voting first, then finalized/under review/open/drafts
     const defaultRound = useMemo(() => {
         if (queryRoundId !== null) {
             const found = roundList.find((r) => r.id === queryRoundId);
             if (found !== undefined) return found;
         }
         return (
-            roundList.find((r) => r.status === RoundStatus.Open) ??
             roundList.find((r) => r.status === RoundStatus.Voting) ??
             roundList.find((r) => r.status === RoundStatus.Finalized) ??
+            roundList.find((r) => r.status === RoundStatus.UnderReview) ??
+            roundList.find((r) => r.status === RoundStatus.Open) ??
             roundList.find((r) => r.status === RoundStatus.Draft) ??
             roundList[0] ??
             null
@@ -77,46 +77,44 @@ function TelemetryView(): ReactNode {
 
     return (
         <div className="space-y-6">
-            {activeTab !== "network" && (
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-3">
-                        <Select
-                            value={activeRound.id}
-                            onValueChange={(val) => {
-                                setSelectedId(val);
-                            }}
-                        >
-                            <SelectTrigger className="w-72">
-                                <SelectValue placeholder="Select round" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {roundList.map((r) => (
-                                    <SelectItem key={r.id} value={r.id}>
-                                        <span className="truncate">{r.title}</span>
-                                        <span className="text-muted-foreground ml-2 text-[11px]">({roundStatusLabels[r.status]})</span>
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                        <RoundStatusBadge status={activeRound.status} />
-                    </div>
-                    <div className="text-muted-foreground flex items-center gap-3 text-xs font-mono">
-                        <span>{pollTypeLabels[activeRound.pollType]}</span>
-                        {roundDetail.data !== undefined && (
-                            <>
-                                <span>·</span>
-                                <span>{roundDetail.data.ballotCount} ballots</span>
-                                <span>·</span>
-                                <span>{roundDetail.data.eligibleEntryCount} entries</span>
-                            </>
-                        )}
-                    </div>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                    <Select
+                        value={activeRound.id}
+                        onValueChange={(val) => {
+                            setSelectedId(val);
+                        }}
+                    >
+                        <SelectTrigger className="w-72">
+                            <SelectValue placeholder="Select round" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {roundList.map((r) => (
+                                <SelectItem key={r.id} value={r.id}>
+                                    <span className="truncate">{r.title}</span>
+                                    <span className="text-muted-foreground ml-2 text-[11px]">({roundStatusLabels[r.status]})</span>
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                    <RoundStatusBadge status={activeRound.status} />
                 </div>
-            )}
+                <div className="text-muted-foreground flex items-center gap-3 font-mono text-xs">
+                    <span>{pollTypeLabels[activeRound.pollType]}</span>
+                    {roundDetail.data !== undefined && (
+                        <>
+                            <span>·</span>
+                            <span>{roundDetail.data.ballotCount} ballots</span>
+                            <span>·</span>
+                            <span>{roundDetail.data.eligibleEntryCount} entries</span>
+                        </>
+                    )}
+                </div>
+            </div>
 
             <RoundIntegrity
                 roundId={activeRound.id}
-                live={activeRound.status === RoundStatus.Open}
+                live={activeRound.status === RoundStatus.Voting}
                 activeTab={activeTab}
                 onTabChange={setActiveTab}
             />
@@ -127,7 +125,7 @@ function TelemetryView(): ReactNode {
 export function TelemetryPage(): ReactNode {
     return (
         <RequireRole role={Role.Supervisor}>
-            <PageHeader title="Telemetry" description="Raid defense, Bayesian invariance and ballot co-occurrence network." />
+            <PageHeader title="Telemetry" description="Raid defense telemetry and Bayesian score invariance." />
             <TelemetryView />
         </RequireRole>
     );

@@ -107,6 +107,7 @@ export const pollTypeLabels: Readonly<Record<PollType, string>> = {
 export const roundStatusLabels: Readonly<Record<RoundStatus, string>> = {
     [RoundStatus.Draft]: "Draft",
     [RoundStatus.Open]: "Open",
+    [RoundStatus.UnderReview]: "Under Review",
     [RoundStatus.Voting]: "Voting",
     [RoundStatus.Finalized]: "Finalized"
 };

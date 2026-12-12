@@ -31,6 +31,7 @@ export function ToneBadge({ tone, children }: { readonly tone: Tone; readonly ch
 const roundTones: Readonly<Record<RoundStatus, Tone>> = {
     [RoundStatus.Draft]: Tone.Neutral,
     [RoundStatus.Open]: Tone.Info,
+    [RoundStatus.UnderReview]: Tone.Warning,
     [RoundStatus.Voting]: Tone.Positive,
     [RoundStatus.Finalized]: Tone.Neutral
 };

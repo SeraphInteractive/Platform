@@ -1,14 +1,23 @@
 import { validateRoundWindow } from "@platform/contracts";
-import { and, count, desc, eq, ne, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, lte, ne, type SQL } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError, UnprocessableError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, toIso, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { Actor, AuthenticatedUser, UserActor } from "../../Common/Security/Principal.js";
-import { canSeeDrafts } from "./RoundVisibility.js";
+import { canSeeDrafts, canViewRound } from "./RoundVisibility.js";
 import { EntryStatus, PollType, RoundStatus } from "../../Domain/Enums.js";
 import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import type { Database, DatabaseExecutor } from "../../Infrastructure/Database/Database.js";
-import { ballots, entries, roundResults, users, votingRounds, type VotingRoundRecord } from "../../Infrastructure/Database/Schema.js";
+import {
+    ballots,
+    entries,
+    roundResults,
+    users,
+    votingRounds,
+    type EntryRecord,
+    type VotingRoundRecord
+} from "../../Infrastructure/Database/Schema.js";
 import { NotificationType, personOfActor, roundReferenceOf, type Notifier } from "../../Infrastructure/Notifications/Notification.js";
+import { entryAuthorColumns, type EntryAuthor } from "../Entries/EntriesService.js";
 import type { LeaderboardCache } from "../Leaderboards/LeaderboardCache.js";
 
 export interface RoundListQuery extends PaginationQuery {
@@ -52,6 +61,19 @@ export interface RoundDetail {
     readonly warnings: readonly string[];
 }
 
+export interface RoundPreviewEntry {
+    readonly entry: EntryRecord;
+    readonly author: EntryAuthor | null;
+    readonly rank: number | null;
+    readonly voteSharePercentage: number | null;
+}
+
+export interface RoundListItem {
+    readonly round: VotingRoundRecord;
+    readonly previewEntries: readonly RoundPreviewEntry[];
+    readonly previewBallotCount: number | null;
+}
+
 function isAllowedTransition(pollType: PollType, from: RoundStatus, to: RoundStatus): boolean {
     if (pollType === PollType.Binary) {
         if (from === RoundStatus.Draft && (to === RoundStatus.Voting || to === RoundStatus.Open)) {
@@ -68,7 +90,10 @@ function isAllowedTransition(pollType: PollType, from: RoundStatus, to: RoundSta
     if (from === RoundStatus.Draft && to === RoundStatus.Open) {
         return true;
     }
-    if (from === RoundStatus.Open && to === RoundStatus.Voting) {
+    if (from === RoundStatus.Open && to === RoundStatus.UnderReview) {
+        return true;
+    }
+    if (from === RoundStatus.UnderReview && to === RoundStatus.Voting) {
         return true;
     }
     if (from === RoundStatus.Voting && to === RoundStatus.Finalized) {
@@ -92,7 +117,7 @@ export class RoundsService {
             conditions.push(eq(votingRounds.status, query.status));
         }
         if (!canSeeDrafts(viewer)) {
-            conditions.push(ne(votingRounds.status, RoundStatus.Draft));
+            conditions.push(ne(votingRounds.status, RoundStatus.Draft), ne(votingRounds.status, RoundStatus.UnderReview));
         }
         const filter = conditions.length === 0 ? undefined : and(...conditions);
         const [rows, totals] = await Promise.all([
@@ -108,6 +133,93 @@ export class RoundsService {
         return createPage(rows, totals[0]?.total ?? 0, query);
     }
 
+    public async listWithPreviews(query: RoundListQuery, viewer: AuthenticatedUser | null): Promise<Page<RoundListItem>> {
+        const page = await this.list(query, viewer);
+        const previewRoundIds = page.data
+            .filter((round) => round.status === RoundStatus.Voting || round.status === RoundStatus.Finalized)
+            .map((round) => round.id);
+        if (previewRoundIds.length === 0) {
+            return createPage(
+                page.data.map((round) => ({ round, previewEntries: [], previewBallotCount: null })),
+                page.meta.total,
+                query
+            );
+        }
+
+        const finalizedRoundIds = page.data.filter((round) => round.status === RoundStatus.Finalized).map((round) => round.id);
+        const [entryRows, resultRows] = await Promise.all([
+            this.database
+                .select({ entry: entries, author: entryAuthorColumns })
+                .from(entries)
+                .leftJoin(users, eq(users.id, entries.submittedBy))
+                .where(
+                    and(
+                        inArray(entries.roundId, previewRoundIds),
+                        eq(entries.status, EntryStatus.Approved),
+                        eq(entries.isQuarantined, false)
+                    )
+                )
+                .orderBy(asc(entries.createdAt), asc(entries.id)),
+            finalizedRoundIds.length > 0
+                ? this.database
+                      .select({
+                          roundId: roundResults.roundId,
+                          totalBallots: roundResults.totalBallots,
+                          leaderboard: roundResults.leaderboard
+                      })
+                      .from(roundResults)
+                      .where(inArray(roundResults.roundId, finalizedRoundIds))
+                : Promise.resolve([])
+        ]);
+
+        const entriesByRound = new Map<string, { entry: EntryRecord; author: EntryAuthor | null }[]>();
+        for (const row of entryRows) {
+            const group = entriesByRound.get(row.entry.roundId);
+            if (group === undefined) {
+                entriesByRound.set(row.entry.roundId, [row]);
+            } else {
+                group.push(row);
+            }
+        }
+        const resultsByRound = new Map(resultRows.map((result) => [result.roundId, result]));
+
+        const items: RoundListItem[] = page.data.map((round) => {
+            if (round.status !== RoundStatus.Voting && round.status !== RoundStatus.Finalized) {
+                return { round, previewEntries: [], previewBallotCount: null };
+            }
+            const limit = round.pollType === PollType.Binary ? 2 : 5;
+            const roundEntries = entriesByRound.get(round.id) ?? [];
+            const certified = round.status === RoundStatus.Finalized ? resultsByRound.get(round.id) : undefined;
+            if (certified === undefined) {
+                return {
+                    round,
+                    previewEntries: roundEntries.slice(0, limit).map((row) => ({ ...row, rank: null, voteSharePercentage: null })),
+                    previewBallotCount: null
+                };
+            }
+
+            const standingByEntry = new Map(certified.leaderboard.map((item) => [item.entryId, item]));
+            const ranked = roundEntries
+                .map((row) => {
+                    const standing = standingByEntry.get(row.entry.id);
+                    return {
+                        ...row,
+                        rank: standing?.position ?? null,
+                        voteSharePercentage: standing?.voteSharePercentage ?? null
+                    };
+                })
+                .sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER));
+
+            return {
+                round,
+                previewEntries: ranked.slice(0, limit),
+                previewBallotCount: certified.totalBallots
+            };
+        });
+
+        return createPage(items, page.meta.total, query);
+    }
+
     public async require(roundId: string, executor: DatabaseExecutor = this.database): Promise<VotingRoundRecord> {
         const [round] = await executor.select().from(votingRounds).where(eq(votingRounds.id, roundId)).limit(1);
         if (round === undefined) {
@@ -118,7 +230,7 @@ export class RoundsService {
 
     public async getDetail(roundId: string, viewer: AuthenticatedUser | null): Promise<RoundDetail> {
         const round = await this.require(roundId);
-        if (round.status === RoundStatus.Draft && !canSeeDrafts(viewer)) {
+        if (!canViewRound(round.status, viewer)) {
             throw new NotFoundError("Round");
         }
         const [entryTotals, ballotTotals] = await Promise.all([
@@ -132,7 +244,12 @@ export class RoundsService {
                 .innerJoin(users, eq(users.id, ballots.voterId))
                 .where(and(eq(ballots.roundId, roundId), eq(users.isBlacklisted, false)))
         ]);
-        const eligibleEntryCount = entryTotals[0]?.total ?? 0;
+        const hidePreVotingEntries =
+            round.pollType === PollType.RankedChoice &&
+            round.status !== RoundStatus.Voting &&
+            round.status !== RoundStatus.Finalized &&
+            !canSeeDrafts(viewer);
+        const eligibleEntryCount = hidePreVotingEntries ? 0 : (entryTotals[0]?.total ?? 0);
         const warnings =
             eligibleEntryCount > recommendedMaximumEntries
                 ? [
@@ -215,7 +332,10 @@ export class RoundsService {
                 // remove stale certified results when un-finalizing
                 await transaction.delete(roundResults).where(eq(roundResults.roundId, roundId));
             }
-            if (input.status === RoundStatus.Voting && (current.status === RoundStatus.Open || current.status === RoundStatus.Draft)) {
+            if (
+                input.status === RoundStatus.Voting &&
+                (current.status === RoundStatus.Open || current.status === RoundStatus.UnderReview || current.status === RoundStatus.Draft)
+            ) {
                 const [approvedCount] = await transaction
                     .select({ total: count() })
                     .from(entries)
@@ -240,18 +360,32 @@ export class RoundsService {
                 }
                 this.assertCanInitiate(actor, input.pollType);
             }
+            const clearingSubmissionSchedule =
+                current.status === RoundStatus.Open &&
+                input.status === RoundStatus.UnderReview &&
+                input.opensAt === undefined &&
+                input.closesAt === undefined;
+            const startingVotingFromReview = current.status === RoundStatus.UnderReview && input.status === RoundStatus.Voting;
+
             if (
                 input.opensAt !== undefined &&
                 current.status !== RoundStatus.Draft &&
+                !startingVotingFromReview &&
                 input.opensAt?.getTime() !== current.opensAt?.getTime()
             ) {
                 if (!hasAtLeast(actor.role, Role.Admin)) {
                     throw new ConflictError("Start date cannot be modified once a round leaves draft.", ErrorCode.InvalidStatusTransition);
                 }
             }
-            const opensAt = input.opensAt === undefined ? current.opensAt : input.opensAt;
-            const closesAt = input.closesAt === undefined ? current.closesAt : input.closesAt;
-            this.assertWindow(opensAt, closesAt, current.status === RoundStatus.Draft || hasAtLeast(actor.role, Role.Admin));
+            const closesAt = clearingSubmissionSchedule ? null : input.closesAt === undefined ? current.closesAt : input.closesAt;
+            const rawOpensAt = clearingSubmissionSchedule ? null : input.opensAt === undefined ? current.opensAt : input.opensAt;
+            // auto-anchor opensAt when leads transition Under Review -> Voting with a new closing time
+            const opensAt = startingVotingFromReview && closesAt !== null && rawOpensAt === null ? new Date() : rawOpensAt;
+            this.assertWindow(
+                opensAt,
+                closesAt,
+                current.status === RoundStatus.Draft || startingVotingFromReview || hasAtLeast(actor.role, Role.Admin)
+            );
 
             if (input.binaryEntries !== undefined) {
                 if (current.pollType !== PollType.Binary) {
@@ -353,6 +487,39 @@ export class RoundsService {
                 actor: personOfActor(actor)
             });
         }
+    }
+
+    public async closeExpiredSubmissions(): Promise<{ closedCount: number; roundIds: string[] }> {
+        const now = new Date();
+        const expired = await this.database
+            .select({ id: votingRounds.id, createdBy: votingRounds.createdBy })
+            .from(votingRounds)
+            .where(
+                and(
+                    eq(votingRounds.status, RoundStatus.Open),
+                    eq(votingRounds.pollType, PollType.RankedChoice),
+                    isNotNull(votingRounds.closesAt),
+                    lte(votingRounds.closesAt, now)
+                )
+            );
+
+        const closedRoundIds: string[] = [];
+        for (const round of expired) {
+            try {
+                const systemActor: UserActor = {
+                    userId: round.createdBy,
+                    role: Role.Admin,
+                    specialties: [],
+                    displayName: "System",
+                    discordId: "0"
+                };
+                await this.update(systemActor, round.id, { status: RoundStatus.UnderReview, opensAt: null, closesAt: null });
+                closedRoundIds.push(round.id);
+            } catch {
+                // skip if already transitioned concurrently
+            }
+        }
+        return { closedCount: closedRoundIds.length, roundIds: closedRoundIds };
     }
 
     private assertCanInitiate(actor: Actor, pollType: PollType): void {

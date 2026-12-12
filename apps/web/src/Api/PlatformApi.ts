@@ -92,6 +92,7 @@ import {
     type ShotType,
     type Specialty,
     type SubmissionDto,
+    type SubmissionStatus,
     type ShotThreadMapDto,
     type UserDto,
     type AutoModRuleDto,
@@ -403,6 +404,12 @@ export class PlatformApi {
 
     public async reviewQueue(query: PageQuery): Promise<Page<ReviewQueueItemDto>> {
         return request("/reviews", pageEnvelope(reviewQueueItemSchema), { query: { ...query } });
+    }
+
+    public async reviewHistory(
+        query: PageQuery & { readonly status?: SubmissionStatus; readonly search?: string }
+    ): Promise<Page<ReviewQueueItemDto>> {
+        return request("/reviews/history", pageEnvelope(reviewQueueItemSchema), { query: { ...query } });
     }
 
     public async reviewSubmission(submissionId: string, decision: ReviewDecision, notes: string | null): Promise<SubmissionDto> {

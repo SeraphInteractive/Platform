@@ -86,6 +86,7 @@ function describeSchedule(opensAt: string | null, closesAt: string | null): stri
 const statusVerbs: Readonly<Record<RoundStatus, string>> = {
     [RoundStatus.Draft]: "moved to draft",
     [RoundStatus.Open]: "is open for submissions",
+    [RoundStatus.UnderReview]: "closed submissions and is under review",
     [RoundStatus.Voting]: "is open for voting",
     [RoundStatus.Finalized]: "was finalized"
 };
