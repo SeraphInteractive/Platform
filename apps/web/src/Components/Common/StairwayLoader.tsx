@@ -36,7 +36,7 @@ export function StairwayLoader({ size = "md", className, label, decorative = fal
                     <source src="/branding/stairway-loop.mp4" type="video/mp4" />
                 </video>
                 {/* reduced motion: a still logo instead of the looping animation */}
-                <img src="/branding/logo.png" alt="" className="hidden h-full w-full object-contain p-6 motion-reduce:block" />
+                <img src="/branding/logo.svg" alt="" className="hidden h-full w-full object-contain p-6 motion-reduce:block" />
             </div>
             {label !== undefined && label !== "" && <p className="text-muted-foreground font-mono text-xs tracking-wider">{label}</p>}
         </div>

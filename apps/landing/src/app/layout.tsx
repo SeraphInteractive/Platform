@@ -60,7 +60,7 @@ export const metadata: Metadata = {
     },
     robots: { index: true, follow: true },
     icons: {
-        icon: "/brand/logo.png",
+        icon: "/brand/logo.svg",
         apple: "/brand/logo.png"
     }
 };

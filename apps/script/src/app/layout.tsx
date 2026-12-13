@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     title: { default: "Studio · Project Stairway", template: "%s · Studio · Project Stairway" },
     description: "Studio screenplay editor and story development platform for Project Stairway.",
     icons: {
-        icon: "/branding/logo.png",
+        icon: "/branding/logo.svg",
         apple: "/branding/logo.png"
     }
 };
