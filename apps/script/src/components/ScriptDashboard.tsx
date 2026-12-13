@@ -1226,7 +1226,7 @@ export function ScriptDashboard() {
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search scripts..."
-                                className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none"
+                                className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec]"
                             />
                             {searchQuery && (
                                 <button
@@ -1549,273 +1549,326 @@ export function ScriptDashboard() {
             </div>
 
             {/* Modal: Create Screenplay */}
-            {isCreateOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">New Screenplay</h3>
-                            <button
-                                aria-label="Close"
-                                onClick={() => setIsCreateOpen(false)}
-                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleCreateScript} className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">Title</label>
-                                <input
-                                    type="text"
-                                    value={newTitle}
-                                    onChange={(e) => setNewTitle(e.target.value)}
-                                    placeholder="e.g. Project Stairway - Episode 2"
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">Shelf</label>
-                                <select
-                                    value={targetShelfIdForCreate}
-                                    onChange={(e) => setTargetShelfIdForCreate(e.target.value)}
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-[#4c8aec]"
-                                >
-                                    <option value="">Unfiled (No shelf)</option>
-                                    {shelves.map((s) => (
-                                        <option key={s.id} value={s.id}>
-                                            {s.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsCreateOpen(false)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Create
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={isCreateOpen}
+                onClose={() => setIsCreateOpen(false)}
+                labelledBy="dashboard-create-script-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-create-script-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        New Screenplay
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setIsCreateOpen(false)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleCreateScript} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-new-title" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Title
+                        </label>
+                        <input
+                            id="dashboard-new-title"
+                            required
+                            type="text"
+                            value={newTitle}
+                            onChange={(e) => setNewTitle(e.target.value)}
+                            placeholder="e.g. Project Stairway - Episode 2"
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div>
+                        <label htmlFor="dashboard-new-shelf" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Shelf
+                        </label>
+                        <select
+                            id="dashboard-new-shelf"
+                            value={targetShelfIdForCreate}
+                            onChange={(e) => setTargetShelfIdForCreate(e.target.value)}
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        >
+                            <option value="">Unfiled (No shelf)</option>
+                            {shelves.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                    {s.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setIsCreateOpen(false)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Create
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
 
             {/* Modal: Create Shelf */}
-            {isCreateShelfOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Create Shelf</h3>
-                            <button
-                                aria-label="Close"
-                                onClick={() => setIsCreateShelfOpen(false)}
-                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleCreateShelf} className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">Shelf Name</label>
-                                <input
-                                    type="text"
-                                    value={newShelfName}
-                                    onChange={(e) => setNewShelfName(e.target.value)}
-                                    placeholder="e.g. Season 1, Feature Drafts"
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsCreateShelfOpen(false)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Create Shelf
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={isCreateShelfOpen}
+                onClose={() => setIsCreateShelfOpen(false)}
+                labelledBy="dashboard-create-shelf-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-create-shelf-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        Create Shelf
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setIsCreateShelfOpen(false)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleCreateShelf} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-new-shelf-name" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Shelf Name
+                        </label>
+                        <input
+                            id="dashboard-new-shelf-name"
+                            required
+                            type="text"
+                            value={newShelfName}
+                            onChange={(e) => setNewShelfName(e.target.value)}
+                            placeholder="e.g. Season 1, Feature Drafts"
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setIsCreateShelfOpen(false)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Create Shelf
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
 
             {/* Modal: Rename Shelf */}
-            {renamingShelf && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Shelf</h3>
-                            <button
-                                aria-label="Close"
-                                onClick={() => setRenamingShelf(null)}
-                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSaveRenameShelf} className="space-y-4">
-                            <div>
-                                <input
-                                    type="text"
-                                    value={renameShelfValue}
-                                    onChange={(e) => setRenameShelfValue(e.target.value)}
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setRenamingShelf(null)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Save
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={Boolean(renamingShelf)}
+                onClose={() => setRenamingShelf(null)}
+                labelledBy="dashboard-rename-shelf-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-rename-shelf-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        Rename Shelf
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setRenamingShelf(null)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleSaveRenameShelf} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-rename-shelf" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Shelf Name
+                        </label>
+                        <input
+                            id="dashboard-rename-shelf"
+                            required
+                            type="text"
+                            value={renameShelfValue}
+                            onChange={(e) => setRenameShelfValue(e.target.value)}
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setRenamingShelf(null)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Save
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
 
             {/* Modal: Move Script to Shelf */}
             {movingScript && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Move to Shelf</h3>
-                                <p className="text-xs text-zinc-400 truncate max-w-[300px] mt-0.5">{movingScript.title}</p>
-                            </div>
-                            <button
-                                aria-label="Close"
-                                onClick={() => setMovingScript(null)}
-                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
+                <Dialog
+                    open
+                    onClose={() => setMovingScript(null)}
+                    labelledBy="dashboard-move-script-title"
+                    overlayClassName="bg-black/70 backdrop-blur-xs"
+                    className="sm:w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+                >
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <h2 id="dashboard-move-script-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                                Move to Shelf
+                            </h2>
+                            <p className="text-xs text-zinc-400 break-words mt-0.5">{movingScript.title}</p>
                         </div>
+                        <button
+                            type="button"
+                            aria-label="Close"
+                            onClick={() => setMovingScript(null)}
+                            className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
 
-                        <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                    <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                        <button
+                            type="button"
+                            aria-current={!movingScript.shelfId ? "true" : undefined}
+                            onClick={() => handleMoveToShelf(null)}
+                            className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs transition-colors ${
+                                !movingScript.shelfId
+                                    ? "bg-[#4c8aec]/20 text-[#60a5fa] border border-[#4c8aec]/40"
+                                    : "hover:bg-[#27292c] text-zinc-300"
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <FileText className="w-4 h-4 text-zinc-400" />
+                                <span>Unfiled (Remove from shelf)</span>
+                            </div>
+                            {!movingScript.shelfId && <span className="text-[11px] font-bold">Active</span>}
+                        </button>
+
+                        {shelves.map((shelf) => (
                             <button
-                                onClick={() => handleMoveToShelf(null)}
+                                key={shelf.id}
+                                type="button"
+                                aria-current={movingScript.shelfId === shelf.id ? "true" : undefined}
+                                onClick={() => handleMoveToShelf(shelf.id)}
                                 className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs transition-colors ${
-                                    !movingScript.shelfId
+                                    movingScript.shelfId === shelf.id
                                         ? "bg-[#4c8aec]/20 text-[#60a5fa] border border-[#4c8aec]/40"
                                         : "hover:bg-[#27292c] text-zinc-300"
                                 }`}
                             >
                                 <div className="flex items-center gap-2.5">
-                                    <FileText className="w-4 h-4 text-zinc-400" />
-                                    <span>Unfiled (Remove from shelf)</span>
+                                    <Bookmark className="w-4 h-4 text-[#60a5fa]" />
+                                    <span>{shelf.name}</span>
                                 </div>
-                                {!movingScript.shelfId && <span className="text-[11px] font-bold">Active</span>}
+                                {movingScript.shelfId === shelf.id && <span className="text-[11px] font-bold">Active</span>}
                             </button>
-
-                            {shelves.map((shelf) => (
-                                <button
-                                    key={shelf.id}
-                                    onClick={() => handleMoveToShelf(shelf.id)}
-                                    className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs transition-colors ${
-                                        movingScript.shelfId === shelf.id
-                                            ? "bg-[#4c8aec]/20 text-[#60a5fa] border border-[#4c8aec]/40"
-                                            : "hover:bg-[#27292c] text-zinc-300"
-                                    }`}
-                                >
-                                    <div className="flex items-center gap-2.5">
-                                        <Bookmark className="w-4 h-4 text-[#60a5fa]" />
-                                        <span>{shelf.name}</span>
-                                    </div>
-                                    {movingScript.shelfId === shelf.id && <span className="text-[11px] font-bold">Active</span>}
-                                </button>
-                            ))}
-                        </div>
-
-                        <div className="flex items-center justify-end pt-3 border-t border-[#33353a]">
-                            <button
-                                onClick={() => setMovingScript(null)}
-                                className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                            >
-                                Close
-                            </button>
-                        </div>
+                        ))}
                     </div>
-                </div>
+
+                    <div className="flex items-center justify-end pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setMovingScript(null)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Close
+                        </button>
+                    </div>
+                </Dialog>
             )}
 
             {/* Modal: Rename Screenplay */}
-            {renamingScript && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Screenplay</h3>
-                            <button
-                                aria-label="Close"
-                                onClick={() => setRenamingScript(null)}
-                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSaveRenameScript} className="space-y-4">
-                            <div>
-                                <input
-                                    type="text"
-                                    value={renameValue}
-                                    onChange={(e) => setRenameValue(e.target.value)}
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setRenamingScript(null)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Save
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={Boolean(renamingScript)}
+                onClose={() => setRenamingScript(null)}
+                labelledBy="dashboard-rename-script-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-rename-script-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        Rename Screenplay
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setRenamingScript(null)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleSaveRenameScript} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-rename-script" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Title
+                        </label>
+                        <input
+                            id="dashboard-rename-script"
+                            required
+                            type="text"
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setRenamingScript(null)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Save
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
             {/* Invite Registered User Modal */}
             <InviteUserModal
                 isOpen={isInviteModalOpen}
