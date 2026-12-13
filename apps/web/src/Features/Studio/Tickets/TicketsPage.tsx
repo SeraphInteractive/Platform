@@ -45,7 +45,7 @@ import {
     DropdownMenuTrigger
 } from "@/Components/Ui/dropdown-menu";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
@@ -435,8 +435,8 @@ function Behaviour({ settings }: { readonly settings: TicketSettingsDto }): Reac
                         <p className="text-muted-foreground text-xs">Categories can send their logs elsewhere.</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Log these events</Label>
-                        <div className="grid gap-2 sm:grid-cols-2">
+                        <GroupLabel id={`${formId}-events`}>Log these events</GroupLabel>
+                        <div role="group" aria-labelledby={`${formId}-events`} className="grid gap-2 sm:grid-cols-2">
                             {loggableTicketEvents.map((event) => (
                                 <div key={event} className="flex items-center gap-2">
                                     <Checkbox

@@ -18,7 +18,7 @@ import { Button } from "@/Components/Ui/button";
 import { Checkbox } from "@/Components/Ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { RadioGroup, RadioGroupItem } from "@/Components/Ui/radio-group";
 import { Textarea } from "@/Components/Ui/textarea";
 import { ChannelSelect } from "./DiscordPickers";
@@ -175,8 +175,9 @@ export function TicketHubDialog({ hub, categories, trigger }: TicketHubDialogPro
                         <p className="text-muted-foreground text-xs">Discord markdown works.</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Layout</Label>
+                        <GroupLabel id={`${formId}-layout`}>Layout</GroupLabel>
                         <RadioGroup
+                            aria-labelledby={`${formId}-layout`}
                             value={draft.style}
                             onValueChange={(value) => update({ style: value as TicketHubStyle })}
                             className="grid gap-2 sm:grid-cols-2"
@@ -198,14 +199,19 @@ export function TicketHubDialog({ hub, categories, trigger }: TicketHubDialogPro
                         </RadioGroup>
                     </div>
                     <div className="space-y-2">
-                        <Label>Categories</Label>
-                        <p className="text-muted-foreground text-xs">
+                        <GroupLabel id={`${formId}-categories`}>Categories</GroupLabel>
+                        <p id={`${formId}-categories-hint`} className="text-muted-foreground text-xs">
                             Leave all unticked to show every enabled category. Ticked ones show in this order.
                         </p>
                         {categories.length === 0 ? (
                             <p className="text-muted-foreground text-sm">Create a category first.</p>
                         ) : (
-                            <div className="grid gap-2 rounded-md border p-3 sm:grid-cols-2">
+                            <div
+                                role="group"
+                                aria-labelledby={`${formId}-categories`}
+                                aria-describedby={`${formId}-categories-hint`}
+                                className="grid gap-2 rounded-md border p-3 sm:grid-cols-2"
+                            >
                                 {categories.map((category) => (
                                     <div key={category.id} className="flex items-center gap-2">
                                         <Checkbox

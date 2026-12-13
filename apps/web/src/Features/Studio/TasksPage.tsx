@@ -44,7 +44,7 @@ import {
     DropdownMenuTrigger
 } from "@/Components/Ui/dropdown-menu";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
@@ -534,10 +534,10 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                     )}
                     <div className="space-y-1.5 sm:col-span-4">
                         <div className="flex items-center justify-between">
-                            <Label>Reference images</Label>
+                            <GroupLabel id={`${formId}-images`}>Reference images</GroupLabel>
                             <span className="text-muted-foreground text-xs">{images.length}/4</span>
                         </div>
-                        <div className="grid grid-cols-4 gap-2">
+                        <div role="group" aria-labelledby={`${formId}-images`} className="grid grid-cols-4 gap-2">
                             {images.map((img) => (
                                 <div key={img.id} className="group relative aspect-video overflow-hidden rounded border bg-muted/40">
                                     <img src={img.previewUrl} alt="" className="size-full object-cover" />
@@ -545,7 +545,7 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                                         type="button"
                                         disabled={save.isPending}
                                         onClick={() => removeImage(img.id)}
-                                        className="bg-background/80 hover:bg-destructive hover:text-destructive-foreground absolute top-1 right-1 rounded p-0.5 text-muted-foreground transition-colors"
+                                        className="bg-background/80 hover:bg-destructive absolute top-1 right-1 grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:text-white"
                                         aria-label="Remove image"
                                     >
                                         <X className="size-3.5" />

@@ -20,7 +20,7 @@ import { queryKeys } from "@/Api/QueryKeys";
 import { Button } from "@/Components/Ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { ChannelSelect, MemberPicker, RoleMultiSelect } from "@/Features/Studio/Tickets/DiscordPickers";
 import { fromLocalInputValue, toLocalInputValue } from "@/Lib/Format";
@@ -179,14 +179,22 @@ export function FeedbackSubjectDialog({ subject, settings, trigger }: FeedbackSu
                         </div>
                     )}
                     <div className="space-y-1.5">
-                        <Label>Supervisor</Label>
+                        <GroupLabel id={`${formId}-supervisor`}>Supervisor</GroupLabel>
                         {subject === undefined ? (
                             <MemberPicker
                                 heading="Members"
                                 onPick={(supervisor) => update({ supervisor })}
                                 trigger={
-                                    <Button type="button" variant="outline" className="w-full justify-between font-normal">
-                                        <span className={draft.supervisor === null ? "text-muted-foreground" : undefined}>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="w-full justify-between font-normal"
+                                        aria-labelledby={`${formId}-supervisor ${formId}-supervisor-value`}
+                                    >
+                                        <span
+                                            id={`${formId}-supervisor-value`}
+                                            className={draft.supervisor === null ? "text-muted-foreground" : undefined}
+                                        >
                                             {draft.supervisor?.username ?? "Choose a member"}
                                         </span>
                                         <ChevronsUpDown className="size-4 opacity-50" />

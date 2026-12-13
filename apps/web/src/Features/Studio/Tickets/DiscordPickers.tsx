@@ -182,14 +182,7 @@ export function RoleMultiSelect({ id, value, onChange, placeholder = "Choose rol
             ) : (
                 <Popover open={open} onOpenChange={setOpen}>
                     <PopoverTrigger asChild>
-                        <Button
-                            id={id}
-                            type="button"
-                            variant="outline"
-                            role="combobox"
-                            aria-expanded={open}
-                            className="w-full justify-between font-normal"
-                        >
+                        <Button id={id} type="button" variant="outline" className="w-full justify-between font-normal">
                             <span className="text-muted-foreground truncate">
                                 {value.length === 0 ? placeholder : `${value.length} selected`}
                             </span>

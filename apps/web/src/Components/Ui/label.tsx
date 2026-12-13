@@ -17,4 +17,9 @@ function Label({ className, ...props }: React.ComponentProps<typeof LabelPrimiti
     );
 }
 
-export { Label };
+/** Visible name for a group of controls. Reference its id from the group's aria-labelledby. */
+function GroupLabel({ className, ...props }: React.ComponentProps<"p">) {
+    return <p data-slot="group-label" className={cn("text-sm leading-none font-medium", className)} {...props} />;
+}
+
+export { GroupLabel, Label };
