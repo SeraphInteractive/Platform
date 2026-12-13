@@ -76,8 +76,11 @@ export function AdvancementNode({
                 className={cn(
                     "relative flex size-9 shrink-0 cursor-pointer items-center justify-center transition-transform duration-100 select-none sm:size-[52px]",
                     "hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none",
-                    state === "current" && "ring-primary ring-offset-background rounded-[3px] ring-2 ring-offset-2",
-                    isSelected && state !== "current" && "ring-offset-background rounded-[3px] ring-2 ring-foreground/80 ring-offset-2",
+                    state === "current" &&
+                        "ring-primary ring-offset-background focus-visible:ring-ring rounded-[3px] ring-2 ring-offset-2 focus-visible:ring-4",
+                    isSelected &&
+                        state !== "current" &&
+                        "ring-offset-background ring-foreground/80 focus-visible:ring-ring rounded-[3px] ring-2 ring-offset-2 focus-visible:ring-4",
                     !isSelected &&
                         state !== "current" &&
                         "focus-visible:ring-ring focus-visible:ring-offset-background rounded-[3px] focus-visible:ring-2 focus-visible:ring-offset-2"

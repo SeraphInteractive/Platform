@@ -45,7 +45,7 @@ export function DataRow({ href, code, thumbnail, title, meta, fields, highlight 
             <Link
                 href={href}
                 className={cn(
-                    "hover:bg-accent/60 focus-visible:bg-accent/60 flex items-center gap-3 px-3 py-2 focus-visible:outline-none",
+                    "hover:bg-accent/60 focus-visible:bg-accent/60 focus-visible:ring-ring flex items-center gap-3 px-3 py-2 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
                     highlight && "bg-primary/5"
                 )}
             >
