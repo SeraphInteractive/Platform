@@ -1,0 +1,6 @@
+# Security contact for Project Stairway (RFC 9116). Update "Expires" before that date.
+Contact: https://github.com/SeraphInteractive/Platform/security/advisories/new
+Policy: https://github.com/SeraphInteractive/Platform/security/policy
+Acknowledgments: https://github.com/SeraphInteractive/Platform/security/advisories
+Preferred-Languages: en
+Expires: 2027-12-01T00:00:00.000Z
