@@ -108,7 +108,8 @@ export default tseslint.config(
                     fieldset: ["radiogroup", "presentation"]
                 }
             ],
-            "jsx-a11y/no-noninteractive-tabindex": ["error", { tags: [], roles: ["tabpanel"], allowExpressionValues: true }],
+            // scrollable regions must be focusable so keyboard users can scroll them
+            "jsx-a11y/no-noninteractive-tabindex": ["error", { tags: [], roles: ["tabpanel", "region"], allowExpressionValues: true }],
             "jsx-a11y/no-redundant-roles": "error",
             "jsx-a11y/no-static-element-interactions": [
                 "error",

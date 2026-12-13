@@ -109,7 +109,12 @@ export function AutoModDialog(): ReactNode {
                     />
                 </div>
 
-                <div className="flex-1 overflow-y-auto min-h-[160px] max-h-[320px] rounded-md border divide-y">
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Rules"
+                    className="flex-1 overflow-y-auto min-h-[160px] max-h-[320px] rounded-md border divide-y"
+                >
                     {rulesQuery.isPending ? (
                         <div className="p-4 text-center text-xs text-muted-foreground">Loading rules...</div>
                     ) : filteredRules.length === 0 ? (

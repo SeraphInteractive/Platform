@@ -231,7 +231,8 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
 
     return (
         <div className="space-y-8">
-            <div className="max-h-[28rem] overflow-y-auto border p-4">
+            {/* focusable so keyboard users can scroll it (WCAG 2.1.1) */}
+            <div tabIndex={0} role="region" aria-label={document.title} className="max-h-[28rem] overflow-y-auto border p-4">
                 <DocumentSections document={document} />
             </div>
             <form

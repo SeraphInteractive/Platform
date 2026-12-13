@@ -508,7 +508,12 @@ export function GlobalActivityLog(): ReactNode {
                     No activity entries found for this category.
                 </div>
             ) : (
-                <div className="divide-y rounded-md border bg-card max-h-[460px] overflow-y-auto">
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Activity entries"
+                    className="divide-y rounded-md border bg-card max-h-[460px] overflow-y-auto"
+                >
                     {filtered.map((entry) => {
                         const presentation = describeNotification(entry.notification);
                         return (
