@@ -304,6 +304,11 @@
     }
 }
 
+/* A thin but visible scrollbar, so a strip that scrolls sideways shows that there is more (WCAG 1.4.10). */
+@utility scrollbar-thin {
+    scrollbar-width: thin;
+}
+
 @utility no-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;

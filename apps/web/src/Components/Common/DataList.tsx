@@ -19,7 +19,7 @@ export function Toolbar({
                 className
             )}
         >
-            <div className="flex min-w-0 max-w-full flex-1 items-center gap-2 overflow-x-auto py-0.5 no-scrollbar">{children}</div>
+            <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-2 py-0.5">{children}</div>
             {trailing !== undefined && <div className="ml-auto flex shrink-0 items-center gap-2 pl-1">{trailing}</div>}
         </div>
     );

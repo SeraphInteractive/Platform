@@ -319,7 +319,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                     </div>
 
                                     {/* horizontal chain of advancement plates */}
-                                    <ol className="no-scrollbar -my-2 flex min-w-0 flex-1 items-center overflow-x-auto px-1.5 py-2 md:overflow-visible md:px-0">
+                                    <ol className="scrollbar-thin -my-2 flex min-w-0 flex-1 items-center overflow-x-auto px-1.5 py-2 md:overflow-visible md:px-0">
                                         {steps.map((step, stepIdx) => {
                                             const visual = visualForStep(step.id);
                                             const state = stepStateFor(step.index, currentIndex);
