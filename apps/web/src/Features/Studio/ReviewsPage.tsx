@@ -79,6 +79,8 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
     const video = safeHttpUrl(item.videoUrl);
     const blend = safeHttpUrl(item.blendUrl);
     const vault = safeHttpUrl(item.vaultUrl ?? null);
+    // captions are served by the platform API on this origin, so only accept that path shape
+    const captions = item.captionsUrl !== null && item.captionsUrl.startsWith("/api/v1/") ? item.captionsUrl : null;
     const isOwn = reviewerId !== null && item.contributor?.id === reviewerId;
     const hasContributorNotes = item.notes !== null && item.notes.trim().length > 0;
 
@@ -123,9 +125,11 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                 <div className="min-w-0 space-y-3">
                     {video !== null ? (
                         <div className="overflow-hidden rounded-lg border bg-black/20">
-                            {/* review uploads carry no caption track */}
+                            {/* captions are optional for submissions, so the track is conditional and the rule cannot see it */}
                             {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-                            <video src={video} controls preload="metadata" playsInline className="aspect-video w-full" />
+                            <video src={video} controls preload="metadata" playsInline className="aspect-video w-full">
+                                {captions !== null && <track kind="captions" src={captions} srcLang="en" label="English" default />}
+                            </video>
                         </div>
                     ) : (
                         <div className="bg-muted/30 text-muted-foreground flex aspect-video flex-col items-center justify-center gap-1 rounded-lg border px-4 text-center text-xs">

@@ -33,9 +33,11 @@ interface EntryMediaProps {
     readonly mediaKindHint?: "image" | "video" | null;
     readonly className?: string;
     readonly controls?: boolean;
+    /** Same-origin (API path or blob:) WebVTT captions for a video. */
+    readonly captionsUrl?: string | null;
 }
 
-export function EntryMedia({ url, title, mediaKindHint, className, controls = true }: EntryMediaProps): ReactNode {
+export function EntryMedia({ url, title, mediaKindHint, className, controls = true, captionsUrl = null }: EntryMediaProps): ReactNode {
     if (url === null) {
         return null;
     }
@@ -45,9 +47,13 @@ export function EntryMedia({ url, title, mediaKindHint, className, controls = tr
         return <img src={url} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={frame} />;
     }
     if (kind === "video") {
-        // community uploads carry no caption track
-        // eslint-disable-next-line jsx-a11y/media-has-caption
-        return <video src={url} controls={controls} preload="metadata" playsInline className={frame} aria-label={title} />;
+        // captions are optional for community uploads, so the track is conditional and the rule cannot see it
+        return (
+            // eslint-disable-next-line jsx-a11y/media-has-caption
+            <video src={url} controls={controls} preload="metadata" playsInline className={frame} aria-label={title}>
+                {captionsUrl !== null && <track kind="captions" src={captionsUrl} srcLang="en" label="English" default />}
+            </video>
+        );
     }
     return null;
 }

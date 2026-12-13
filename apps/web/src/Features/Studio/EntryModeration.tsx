@@ -214,6 +214,7 @@ export function ExamineEntryDialog({
                         <div className="overflow-hidden rounded-lg border bg-muted/20">
                             <EntryMedia
                                 url={entry.mediaUrl}
+                                captionsUrl={entry.captionsUrl}
                                 title={entry.title}
                                 className="max-h-96 border-0 object-contain"
                             />
@@ -386,7 +387,7 @@ function EntryCard({
 
                 {entry.mediaUrl !== null && (
                     <div className="overflow-hidden rounded-lg border bg-muted/20">
-                        <EntryMedia url={entry.mediaUrl} title={entry.title} className="border-0" />
+                        <EntryMedia url={entry.mediaUrl} captionsUrl={entry.captionsUrl} title={entry.title} className="border-0" />
                     </div>
                 )}
 

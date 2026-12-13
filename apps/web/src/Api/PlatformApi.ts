@@ -204,12 +204,14 @@ export interface EntryInput {
     readonly title: string;
     readonly description: string | null;
     readonly mediaKey: string | null;
+    readonly captionsKey?: string | null;
 }
 
 export interface UpdateEntryInput {
     readonly title?: string;
     readonly description?: string | null;
     readonly mediaKey?: string | null;
+    readonly captionsKey?: string | null;
 }
 
 export type UpdateShotInput = Partial<Omit<CreateShotInput, "seniorPriorityHours">>;
@@ -240,6 +242,7 @@ export interface ShotQuery extends PageQuery {
 export interface SubmitWorkInput {
     readonly videoKey?: string | null;
     readonly blendKey?: string | null;
+    readonly captionsKey?: string | null;
     readonly notes: string | null;
 }
 
@@ -350,6 +353,10 @@ export class PlatformApi {
     public async requestMediaUpload(contentType: MediaContentType, sizeBytes: number): Promise<PresignedUploadDto> {
         return (await request("/uploads/media", dataEnvelope(presignedUploadSchema), { method: "POST", body: { contentType, sizeBytes } }))
             .data;
+    }
+
+    public async requestCaptionsUpload(sizeBytes: number): Promise<PresignedUploadDto> {
+        return (await request("/uploads/captions", dataEnvelope(presignedUploadSchema), { method: "POST", body: { sizeBytes } })).data;
     }
 
     public async departments(): Promise<readonly DepartmentDto[]> {

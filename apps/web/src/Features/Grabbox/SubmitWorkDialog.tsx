@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    captionsContentType,
     deliverableContentTypes,
     DeliverableKind,
     fieldRules,
@@ -16,6 +17,7 @@ import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { uploadToStorage } from "@/Api/Uploads";
+import { CaptionsPicker } from "@/Components/Common/CaptionsPicker";
 import { FilePicker } from "@/Components/Common/FilePicker";
 import { RichTextInputField } from "@/Components/Common/FormField";
 import { Button } from "@/Components/Ui/button";
@@ -29,7 +31,11 @@ interface WorkDraft {
     readonly video: File | null;
     readonly blend: File | null;
     readonly notes: string;
+    readonly captions: File | null;
+    readonly captionsProblem: string | null;
 }
+
+const emptyDraft: WorkDraft = { video: null, blend: null, notes: "", captions: null, captionsProblem: null };
 
 function videoProblem(video: File | null): string | null {
     return video !== null && !deliverableContentTypes[DeliverableKind.Video].includes(video.type)
@@ -53,6 +59,9 @@ function validate(draft: WorkDraft): string | null {
     if (draft.video === null && draft.blend === null) {
         return "Attach a rendered video or a .blend file first.";
     }
+    if (draft.video !== null && draft.captionsProblem !== null) {
+        return draft.captionsProblem;
+    }
     return problemOf(fieldRules.workNotes, draft.notes);
 }
 
@@ -60,7 +69,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
     const formId = useId();
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState<WorkDraft>({ video: null, blend: null, notes: "" });
+    const [draft, setDraft] = useState<WorkDraft>(emptyDraft);
     const [progress, setProgress] = useState<{ readonly label: string; readonly value: number } | null>(null);
 
     const isRevision = shot.submissions[0]?.status === SubmissionStatus.RevisionRequested;
@@ -80,6 +89,19 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                 });
                 videoKey = videoUpload.key;
             }
+            let captionsKey: string | null = null;
+            if (input.video !== null && input.captions !== null) {
+                const captionsUpload = await platformApi.requestDeliverableUpload(shot.id, {
+                    kind: DeliverableKind.Captions,
+                    fileName: input.captions.name,
+                    contentType: captionsContentType,
+                    sizeBytes: input.captions.size
+                });
+                await uploadToStorage(captionsUpload, new Blob([input.captions], { type: captionsContentType }), (value) => {
+                    setProgress({ label: "Uploading captions", value });
+                });
+                captionsKey = captionsUpload.key;
+            }
             let blendKey: string | null = null;
             if (input.blend !== null) {
                 const blendUpload = await platformApi.requestDeliverableUpload(shot.id, {
@@ -97,6 +119,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
             return platformApi.submitWork(shot.id, {
                 videoKey,
                 blendKey,
+                captionsKey,
                 notes: notes.length === 0 ? null : notes
             });
         },
@@ -104,7 +127,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
             void queryClient.invalidateQueries({ queryKey: queryKeys.shot(shot.id) });
             void queryClient.invalidateQueries({ queryKey: queryKeys.shotsAll });
             toast.success(`Version ${submission.version} submitted for review.`);
-            setDraft({ video: null, blend: null, notes: "" });
+            setDraft(emptyDraft);
             setOpen(false);
         },
         onError: (error) => {
@@ -160,6 +183,17 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                             Accepted formats: H.264 MP4/MOV or VP9/AV1 WebM. Optional when submitting a .blend file.
                         </p>
                     </div>
+                    {draft.video !== null && (
+                        <CaptionsPicker
+                            id={`${formId}-captions`}
+                            file={draft.captions}
+                            problem={draft.captionsProblem}
+                            disabled={submit.isPending}
+                            onChange={(captions, captionsProblem) => {
+                                setDraft((current) => ({ ...current, captions, captionsProblem }));
+                            }}
+                        />
+                    )}
                     <div className="space-y-2">
                         <Label htmlFor={`${formId}-blend`}>Project file (.blend, optional)</Label>
                         <FilePicker
@@ -179,6 +213,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                     <RichTextInputField
                         id={`${formId}-notes`}
                         label="Notes for the reviewer (optional)"
+                        hint="If you attach a video, describe what happens in it for reviewers who can't see or hear it."
                         value={draft.notes}
                         rule={fieldRules.workNotes}
                         limit={textLimits.workNotes}
@@ -193,7 +228,7 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                             <Progress value={progress.value * 100} aria-label={progress.label} />
                         </div>
                     )}
-                    {problem !== null && (draft.video !== null || draft.blend !== null) && (
+                    {problem !== null && problem !== draft.captionsProblem && (draft.video !== null || draft.blend !== null) && (
                         <p role="status" className="text-destructive text-xs">
                             {problem}
                         </p>

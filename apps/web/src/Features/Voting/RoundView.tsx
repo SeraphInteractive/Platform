@@ -104,6 +104,7 @@ export function EntryDetailDialog({
                         <div className="overflow-hidden rounded-lg border bg-black/30">
                             <EntryMedia
                                 url={entry.mediaUrl}
+                                captionsUrl={entry.captionsUrl}
                                 title={entry.title}
                                 controls
                                 className="max-h-96 object-contain"

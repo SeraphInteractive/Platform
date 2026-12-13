@@ -161,7 +161,7 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                     )}
                                 </CardHeader>
                                 <CardContent className="space-y-3 min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
-                                    <EntryMedia url={entry.mediaUrl} title={entry.title} />
+                                    <EntryMedia url={entry.mediaUrl} captionsUrl={entry.captionsUrl} title={entry.title} />
                                     <Button
                                         size="sm"
                                         className="w-full"
