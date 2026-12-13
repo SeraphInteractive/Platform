@@ -191,11 +191,14 @@ export function AnnouncementPublisher(): ReactNode {
 
                         <div className="space-y-1.5">
                             <div className="flex items-center justify-between">
-                                <Label htmlFor="announcement-content">Message Content (Markdown)</Label>
+                                <Label id="announcement-content-label" htmlFor="announcement-content">
+                                    Message Content (Markdown)
+                                </Label>
                                 <span className="text-muted-foreground text-xs">{content.length} / 4000</span>
                             </div>
                             <RichTextField
                                 id="announcement-content"
+                                labelledBy="announcement-content-label"
                                 placeholder="Write announcement in standard markdown..."
                                 value={content}
                                 maxLength={4000}

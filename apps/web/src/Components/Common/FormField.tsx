@@ -21,7 +21,9 @@ interface FieldFrameProps {
 function FieldFrame({ id, label, length, limit, problem, hint, children }: FieldFrameProps): ReactNode {
     return (
         <div className="space-y-1.5">
-            <Label htmlFor={id}>{label}</Label>
+            <Label id={`${id}-label`} htmlFor={id}>
+                {label}
+            </Label>
             {children}
             <div className="flex justify-between gap-3 text-xs">
                 <p id={`${id}-message`} className={cn("min-w-0", problem === null ? "text-muted-foreground" : "text-destructive")}>
@@ -111,6 +113,8 @@ export function RichTextInputField({
         <FieldFrame id={id} label={label} length={value.length} limit={limit} problem={shown} hint={hint}>
             <RichTextField
                 id={id}
+                labelledBy={`${id}-label`}
+                describedBy={`${id}-message`}
                 value={value}
                 placeholder={placeholder}
                 disabled={disabled}
