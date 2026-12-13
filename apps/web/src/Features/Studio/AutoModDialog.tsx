@@ -107,6 +107,11 @@ export function AutoModDialog(): ReactNode {
                         onChange={(e) => setSearch(e.target.value)}
                         className="h-8 pl-8 text-xs"
                     />
+                    <span role="status" className="sr-only">
+                        {search.trim().length > 0 && !rulesQuery.isPending
+                            ? `${filteredRules.length} ${filteredRules.length === 1 ? "rule" : "rules"} found`
+                            : ""}
+                    </span>
                 </div>
 
                 <div

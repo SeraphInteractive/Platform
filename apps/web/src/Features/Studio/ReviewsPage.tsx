@@ -444,7 +444,7 @@ function ReviewLedger(): ReactNode {
                     <p className="text-muted-foreground text-sm">Full review history and supervisor feedback across task submissions</p>
                 </div>
                 {data !== undefined && (
-                    <span className="text-muted-foreground text-xs tabular-nums">
+                    <span role="status" className="text-muted-foreground text-xs tabular-nums">
                         {data.meta.total} {data.meta.total === 1 ? "record" : "records"}
                     </span>
                 )}
