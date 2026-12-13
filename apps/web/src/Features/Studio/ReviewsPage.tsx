@@ -315,7 +315,7 @@ function ReviewLedgerDetailDialog({ item }: { readonly item: ReviewQueueItemDto 
             <DialogTrigger asChild>
                 <Button variant="outline" size="sm">
                     <Eye className="size-3.5" />
-                    Details
+                    Details<span className="sr-only"> for {item.shot.shotCode}</span>
                 </Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-xl">

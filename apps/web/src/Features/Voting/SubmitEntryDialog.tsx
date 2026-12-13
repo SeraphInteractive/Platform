@@ -291,7 +291,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                         }}
                                     >
                                         <Trash2 className="size-3.5" />
-                                        Remove
+                                        Remove<span className="sr-only"> current media</span>
                                     </Button>
                                 </div>
                             )}
@@ -353,7 +353,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                             }}
                                         >
                                             <Trash2 className="size-3.5" />
-                                            Remove
+                                            Remove<span className="sr-only"> current captions</span>
                                         </Button>
                                     </div>
                                 )}
@@ -421,7 +421,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                         </div>
                                     )}
                                     <div className="space-y-1">
-                                        <h4 className="font-semibold leading-snug break-words">{previewTitle}</h4>
+                                        <h3 className="font-semibold leading-snug break-words">{previewTitle}</h3>
                                         {previewAuthor !== null && <UserChip user={previewAuthor} prefix="@" size="xs" />}
                                     </div>
                                     {previewDescription !== null ? (
