@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
-import { AlignLeft, AlignCenter, AlignRight, ChevronLeft, ChevronRight, ChevronDown, X } from "lucide-react";
+import React, { useRef, useEffect, useCallback, useId } from "react";
+import { AlignLeft, AlignCenter, AlignRight, ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
 
 export interface MarginSettings {
     left: number; // in inches, e.g. 2.5
@@ -28,8 +28,8 @@ const SPACING_OPTIONS = [
 ];
 
 export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdateMargins, totalWidthInches = 6.0 }: ArcMarginRulerProps) {
-    const [isSpacingDropdownOpen, setIsSpacingDropdownOpen] = useState(false);
     const rulerRef = useRef<HTMLDivElement>(null);
+    const spacingId = useId();
     const draggingDividerRef = useRef<"left" | "right" | null>(null);
     const startXRef = useRef<number>(0);
     const startLeftRef = useRef<number>(0);
@@ -139,74 +139,111 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
         <div className="relative w-full my-2 select-none z-[1001] animate-in fade-in duration-100">
             {/* Floating Top Toolbar Pill */}
             <div className="flex justify-center mb-1">
-                <div className="flex items-center gap-3 px-2 py-1 bg-[#1d1f21] border border-white/15 rounded-lg shadow-xl text-xs text-zinc-300">
+                <div
+                    role="group"
+                    aria-label={`Margins for ${elementType}`}
+                    className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-2 py-1 bg-[#1d1f21] border border-white/15 rounded-lg shadow-xl text-xs text-zinc-300 max-w-full"
+                >
                     {/* Alignment Segmented Control */}
-                    <div className="flex items-center bg-[#282830] p-0.5 rounded border border-white/10">
+                    <div
+                        role="group"
+                        aria-label="Alignment"
+                        className="flex items-center bg-[#282830] p-0.5 rounded border border-white/10"
+                    >
+                        {(
+                            [
+                                { value: "left", label: "Align Left", Icon: AlignLeft },
+                                { value: "center", label: "Align Center", Icon: AlignCenter },
+                                { value: "right", label: "Align Right", Icon: AlignRight }
+                            ] as const
+                        ).map(({ value, label, Icon }) => (
+                            <button
+                                key={value}
+                                type="button"
+                                title={label}
+                                aria-label={label}
+                                aria-pressed={margins.alignment === value}
+                                onClick={() => onUpdateMargins({ ...margins, alignment: value })}
+                                className={`flex items-center justify-center min-w-6 min-h-6 p-1 rounded transition-colors ${
+                                    margins.alignment === value ? "bg-[#6366f1] text-white" : "text-zinc-400 hover:text-white"
+                                }`}
+                            >
+                                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Spacing Above */}
+                    <div className="flex items-center gap-1.5 text-xs">
+                        <label htmlFor={spacingId} className="text-zinc-400">
+                            Spacing above
+                        </label>
+                        <select
+                            id={spacingId}
+                            value={String(margins.spacingBefore)}
+                            onChange={(e) => onUpdateMargins({ ...margins, spacingBefore: Number(e.target.value) })}
+                            className="min-h-6 px-1.5 py-0.5 bg-[#282830] border border-white/10 rounded hover:bg-[#32323c] text-zinc-200"
+                        >
+                            {SPACING_OPTIONS.map((opt) => (
+                                <option key={opt.label} value={String(opt.value)}>
+                                    {opt.label}
+                                </option>
+                            ))}
+                            {!SPACING_OPTIONS.some((opt) => opt.value === margins.spacingBefore) && (
+                                <option value={String(margins.spacingBefore)}>{currentSpacingLabel}</option>
+                            )}
+                        </select>
+                    </div>
+
+                    {/* numeric steppers: single-pointer and keyboard alternative to dragging the ruler handles */}
+                    <div role="group" aria-label="Left margin" className="flex items-center gap-1">
+                        <span className="text-zinc-400" aria-hidden="true">
+                            Left
+                        </span>
                         <button
                             type="button"
-                            title="Align Left"
-                            onClick={() => onUpdateMargins({ ...margins, alignment: "left" })}
-                            className={`p-1 rounded transition-colors ${
-                                margins.alignment === "left" ? "bg-[#6366f1] text-white" : "text-zinc-400 hover:text-white"
-                            }`}
+                            aria-label="Decrease left margin"
+                            onClick={() => handleNudgeLeft(-0.1)}
+                            className="flex items-center justify-center min-w-6 min-h-6 rounded hover:bg-white/10 text-zinc-300"
                         >
-                            <AlignLeft className="w-3.5 h-3.5" />
+                            <Minus className="w-3 h-3" aria-hidden="true" />
                         </button>
+                        <output className="tabular-nums text-zinc-200" aria-live="polite">
+                            {safeLeft.toFixed(2)}&quot;
+                        </output>
                         <button
                             type="button"
-                            title="Align Center"
-                            onClick={() => onUpdateMargins({ ...margins, alignment: "center" })}
-                            className={`p-1 rounded transition-colors ${
-                                margins.alignment === "center" ? "bg-[#6366f1] text-white" : "text-zinc-400 hover:text-white"
-                            }`}
+                            aria-label="Increase left margin"
+                            onClick={() => handleNudgeLeft(0.1)}
+                            className="flex items-center justify-center min-w-6 min-h-6 rounded hover:bg-white/10 text-zinc-300"
                         >
-                            <AlignCenter className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                            type="button"
-                            title="Align Right"
-                            onClick={() => onUpdateMargins({ ...margins, alignment: "right" })}
-                            className={`p-1 rounded transition-colors ${
-                                margins.alignment === "right" ? "bg-[#6366f1] text-white" : "text-zinc-400 hover:text-white"
-                            }`}
-                        >
-                            <AlignRight className="w-3.5 h-3.5" />
+                            <Plus className="w-3 h-3" aria-hidden="true" />
                         </button>
                     </div>
 
-                    {/* Spacing Above Dropdown */}
-                    <div className="relative flex items-center gap-1.5 text-xs">
-                        <span className="text-zinc-400">Spacing above</span>
+                    <div role="group" aria-label="Text width" className="flex items-center gap-1">
+                        <span className="text-zinc-400" aria-hidden="true">
+                            Width
+                        </span>
                         <button
                             type="button"
-                            onClick={() => setIsSpacingDropdownOpen((v) => !v)}
-                            className="flex items-center justify-between gap-1.5 px-2 py-0.5 bg-[#282830] border border-white/10 rounded hover:bg-[#32323c] text-zinc-200 min-w-[70px]"
+                            aria-label="Decrease text width"
+                            onClick={() => handleNudgeWidth(-0.1)}
+                            className="flex items-center justify-center min-w-6 min-h-6 rounded hover:bg-white/10 text-zinc-300"
                         >
-                            <span>{currentSpacingLabel}</span>
-                            <ChevronDown className="w-3 h-3 text-zinc-400 shrink-0" />
+                            <Minus className="w-3 h-3" aria-hidden="true" />
                         </button>
-
-                        {isSpacingDropdownOpen && (
-                            <div className="absolute top-full left-0 mt-1 w-32 bg-[#1d1f21] border border-white/15 rounded-lg shadow-2xl py-1 z-50">
-                                {SPACING_OPTIONS.map((opt) => (
-                                    <button
-                                        key={opt.label}
-                                        type="button"
-                                        onClick={() => {
-                                            onUpdateMargins({ ...margins, spacingBefore: opt.value });
-                                            setIsSpacingDropdownOpen(false);
-                                        }}
-                                        className={`flex items-center justify-between w-full px-2.5 py-1 text-left text-xs ${
-                                            margins.spacingBefore === opt.value
-                                                ? "bg-[#6366f1]/20 text-[#818cf8] font-medium"
-                                                : "text-zinc-300 hover:bg-[#282830]"
-                                        }`}
-                                    >
-                                        <span>{opt.label}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
+                        <output className="tabular-nums text-zinc-200" aria-live="polite">
+                            {safeWidth.toFixed(2)}&quot;
+                        </output>
+                        <button
+                            type="button"
+                            aria-label="Increase text width"
+                            onClick={() => handleNudgeWidth(0.1)}
+                            className="flex items-center justify-center min-w-6 min-h-6 rounded hover:bg-white/10 text-zinc-300"
+                        >
+                            <Plus className="w-3 h-3" aria-hidden="true" />
+                        </button>
                     </div>
 
                     {/* Close Margin Mode Button */}
@@ -214,9 +251,10 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
                         type="button"
                         onClick={onClose}
                         title="Close margin settings"
-                        className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+                        aria-label="Close margin settings"
+                        className="flex items-center justify-center min-w-6 min-h-6 p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
                     >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                 </div>
             </div>
@@ -224,6 +262,7 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
             {/* 3-Segment Visual Margin Banner */}
             <div
                 ref={rulerRef}
+                aria-hidden="true"
                 className="relative flex items-center h-7 w-full overflow-hidden rounded font-mono text-[11px] border border-white/10"
             >
                 {/* 1. Left Margin (Orange) */}
@@ -239,10 +278,11 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
                     {/* Nudge/Drag Right Handle */}
                     <button
                         type="button"
+                        tabIndex={-1}
                         title="Drag or nudge left margin"
                         onMouseDown={(e) => handleMouseDownDivider("left", e)}
                         onClick={() => handleNudgeLeft(0.1)}
-                        className="flex items-center justify-center w-4 h-4 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white shrink-0 cursor-ew-resize shadow"
+                        className="flex items-center justify-center w-6 h-6 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white shrink-0 cursor-ew-resize shadow"
                     >
                         <ChevronRight className="w-3 h-3" />
                     </button>
@@ -256,9 +296,10 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
                     {/* Contract Left Handle */}
                     <button
                         type="button"
+                        tabIndex={-1}
                         title="Decrease text block width"
                         onClick={() => handleNudgeWidth(-0.1)}
-                        className="flex items-center justify-center w-4 h-4 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white shrink-0 cursor-pointer shadow"
+                        className="flex items-center justify-center w-6 h-6 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white shrink-0 cursor-pointer shadow"
                     >
                         <ChevronLeft className="w-3 h-3" />
                     </button>
@@ -271,10 +312,11 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
                     {/* Expand Right Handle */}
                     <button
                         type="button"
+                        tabIndex={-1}
                         title="Increase text block width"
                         onMouseDown={(e) => handleMouseDownDivider("right", e)}
                         onClick={() => handleNudgeWidth(0.1)}
-                        className="flex items-center justify-center w-4 h-4 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white shrink-0 cursor-ew-resize shadow"
+                        className="flex items-center justify-center w-6 h-6 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white shrink-0 cursor-ew-resize shadow"
                     >
                         <ChevronRight className="w-3 h-3" />
                     </button>
@@ -288,9 +330,10 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
                     {/* Contract Right Handle */}
                     <button
                         type="button"
+                        tabIndex={-1}
                         title="Contract right margin"
                         onClick={() => handleNudgeRight(-0.1)}
-                        className="flex items-center justify-center w-4 h-4 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white shrink-0 cursor-pointer shadow"
+                        className="flex items-center justify-center w-6 h-6 rounded-full bg-[#ea580c] hover:bg-[#c2410c] text-white shrink-0 cursor-pointer shadow"
                     >
                         <ChevronLeft className="w-3 h-3" />
                     </button>
