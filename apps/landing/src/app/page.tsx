@@ -71,9 +71,9 @@ export default function LandingPage(): ReactNode {
                     </div>
                 </div>
 
-                {/* borderless slate ink fades softly into the bright cloud mist */}
+                {/* solid slate ink with a light halo, so contrast holds over any part of the sky (WCAG 1.4.3) */}
                 <div className="flex w-full justify-center px-4 pt-2.5 sm:px-8 sm:pt-3">
-                    <p className="text-balance bg-linear-to-b from-[#0e2138]/82 to-[#2a4c70]/68 bg-clip-text text-center text-[clamp(11px,2.15vw,13px)] font-semibold tracking-[0.12em] text-transparent uppercase drop-shadow-[0_0_12px_rgba(235,244,252,0.75)] sm:tracking-[0.28em]">
+                    <p className="text-balance text-center text-[clamp(11px,2.15vw,13px)] font-semibold tracking-[0.12em] text-[#0e2138] uppercase drop-shadow-[0_0_12px_rgba(235,244,252,0.75)] sm:tracking-[0.28em]">
                         A Community Centered Independent Motion Picture
                     </p>
                 </div>
