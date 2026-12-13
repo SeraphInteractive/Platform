@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StairwayLoader } from "@/components/StairwayLoader";
+
+export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound(): ReactNode {
     return (

@@ -874,7 +874,7 @@ export function ScriptDashboard() {
                 )}
 
                 {/* Center Main Stage */}
-                <main className="flex-1 bg-[#1a1c1f] overflow-y-auto px-8 py-6 space-y-6">
+                <main id="main" tabIndex={-1} className="flex-1 bg-[#1a1c1f] overflow-y-auto px-4 py-6 space-y-6 outline-none sm:px-8">
                     <div className="max-w-5xl w-full mx-auto space-y-6">
                         {/* Header Row: Title & Actions */}
                         <div className="flex items-center justify-between">

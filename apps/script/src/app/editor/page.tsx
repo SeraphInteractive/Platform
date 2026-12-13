@@ -113,6 +113,11 @@ function ScreenplayEditorContent() {
     const [insertImageOpen, setInsertImageOpen] = useState(false);
     const [isInviteOpen, setIsInviteOpen] = useState(false);
     const [scriptTitle, setScriptTitle] = useState("Untitled Screenplay");
+
+    // WCAG 2.4.2: name the tab after the open screenplay
+    useEffect(() => {
+        document.title = `${scriptTitle} · Studio · Project Stairway`;
+    }, [scriptTitle]);
     const [titlePageData, setTitlePageData] = useState<TitlePageData>(DEFAULT_TITLE_PAGE);
 
     const handleTogglePageTheme = useCallback(() => {
@@ -322,6 +327,9 @@ function ScreenplayEditorContent() {
         editorProps: {
             attributes: {
                 class: "screenplay-container focus:outline-none",
+                role: "textbox",
+                "aria-multiline": "true",
+                "aria-label": "Screenplay",
                 spellcheck: "true",
                 "data-gramm": "true",
                 "data-gramm_editor": "true",
@@ -1784,7 +1792,7 @@ function ScreenplayEditorContent() {
 
                 {/* Center Main Stage */}
                 {layoutMode === "outline" && !isFocusMode ? (
-                    <main className="flex-1 overflow-hidden">
+                    <main id="main" tabIndex={-1} className="flex-1 overflow-hidden outline-none">
                         <OutlineView
                             scriptId={scriptId || undefined}
                             onInsertBeatToScript={handleInsertBeat}
@@ -1797,7 +1805,7 @@ function ScreenplayEditorContent() {
                         />
                     </main>
                 ) : layoutMode === "beatboard" && !isFocusMode ? (
-                    <main className="flex-1 overflow-hidden">
+                    <main id="main" tabIndex={-1} className="flex-1 overflow-hidden outline-none">
                         <BeatBoard
                             scriptId={scriptId || undefined}
                             onInsertBeatToScript={handleInsertBeat}
@@ -1809,6 +1817,8 @@ function ScreenplayEditorContent() {
                         {/* Left half: Screenplay Canvas */}
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[#1a1c1f] border-r border-[#33353a]">
                             <main
+                                id="main"
+                                tabIndex={-1}
                                 onContextMenu={(e) => {
                                     // allow native context menu inside editor so spellcheck, extensions, and Grammarly show suggestions
                                     const isInsideEditor = (e.target as HTMLElement)?.closest(".ProseMirror");
@@ -2056,6 +2066,8 @@ function ScreenplayEditorContent() {
                     /* Script Full Mode */
                     <div className="flex-1 flex flex-col relative overflow-hidden bg-[#1a1c1f]">
                         <main
+                            id="main"
+                            tabIndex={-1}
                             onContextMenu={(e) => {
                                 // allow native context menu inside editor so spellcheck, extensions, and Grammarly show suggestions
                                 const isInsideEditor = (e.target as HTMLElement)?.closest(".ProseMirror");
