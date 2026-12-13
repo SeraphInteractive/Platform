@@ -69,7 +69,7 @@ function ActiveClaimBanner(): ReactNode {
 
 export function LoadingCards({ count = 4 }: { readonly count?: number }): ReactNode {
     return (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2" aria-busy="true" aria-label="Loading tasks">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2" role="status" aria-busy="true" aria-label="Loading tasks">
             {Array.from({ length: count }, (_, index) => (
                 <div key={index} className="bg-card flex flex-col overflow-hidden rounded-xl border">
                     <Skeleton className="aspect-video w-full rounded-none" />
@@ -312,7 +312,9 @@ export function GrabboxView(): ReactNode {
             <Toolbar
                 trailing={
                     shots.data === undefined ? undefined : (
-                        <span className="text-muted-foreground text-xs">{shots.data.meta.total} tasks</span>
+                        <span role="status" className="text-muted-foreground text-xs">
+                            {shots.data.meta.total} tasks
+                        </span>
                     )
                 }
             >

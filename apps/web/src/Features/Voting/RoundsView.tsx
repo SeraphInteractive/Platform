@@ -590,7 +590,7 @@ export function RoundsView(): ReactNode {
             <Toolbar
                 trailing={
                     rounds.data === undefined ? undefined : (
-                        <span className="text-muted-foreground text-xs shrink-0">
+                        <span role="status" className="text-muted-foreground text-xs shrink-0">
                             {displayedRounds.length} {displayedRounds.length === 1 ? "round" : "rounds"}
                         </span>
                     )

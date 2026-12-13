@@ -81,7 +81,7 @@ function PoolCard({
 
             <div className="flex flex-1 flex-col justify-center py-5">
                 {isPending ? (
-                    <div className="flex gap-3 overflow-hidden px-5" aria-busy="true" aria-label={`Loading ${title}`}>
+                    <div className="flex gap-3 overflow-hidden px-5" role="status" aria-busy="true" aria-label={`Loading ${title}`}>
                         <Skeleton className="h-[172px] w-[224px] shrink-0 rounded-md" />
                         <Skeleton className="h-[172px] w-[224px] shrink-0 rounded-md" />
                     </div>

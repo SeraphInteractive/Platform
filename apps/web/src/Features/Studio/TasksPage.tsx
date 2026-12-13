@@ -812,7 +812,9 @@ function TasksTable(): ReactNode {
             <Toolbar
                 trailing={
                     shots.data === undefined ? undefined : (
-                        <span className="text-muted-foreground text-xs">{shots.data.meta.total} tasks</span>
+                        <span role="status" className="text-muted-foreground text-xs">
+                            {shots.data.meta.total} tasks
+                        </span>
                     )
                 }
             >

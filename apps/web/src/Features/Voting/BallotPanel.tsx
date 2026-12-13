@@ -177,7 +177,7 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                 })}
             </ul>
             <div className="bg-background/95 sticky bottom-0 flex items-center justify-between gap-3 border-t py-3">
-                <span className="text-muted-foreground text-xs">
+                <span role="status" className="text-muted-foreground text-xs">
                     {picks.length}/{required} selected{savedPicks !== null && " · you have already voted"}
                 </span>
                 <Button
