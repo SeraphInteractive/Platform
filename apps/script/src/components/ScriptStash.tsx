@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { Archive, Pin, PinOff, Plus, Trash2, CornerDownLeft, Copy, Check, Search, X } from "lucide-react";
+import { useConfirm } from "@/components/Dialog";
+import { announce } from "@/lib/a11y";
 
 export interface StashItem {
     id: string;
@@ -29,6 +31,8 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
     const [newTitle, setNewTitle] = useState("");
     const [newText, setNewText] = useState("");
     const [copiedId, setCopiedId] = useState<string | null>(null);
+    const { confirm, confirmDialog } = useConfirm();
+    const baseId = useId();
 
     if (!isOpen && !isPinned) {
         return null;
@@ -42,8 +46,9 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
 
     const handleCopy = (id: string, text: string) => {
         if (typeof navigator !== "undefined" && navigator.clipboard) {
-            navigator.clipboard.writeText(text);
+            void navigator.clipboard.writeText(text);
             setCopiedId(id);
+            announce("Stash text copied to clipboard");
             setTimeout(() => setCopiedId(null), 1500);
         }
     };
@@ -55,35 +60,71 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
         setNewTitle("");
         setNewText("");
         setIsAddingNote(false);
+        announce("Note saved to the Stash");
+    };
+
+    const handleDelete = async (item: StashItem) => {
+        const ok = await confirm({
+            title: "Delete from the Stash?",
+            message: `"${item.title}" will be deleted permanently.`,
+            confirmLabel: "Delete",
+            destructive: true
+        });
+        if (!ok) return;
+        onDelete(item.id);
+        announce(`"${item.title}" deleted from the Stash`);
     };
 
     return (
-        <aside className="no-print w-80 bg-[#12141a] border-l border-[#262933] flex flex-col h-[calc(100vh-46px)] shrink-0 select-none z-20">
+        <aside
+            aria-labelledby={`${baseId}-title`}
+            onKeyDown={(e) => {
+                if (e.key === "Escape" && !isPinned) {
+                    e.stopPropagation();
+                    onClose();
+                }
+            }}
+            className="no-print fixed inset-y-0 right-0 z-40 w-full max-w-80 md:static md:z-20 md:w-80 bg-[#12141a] border-l border-[#262933] flex flex-col h-full md:h-[calc(100vh-46px)] shrink-0 select-none"
+        >
             {/* Header */}
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-[#262933] bg-[#0e1015]">
                 <div className="flex items-center gap-2">
-                    <Archive className="w-4 h-4 text-blue-400" />
-                    <span className="font-semibold text-xs text-slate-100 tracking-wide uppercase">The Stash</span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#1e222d] text-[10px] font-mono text-slate-400">{items.length}</span>
+                    <Archive className="w-4 h-4 text-blue-400" aria-hidden="true" />
+                    <h2 id={`${baseId}-title`} className="font-semibold text-xs text-slate-100 tracking-wide uppercase">
+                        The Stash
+                    </h2>
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#1e222d] text-[10px] font-mono text-slate-400">
+                        {items.length}
+                        <span className="sr-only"> items</span>
+                    </span>
                 </div>
 
                 <div className="flex items-center gap-1">
                     <button
+                        type="button"
                         onClick={onTogglePin}
-                        className={`p-1 rounded transition-colors ${
+                        aria-pressed={isPinned}
+                        aria-label="Pin Stash sidebar"
+                        className={`flex items-center justify-center min-w-6 min-h-6 p-1 rounded transition-colors ${
                             isPinned ? "bg-blue-600/20 text-blue-400" : "text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26]"
                         }`}
                         title={isPinned ? "Unpin Stash sidebar" : "Pin Stash sidebar"}
                     >
-                        {isPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+                        {isPinned ? (
+                            <Pin className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                            <PinOff className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
                     </button>
                     {!isPinned && (
                         <button
+                            type="button"
                             onClick={onClose}
-                            className="p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26] rounded transition-colors"
+                            className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26] rounded transition-colors"
                             title="Close Stash"
+                            aria-label="Close Stash"
                         >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                     )}
                 </div>
@@ -93,35 +134,55 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
             <div className="p-2.5 border-b border-[#262933] space-y-2 bg-[#12141a]">
                 <div className="flex items-center gap-1.5">
                     <div className="relative flex-1">
-                        <Search className="w-3 h-3 text-slate-400 absolute left-2 top-2" />
+                        <Search className="w-3 h-3 text-slate-400 absolute left-2 top-2" aria-hidden="true" />
                         <input
-                            type="text"
+                            type="search"
+                            aria-label="Search stashed cuts"
                             placeholder="Search stashed cuts..."
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
-                            className="w-full bg-[#0e1015] border border-[#262933] rounded px-2 py-1 pl-6 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 font-mono"
+                            className="w-full bg-[#0e1015] border border-[#262933] rounded px-2 py-1 pl-6 text-[11px] text-slate-200 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-mono"
                         />
                     </div>
                     <button
+                        type="button"
                         onClick={() => setIsAddingNote(!isAddingNote)}
-                        className="p-1.5 bg-[#1e222d] hover:bg-[#282d3d] border border-[#262933] rounded text-slate-300 hover:text-white transition-colors"
+                        aria-expanded={isAddingNote}
+                        aria-controls={`${baseId}-note-form`}
+                        aria-label="Add scratch note"
+                        className="flex items-center justify-center min-w-6 min-h-6 p-1.5 bg-[#1e222d] hover:bg-[#282d3d] border border-[#262933] rounded text-slate-300 hover:text-white transition-colors"
                         title="Add scratch note"
                     >
-                        <Plus className="w-3.5 h-3.5 text-blue-400" />
+                        <Plus className="w-3.5 h-3.5 text-blue-400" aria-hidden="true" />
                     </button>
                 </div>
 
                 {/* Manual note creator */}
                 {isAddingNote && (
-                    <form onSubmit={handleCreateNote} className="p-2 bg-[#0e1015] border border-[#262933] rounded space-y-2">
+                    <form
+                        id={`${baseId}-note-form`}
+                        aria-label="New scratch note"
+                        onSubmit={handleCreateNote}
+                        className="p-2 bg-[#0e1015] border border-[#262933] rounded space-y-2"
+                    >
+                        <label htmlFor={`${baseId}-note-title`} className="sr-only">
+                            Note title
+                        </label>
                         <input
+                            id={`${baseId}-note-title`}
                             type="text"
+                            autoFocus
                             placeholder="Note title (e.g. Alt Ending, Dialogue Idea)"
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
                             className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
                         />
+                        <label htmlFor={`${baseId}-note-text`} className="sr-only">
+                            Note text (required)
+                        </label>
                         <textarea
+                            id={`${baseId}-note-text`}
+                            required
                             placeholder="Write cut prose or alternate dialogue..."
                             value={newText}
                             onChange={(e) => setNewText(e.target.value)}
@@ -151,7 +212,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
             <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
                 {filteredItems.length === 0 ? (
                     <div className="py-12 text-center text-slate-400 text-xs px-4">
-                        <Archive className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
+                        <Archive className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" aria-hidden="true" />
                         <p className="font-semibold text-slate-400">Your Stash is empty</p>
                         <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
                             Cut dialogue or scenes without losing them permanently. Highlight any text and press{" "}
@@ -163,8 +224,9 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                     </div>
                 ) : (
                     filteredItems.map((item) => (
-                        <div
+                        <article
                             key={item.id}
+                            aria-label={item.title}
                             className="group p-2.5 bg-[#161820] hover:bg-[#1a1d26] border border-[#262933] hover:border-[#383d4e] rounded transition-all shadow-xs"
                         >
                             <div className="flex items-center justify-between gap-1 mb-1.5">
@@ -187,22 +249,26 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
 
                                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity">
                                     <button
+                                        type="button"
                                         onClick={() => handleCopy(item.id, item.text)}
-                                        className="p-1 hover:bg-[#282d3d] rounded text-slate-400 hover:text-slate-200"
+                                        className="flex items-center justify-center min-w-6 min-h-6 p-1 hover:bg-[#282d3d] rounded text-slate-400 hover:text-slate-200"
                                         title="Copy text"
+                                        aria-label={`Copy text of ${item.title}`}
                                     >
                                         {copiedId === item.id ? (
-                                            <Check className="w-3 h-3 text-emerald-400" />
+                                            <Check className="w-3 h-3 text-emerald-400" aria-hidden="true" />
                                         ) : (
-                                            <Copy className="w-3 h-3" />
+                                            <Copy className="w-3 h-3" aria-hidden="true" />
                                         )}
                                     </button>
                                     <button
-                                        onClick={() => onDelete(item.id)}
-                                        className="p-1 hover:bg-red-500/10 rounded text-slate-400 hover:text-red-400"
+                                        type="button"
+                                        onClick={() => void handleDelete(item)}
+                                        className="flex items-center justify-center min-w-6 min-h-6 p-1 hover:bg-red-500/10 rounded text-slate-400 hover:text-red-400"
                                         title="Delete permanently"
+                                        aria-label={`Delete ${item.title} permanently`}
                                     >
-                                        <Trash2 className="w-3 h-3" />
+                                        <Trash2 className="w-3 h-3" aria-hidden="true" />
                                     </button>
                                 </div>
                             </div>
@@ -217,18 +283,21 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                             <div className="mt-2 pt-2 border-t border-[#20242f] flex items-center justify-between text-[10px] text-slate-400">
                                 <span>{item.createdAt}</span>
                                 <button
+                                    type="button"
                                     onClick={() => onRestore(item)}
-                                    className="flex items-center gap-1 px-2 py-0.5 bg-[#1e222d] hover:bg-blue-600 text-slate-300 hover:text-white rounded border border-[#282d3d] hover:border-blue-500 transition-colors font-medium"
+                                    aria-label={`Insert ${item.title} at cursor`}
+                                    className="flex items-center gap-1 min-h-6 px-2 py-0.5 bg-[#1e222d] hover:bg-blue-600 text-slate-300 hover:text-white rounded border border-[#282d3d] hover:border-blue-500 transition-colors font-medium"
                                     title="Insert back into script at cursor position"
                                 >
-                                    <CornerDownLeft className="w-3 h-3" />
+                                    <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
                                     <span>Insert at Cursor</span>
                                 </button>
                             </div>
-                        </div>
+                        </article>
                     ))
                 )}
             </div>
+            {confirmDialog}
         </aside>
     );
 }
