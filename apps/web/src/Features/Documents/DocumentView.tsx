@@ -166,6 +166,7 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
         <>
             {isGuidelines ? (
                 <div className="relative mb-6 flex flex-col items-center justify-center pt-2">
+                    <h1 className="sr-only">{data.title}</h1>
                     {hasAtLeast(user, Role.Admin) && (
                         <div className="absolute right-0 top-0">
                             <Button asChild size="sm" variant="outline">
@@ -176,12 +177,7 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
                             </Button>
                         </div>
                     )}
-                    <Image
-                        src={bannerImage}
-                        alt="Project Stairway"
-                        priority
-                        className="h-auto w-full max-w-md sm:max-w-lg md:max-w-2xl select-none"
-                    />
+                    <Image src={bannerImage} alt="" priority className="h-auto w-full max-w-md sm:max-w-lg md:max-w-2xl select-none" />
                 </div>
             ) : (
                 <PageHeader

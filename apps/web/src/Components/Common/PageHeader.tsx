@@ -12,7 +12,7 @@ export function PageHeader({ title, eyebrow, description, actions }: PageHeaderP
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-0.5">
                 {eyebrow !== undefined && <p className="text-muted-foreground text-xs tracking-wider uppercase">{eyebrow}</p>}
-                <h1 className="truncate text-lg font-semibold">{title}</h1>
+                <h1 className="text-lg font-semibold break-words">{title}</h1>
                 {description !== undefined && <div className="text-muted-foreground text-[13px]">{description}</div>}
             </div>
             {actions !== undefined && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
