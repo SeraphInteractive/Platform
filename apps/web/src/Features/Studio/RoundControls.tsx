@@ -601,6 +601,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
                         <Button size={size} variant="outline" disabled={busy}>
                             <Pencil />
                             Edit
+                            <span className="sr-only"> {round.title}</span>
                         </Button>
                     }
                 />
@@ -717,6 +718,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
                     }}
                 >
                     Delete
+                    <span className="sr-only"> {round.title}</span>
                 </ConfirmButton>
             )}
         </div>

@@ -338,6 +338,7 @@ function HubRow({ hub, categories }: { readonly hub: TicketHubDto; readonly cate
                         onConfirm={() => remove.mutate()}
                     >
                         Delete
+                        <span className="sr-only"> {hub.name}</span>
                     </ConfirmButton>
                 </div>
             </TableCell>
@@ -653,6 +654,7 @@ function CategoryCard({ category }: { readonly category: TicketCategoryDto }): R
                             <Button size="sm" variant="outline">
                                 <Pencil />
                                 Edit
+                                <span className="sr-only"> {category.name}</span>
                             </Button>
                         }
                     />
@@ -668,6 +670,7 @@ function CategoryCard({ category }: { readonly category: TicketCategoryDto }): R
                         onConfirm={() => remove.mutate()}
                     >
                         Delete
+                        <span className="sr-only"> {category.name}</span>
                     </ConfirmButton>
                 </div>
             </div>

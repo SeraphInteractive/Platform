@@ -85,6 +85,7 @@ function EditEntryDialog({ roundId, entry }: { readonly roundId: string; readonl
                 <Button size="xs" variant="ghost">
                     <Pencil className="size-3.5" />
                     Edit
+                    <span className="sr-only"> {entry.title}</span>
                 </Button>
             </DialogTrigger>
             <DialogContent>
@@ -245,6 +246,7 @@ export function ExamineEntryDialog({
                                 }}
                             >
                                 Delete
+                                <span className="sr-only"> {entry.title}</span>
                             </ConfirmButton>
                         )}
                         {isAdmin && entry.isQuarantined && (
@@ -273,6 +275,7 @@ export function ExamineEntryDialog({
                                 }}
                             >
                                 Reject
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                         {canReview && entry.status !== EntryStatus.Approved && (
@@ -284,6 +287,7 @@ export function ExamineEntryDialog({
                                 }}
                             >
                                 Approve
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                     </div>
@@ -421,6 +425,7 @@ function EntryCard({
                             }}
                         >
                             Delete
+                            <span className="sr-only"> {entry.title}</span>
                         </ConfirmButton>
                     )}
                 </div>
@@ -436,6 +441,7 @@ function EntryCard({
                                 }}
                             >
                                 Reject
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                         {canReview && entry.status !== EntryStatus.Approved && (
@@ -447,6 +453,7 @@ function EntryCard({
                                 }}
                             >
                                 Approve
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                     </div>
