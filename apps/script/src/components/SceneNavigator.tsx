@@ -155,7 +155,7 @@ export function SceneNavigator({
                                             </span>
                                         </button>
 
-                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 ml-1.5">
+                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 ml-1.5">
                                             {onMoveSceneUp && idx > 0 && (
                                                 <button
                                                     onClick={(e) => {

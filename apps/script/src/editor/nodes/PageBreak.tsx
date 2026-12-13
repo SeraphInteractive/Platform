@@ -63,7 +63,7 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
 
                         <button
                             onClick={handleDelete}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
+                            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 text-slate-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
                             title="Remove Page Break"
                         >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -97,7 +97,7 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
 
                 <button
                     onClick={handleDelete}
-                    className="opacity-0 group-hover:opacity-100 absolute right-6 p-1 text-zinc-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
+                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 absolute right-6 p-1 text-zinc-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
                     title="Remove Page Break"
                 >
                     <Trash2 className="w-3.5 h-3.5" />

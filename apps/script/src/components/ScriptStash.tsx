@@ -185,7 +185,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                                     <span className="text-[11px] font-medium text-slate-200 truncate">{item.title}</span>
                                 </div>
 
-                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity">
                                     <button
                                         onClick={() => handleCopy(item.id, item.text)}
                                         className="p-1 hover:bg-[#282d3d] rounded text-slate-400 hover:text-slate-200"

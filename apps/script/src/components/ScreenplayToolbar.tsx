@@ -106,7 +106,7 @@ export function ScreenplayToolbar({
 
     if (isFocusMode) {
         return (
-            <div className="no-print fixed top-3 right-5 z-40 opacity-20 hover:opacity-100 transition-opacity select-none">
+            <div className="no-print fixed top-3 right-5 z-40 opacity-20 hover:opacity-100 focus-within:opacity-100 transition-opacity select-none">
                 <button
                     onClick={() => setIsFocusMode(false)}
                     className="p-1.5 bg-[#16171a] hover:bg-[#25262a] border border-[#33353a] rounded-full text-zinc-300 shadow-xl"

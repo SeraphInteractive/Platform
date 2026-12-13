@@ -74,7 +74,11 @@ export function InsertImageDialog({ isOpen, onClose, onInsert }: InsertImageDial
                         <ImagePlus className="w-4 h-4 text-blue-400" />
                         <h3 className="text-xs font-semibold text-slate-100 uppercase tracking-wide">Embed Storyboard Still</h3>
                     </div>
-                    <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26] rounded">
+                    <button
+                        aria-label="Close"
+                        onClick={onClose}
+                        className="p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26] rounded"
+                    >
                         <X className="w-4 h-4" />
                     </button>
                 </div>

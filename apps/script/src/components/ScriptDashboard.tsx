@@ -831,7 +831,7 @@ export function ScriptDashboard() {
 
                                                     <div
                                                         onClick={(e) => e.stopPropagation()}
-                                                        className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity pointer-events-auto"
+                                                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 flex items-center gap-1 transition-opacity pointer-events-auto"
                                                     >
                                                         <button
                                                             onClick={(e) => {
@@ -925,7 +925,11 @@ export function ScriptDashboard() {
                                 className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none"
                             />
                             {searchQuery && (
-                                <button onClick={() => setSearchQuery("")} className="p-0.5 text-zinc-400 hover:text-zinc-200 rounded-full">
+                                <button
+                                    aria-label="Clear search"
+                                    onClick={() => setSearchQuery("")}
+                                    className="p-0.5 text-zinc-400 hover:text-zinc-200 rounded-full"
+                                >
                                     <X className="w-3.5 h-3.5" />
                                 </button>
                             )}
@@ -1064,6 +1068,7 @@ export function ScriptDashboard() {
 
                                                         <div className="relative">
                                                             <button
+                                                                aria-label="More actions"
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     setShelfMenuOpenId(shelfMenuOpenId === shelf.id ? null : shelf.id);
@@ -1151,6 +1156,7 @@ export function ScriptDashboard() {
                                                                             </div>
                                                                             <div onClick={(e) => e.stopPropagation()}>
                                                                                 <button
+                                                                                    aria-label="More actions"
                                                                                     onClick={() =>
                                                                                         setMenuOpenId(
                                                                                             menuOpenId === script.id ? null : script.id
@@ -1299,6 +1305,7 @@ export function ScriptDashboard() {
 
                                                                         <div onClick={(e) => e.stopPropagation()} className="relative">
                                                                             <button
+                                                                                aria-label="More actions"
                                                                                 onClick={() =>
                                                                                     setMenuOpenId(
                                                                                         menuOpenId === script.id ? null : script.id
@@ -1478,6 +1485,7 @@ export function ScriptDashboard() {
                                                                             </div>
                                                                             <div onClick={(e) => e.stopPropagation()}>
                                                                                 <button
+                                                                                    aria-label="More actions"
                                                                                     onClick={() =>
                                                                                         setMenuOpenId(
                                                                                             menuOpenId === script.id ? null : script.id
@@ -1626,6 +1634,7 @@ export function ScriptDashboard() {
 
                                                                         <div onClick={(e) => e.stopPropagation()} className="relative">
                                                                             <button
+                                                                                aria-label="More actions"
                                                                                 onClick={() =>
                                                                                     setMenuOpenId(
                                                                                         menuOpenId === script.id ? null : script.id
@@ -1760,7 +1769,11 @@ export function ScriptDashboard() {
                     <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">New Screenplay</h3>
-                            <button onClick={() => setIsCreateOpen(false)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
+                            <button
+                                aria-label="Close"
+                                onClick={() => setIsCreateOpen(false)}
+                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                            >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1821,6 +1834,7 @@ export function ScriptDashboard() {
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Create Shelf</h3>
                             <button
+                                aria-label="Close"
                                 onClick={() => setIsCreateShelfOpen(false)}
                                 className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
                             >
@@ -1867,7 +1881,11 @@ export function ScriptDashboard() {
                     <div className="w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Shelf</h3>
-                            <button onClick={() => setRenamingShelf(null)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
+                            <button
+                                aria-label="Close"
+                                onClick={() => setRenamingShelf(null)}
+                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                            >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1912,7 +1930,11 @@ export function ScriptDashboard() {
                                 <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Move to Shelf</h3>
                                 <p className="text-xs text-zinc-400 truncate max-w-[300px] mt-0.5">{movingScript.title}</p>
                             </div>
-                            <button onClick={() => setMovingScript(null)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
+                            <button
+                                aria-label="Close"
+                                onClick={() => setMovingScript(null)}
+                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                            >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1970,7 +1992,11 @@ export function ScriptDashboard() {
                     <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Screenplay</h3>
-                            <button onClick={() => setRenamingScript(null)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
+                            <button
+                                aria-label="Close"
+                                onClick={() => setRenamingScript(null)}
+                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                            >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>

@@ -296,7 +296,11 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                             autoFocus
                                             className="w-full px-2 py-0.5 text-xs bg-[#0e1017] border border-[#2a2e3f] rounded text-slate-100 font-semibold focus:outline-none"
                                         />
-                                        <button onClick={() => saveEditColumn(column.id)} className="p-1 text-slate-300 hover:text-white">
+                                        <button
+                                            aria-label="Save column title"
+                                            onClick={() => saveEditColumn(column.id)}
+                                            className="p-1 text-slate-300 hover:text-white"
+                                        >
                                             <Check className="w-3 h-3" />
                                         </button>
                                     </div>
@@ -464,7 +468,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             )}
                                                             <button
                                                                 onClick={() => deleteCard(column.id, card.id)}
-                                                                className="p-1 text-slate-400 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 rounded ml-1"
+                                                                className="p-1 text-slate-400 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 rounded ml-1"
                                                                 title="Delete beat"
                                                             >
                                                                 <Trash2 className="w-3 h-3" />

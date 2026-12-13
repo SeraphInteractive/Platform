@@ -272,7 +272,7 @@ export function CommandPalette({
                         placeholder="Type a command or scene name (e.g. Scene 2, Export FDX, Dialogue)..."
                         className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none"
                     />
-                    <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200 rounded">
+                    <button aria-label="Close" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200 rounded">
                         <X className="w-4 h-4" />
                     </button>
                 </div>
