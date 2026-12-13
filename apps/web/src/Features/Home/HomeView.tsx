@@ -166,7 +166,7 @@ function ShotPreviewTile({
                         </div>
                         <span className="text-muted-foreground truncate text-[11px]">{shotTypeLabels[shot.shotType]}</span>
                     </div>
-                    <p className="truncate text-sm font-medium text-foreground">{shot.title}</p>
+                    <h3 className="truncate text-sm font-medium text-foreground">{shot.title}</h3>
                 </div>
                 <p className="text-muted-foreground text-[11px]">
                     {difficultyLabels[shot.difficultyTier]} · {pluralize(shot.tierDays, "day")}
@@ -215,7 +215,7 @@ function RoundPreviewTile({
                     <RoundStatusBadge status={round.status} />
                     <span className="text-muted-foreground truncate font-mono text-[10px]">{pollTypeLabels[round.pollType]}</span>
                 </div>
-                <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{round.title}</p>
+                <h3 className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{round.title}</h3>
             </div>
             <div className="text-muted-foreground border-t border-border/60 pt-2.5 text-[11px]">{roundScheduleNode(round)}</div>
         </Link>

@@ -171,7 +171,7 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
 
                 {timeouts.length > 0 && (
                     <div className="space-y-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent timeouts</h4>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent timeouts</h3>
                         <div className="divide-y rounded-md border bg-card text-xs">
                             {timeouts.map((t) => (
                                 <div key={t.id} className="flex items-center justify-between p-3">
@@ -194,7 +194,7 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
 
                 {infractions.length > 0 ? (
                     <div className="space-y-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Infraction history</h4>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Infraction history</h3>
                         <div className="divide-y rounded-md border bg-card text-xs">
                             {infractions.map((item) => (
                                 <div key={item.id} className="space-y-1 p-3">
@@ -302,7 +302,7 @@ function TasksSection({ user }: { readonly user: UserDto }): ReactNode {
 
                 {pastShots.length > 0 && (
                     <div className="space-y-2 pt-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past & submitted tasks</h4>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past & submitted tasks</h3>
                         <ul className="divide-y rounded-lg border bg-card overflow-hidden">
                             {pastShots.map((shot) => (
                                 <ShotRow key={shot.id} shot={shot} />
@@ -437,7 +437,9 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
                                     <CountdownTimer targetDate={round.opensAt} prefix="Opens in" />
                                 )}
                             </div>
-                            <CardTitle className="line-clamp-1 text-base font-semibold mt-2">{round.title}</CardTitle>
+                            <CardTitle level={3} className="line-clamp-1 text-base font-semibold mt-2">
+                                {round.title}
+                            </CardTitle>
                             <CardDescription className="text-xs">{pollTypeLabels[round.pollType]}</CardDescription>
                         </CardHeader>
                         <CardContent className="pt-0">

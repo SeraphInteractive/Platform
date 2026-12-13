@@ -266,9 +266,9 @@ export function AnnouncementPublisher(): ReactNode {
                             )}
 
                             <div className="rounded border-l-4 border-[#3498db] bg-neutral-900/90 p-3.5 space-y-2">
-                                <h4 className="text-sm font-semibold text-white">
+                                <h3 className="text-sm font-semibold text-white">
                                     {title.trim().length > 0 ? title : "Announcement Title"}
-                                </h4>
+                                </h3>
                                 <div className="text-xs text-neutral-300 leading-relaxed">
                                     {content.trim().length > 0 ? (
                                         <MarkdownText>{content}</MarkdownText>

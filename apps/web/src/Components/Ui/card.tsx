@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Heading, type HeadingLevel } from "@/Components/Common/Heading";
 import { cn } from "@/Lib/Utils";
 
 function Card({ className, ...props }: React.ComponentProps<"div">) {
@@ -27,14 +28,12 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
     );
 }
 
-function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
-    return (
-        <div
-            data-slot="card-title"
-            className={cn("leading-none font-semibold min-w-0 break-words [overflow-wrap:anywhere]", className)}
-            {...props}
-        />
-    );
+function CardTitle({ className, level, ...props }: React.ComponentProps<"div"> & { readonly level?: HeadingLevel }) {
+    const classes = cn("leading-none font-semibold min-w-0 break-words [overflow-wrap:anywhere]", className);
+    if (level !== undefined) {
+        return <Heading level={level} data-slot="card-title" className={classes} {...props} />;
+    }
+    return <div data-slot="card-title" className={classes} {...props} />;
 }
 
 function CardDescription({ className, ...props }: React.ComponentProps<"div">) {

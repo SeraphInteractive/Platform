@@ -157,9 +157,9 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
                     </span>
                 </div>
 
-                <h3 className="line-clamp-2 text-lg font-semibold leading-snug group-hover:text-primary transition-colors sm:text-xl">
+                <h2 className="line-clamp-2 text-lg font-semibold leading-snug group-hover:text-primary transition-colors sm:text-xl">
                     {shot.title}
-                </h3>
+                </h2>
 
                 {shot.description !== null && (
                     <MarkdownText compact disableLinks className="line-clamp-3 text-xs sm:text-sm text-muted-foreground leading-relaxed">

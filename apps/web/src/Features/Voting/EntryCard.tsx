@@ -3,6 +3,7 @@
 import type { EntryStatus, UserSummaryDto } from "@platform/contracts";
 import { Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
+import { Heading, type HeadingLevel } from "@/Components/Common/Heading";
 import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { EntryStatusBadge } from "@/Components/Common/StatusBadge";
@@ -24,6 +25,8 @@ export interface EntryCardProps {
     readonly onClick?: () => void;
     readonly headerSlot?: ReactNode;
     readonly footerSlot?: ReactNode;
+    /** Level of the title heading: one below the heading this card sits under. */
+    readonly headingLevel?: HeadingLevel;
 }
 
 export function EntryCard({
@@ -38,6 +41,7 @@ export function EntryCard({
     badgeLabel,
     onClick,
     headerSlot,
+    headingLevel = 3,
     footerSlot
 }: EntryCardProps): ReactNode {
     const authorAvatar = author?.avatarUrl ? safeHttpUrl(author.avatarUrl) : null;
@@ -46,7 +50,7 @@ export function EntryCard({
     return (
         <article
             className={cn(
-                "group bg-card text-card-foreground hover:border-primary/50 relative flex flex-col overflow-hidden rounded-xl border shadow-xs transition-all duration-200 hover:shadow-md has-[h3>button:focus-visible]:ring-ring has-[h3>button:focus-visible]:ring-2",
+                "group bg-card text-card-foreground hover:border-primary/50 relative flex flex-col overflow-hidden rounded-xl border shadow-xs transition-all duration-200 hover:shadow-md has-[[data-card-open]:focus-visible]:ring-ring has-[[data-card-open]:focus-visible]:ring-2",
                 isMyEntry && "border-primary/30 bg-primary/[0.02]"
             )}
         >
@@ -79,11 +83,15 @@ export function EntryCard({
 
             <div className="flex flex-1 flex-col gap-2 p-3.5">
                 {headerSlot}
-                <h3 className="group-hover:text-primary line-clamp-2 text-sm font-semibold leading-snug transition-colors">
+                <Heading
+                    level={headingLevel}
+                    className="group-hover:text-primary line-clamp-2 text-sm font-semibold leading-snug transition-colors"
+                >
                     {onClick !== undefined ? (
                         <button
                             type="button"
                             onClick={onClick}
+                            data-card-open
                             className="text-left focus-visible:outline-none after:absolute after:inset-0 after:content-['']"
                         >
                             {title}
@@ -91,7 +99,7 @@ export function EntryCard({
                     ) : (
                         title
                     )}
-                </h3>
+                </Heading>
 
                 {description !== null && description.trim().length > 0 && (
                     <MarkdownText compact disableLinks className="text-muted-foreground text-xs leading-relaxed">

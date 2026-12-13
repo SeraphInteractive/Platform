@@ -74,7 +74,9 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
             {round.pollType === PollType.RankedChoice && (
                 <Card>
                     <CardHeader>
-                        <CardTitle className="text-sm">Your ranking</CardTitle>
+                        <CardTitle level={2} className="text-sm">
+                            Your ranking
+                        </CardTitle>
                         <CardDescription>Pick exactly {required} entries, best first. Use arrows to reorder.</CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -146,7 +148,10 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                         <li key={entry.id} className="min-w-0">
                             <Card className={cn("h-full min-w-0 overflow-hidden transition-all", isPicked && "border-foreground")}>
                                 <CardHeader className="min-w-0 overflow-hidden break-words [overflow-wrap:anywhere]">
-                                    <CardTitle className="text-sm min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
+                                    <CardTitle
+                                        level={2}
+                                        className="text-sm min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]"
+                                    >
                                         {entry.title}
                                     </CardTitle>
                                     {entry.description !== null && (
@@ -255,7 +260,7 @@ function BinaryOptionCard({ optionLabel, entry, groupName, canVote, isPicked, on
                     </span>
                 </div>
 
-                <h3 className="text-base leading-snug font-semibold break-words [overflow-wrap:anywhere]">{entry.title}</h3>
+                <h2 className="text-base leading-snug font-semibold break-words [overflow-wrap:anywhere]">{entry.title}</h2>
 
                 {entry.description !== null && (
                     <MarkdownText className="text-muted-foreground text-sm leading-relaxed">{entry.description}</MarkdownText>

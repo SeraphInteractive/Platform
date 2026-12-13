@@ -102,7 +102,12 @@ export function EntryDetailDialog({
                 <div className="space-y-4 pt-2">
                     {entry.mediaUrl !== null && (
                         <div className="overflow-hidden rounded-lg border bg-black/30">
-                            <EntryMedia url={entry.mediaUrl} title={entry.title} controls className="max-h-96 object-contain" />
+                            <EntryMedia
+                                url={entry.mediaUrl}
+                                title={entry.title}
+                                controls
+                                className="max-h-96 object-contain"
+                            />
                         </div>
                     )}
 
@@ -115,9 +120,9 @@ export function EntryDetailDialog({
 
                     {entry.description !== null && (
                         <div className="space-y-1.5">
-                            <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                                 {hideAuthor ? "Details" : "Pitch Details"}
-                            </h4>
+                            </h3>
                             <div className="bg-muted/30 rounded-lg p-3.5 border text-sm leading-relaxed">
                                 <MarkdownText>{entry.description}</MarkdownText>
                             </div>
@@ -188,6 +193,7 @@ function EntriesGrid({
             {entries.data.map((entry) => (
                 <EntryCard
                     key={entry.id}
+                    headingLevel={2}
                     title={entry.title}
                     description={entry.description}
                     status={entry.status}

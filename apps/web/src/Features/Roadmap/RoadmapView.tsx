@@ -77,7 +77,9 @@ function UpdateProgress({ progress }: { readonly progress: PipelineProgressDto }
     return (
         <Card>
             <CardHeader>
-                <CardTitle className="text-sm">Move the roadmap</CardTitle>
+                <CardTitle level={2} className="text-sm">
+                    Move the roadmap
+                </CardTitle>
                 <CardDescription>Supervisors only. Every move is announced in the Discord announcements channel.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">

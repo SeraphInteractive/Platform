@@ -6,6 +6,7 @@ import { ArrowRight, Clock, Eye, Sparkles, Trophy, Vote } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
+import { Heading, type HeadingLevel } from "@/Components/Common/Heading";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { Toolbar } from "@/Components/Common/DataList";
@@ -284,9 +285,10 @@ function RankedPreviewList({
 interface RoundCardProps {
     readonly round: RoundDto;
     readonly onPreviewEntry: (round: RoundDto, entry: RoundPreviewEntryDto) => void;
+    readonly headingLevel: HeadingLevel;
 }
 
-function RoundCard({ round, onPreviewEntry }: RoundCardProps): ReactNode {
+function RoundCard({ round, onPreviewEntry, headingLevel }: RoundCardProps): ReactNode {
     const isLiveVoting = round.status === RoundStatus.Voting;
     const isOpenSubmissions = round.status === RoundStatus.Open;
     const isFinalized = round.status === RoundStatus.Finalized;
@@ -312,12 +314,11 @@ function RoundCard({ round, onPreviewEntry }: RoundCardProps): ReactNode {
                 </div>
 
                 <div className="space-y-1.5">
-                    <Link
-                        href={`/voting/${round.id}` as Route}
-                        className="font-semibold text-base sm:text-lg leading-snug tracking-tight hover:text-primary transition-colors line-clamp-2"
-                    >
-                        {round.title}
-                    </Link>
+                    <Heading level={headingLevel} className="text-base font-semibold leading-snug tracking-tight sm:text-lg">
+                        <Link href={`/voting/${round.id}` as Route} className="hover:text-primary line-clamp-2 transition-colors">
+                            {round.title}
+                        </Link>
+                    </Heading>
                     <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                         <Clock className="size-3.5 shrink-0" />
                         <span>
@@ -391,7 +392,7 @@ function RoundCard({ round, onPreviewEntry }: RoundCardProps): ReactNode {
     );
 }
 
-function OpenRoundStrip({ round }: { readonly round: RoundDto }): ReactNode {
+function OpenRoundStrip({ round, headingLevel }: { readonly round: RoundDto; readonly headingLevel: HeadingLevel }): ReactNode {
     const isBinary = round.pollType === PollType.Binary;
 
     return (
@@ -407,12 +408,11 @@ function OpenRoundStrip({ round }: { readonly round: RoundDto }): ReactNode {
                         <Schedule round={round} ballotCount={null} />
                     </span>
                 </div>
-                <Link
-                    href={`/voting/${round.id}` as Route}
-                    className="hover:text-primary block truncate text-base font-semibold tracking-tight transition-colors"
-                >
-                    {round.title}
-                </Link>
+                <Heading level={headingLevel} className="truncate text-base font-semibold tracking-tight">
+                    <Link href={`/voting/${round.id}` as Route} className="hover:text-primary transition-colors">
+                        {round.title}
+                    </Link>
+                </Heading>
             </div>
             <Button asChild size="sm" className="w-full shrink-0 justify-between font-medium sm:w-auto sm:gap-2 group/btn">
                 <Link href={`/voting/${round.id}` as Route}>
@@ -427,11 +427,17 @@ function OpenRoundStrip({ round }: { readonly round: RoundDto }): ReactNode {
     );
 }
 
-function OpenRoundsList({ rounds }: { readonly rounds: readonly RoundDto[] }): ReactNode {
+function OpenRoundsList({
+    rounds,
+    headingLevel = 2
+}: {
+    readonly rounds: readonly RoundDto[];
+    readonly headingLevel?: HeadingLevel;
+}): ReactNode {
     return (
         <div className="space-y-3">
             {rounds.map((round) => (
-                <OpenRoundStrip key={round.id} round={round} />
+                <OpenRoundStrip key={round.id} round={round} headingLevel={headingLevel} />
             ))}
         </div>
     );
@@ -439,10 +445,12 @@ function OpenRoundsList({ rounds }: { readonly rounds: readonly RoundDto[] }): R
 
 function RoundsGrid({
     rounds,
-    onPreviewEntry
+    onPreviewEntry,
+    headingLevel = 2
 }: {
     readonly rounds: readonly RoundDto[];
     readonly onPreviewEntry: (round: RoundDto, entry: RoundPreviewEntryDto) => void;
+    readonly headingLevel?: HeadingLevel;
 }): ReactNode {
     const columnsClass =
         rounds.length <= 1
@@ -454,7 +462,7 @@ function RoundsGrid({
     return (
         <div className={cn("grid items-start gap-4", columnsClass)}>
             {rounds.map((round) => (
-                <RoundCard key={round.id} round={round} onPreviewEntry={onPreviewEntry} />
+                <RoundCard key={round.id} round={round} onPreviewEntry={onPreviewEntry} headingLevel={headingLevel} />
             ))}
         </div>
     );
@@ -467,7 +475,7 @@ function EmptyTabState({ tab, onSwitchTab }: { readonly tab: FilterTab; readonly
                 <div className="bg-muted rounded-full p-3 text-muted-foreground mb-3">
                     <Vote className="size-6" />
                 </div>
-                <h3 className="font-semibold text-base">No active rounds right now</h3>
+                <h2 className="font-semibold text-base">No active rounds right now</h2>
                 <p className="text-muted-foreground mt-1 max-w-sm text-sm">
                     There are no voting or submission rounds running at the moment. Check past results or check back soon!
                 </p>
@@ -492,7 +500,7 @@ function EmptyTabState({ tab, onSwitchTab }: { readonly tab: FilterTab; readonly
                 <div className="bg-muted rounded-full p-3 text-muted-foreground mb-3">
                     <Vote className="size-6" />
                 </div>
-                <h3 className="font-semibold text-base">No active voting rounds</h3>
+                <h2 className="font-semibold text-base">No active voting rounds</h2>
                 <p className="text-muted-foreground mt-1 max-w-sm text-sm">
                     No rounds are currently accepting ballots. You can check open submissions or explore past results.
                 </p>
@@ -527,7 +535,7 @@ function EmptyTabState({ tab, onSwitchTab }: { readonly tab: FilterTab; readonly
                 <div className="bg-muted rounded-full p-3 text-muted-foreground mb-3">
                     <Sparkles className="size-6" />
                 </div>
-                <h3 className="font-semibold text-base">No open submissions</h3>
+                <h2 className="font-semibold text-base">No open submissions</h2>
                 <p className="text-muted-foreground mt-1 max-w-sm text-sm">No rounds are currently accepting new entries or pitches.</p>
                 <div className="mt-4 flex gap-2">
                     <Button
@@ -636,13 +644,14 @@ export function RoundsView(): ReactNode {
                                 <h2 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
                                     Accepting submissions ({openSubmissionRounds.length})
                                 </h2>
-                                <OpenRoundsList rounds={openSubmissionRounds} />
+                                <OpenRoundsList rounds={openSubmissionRounds} headingLevel={3} />
                             </section>
                             <section className="space-y-3">
                                 <h2 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
                                     Open for voting ({activeVotingRounds.length})
                                 </h2>
                                 <RoundsGrid
+                                    headingLevel={3}
                                     rounds={activeVotingRounds}
                                     onPreviewEntry={(targetRound, entry) => setPreview({ round: targetRound, entry })}
                                 />

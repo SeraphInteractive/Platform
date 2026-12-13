@@ -212,7 +212,11 @@ export function ExamineEntryDialog({
                 <div className="space-y-4 py-1">
                     {entry.mediaUrl !== null && (
                         <div className="overflow-hidden rounded-lg border bg-muted/20">
-                            <EntryMedia url={entry.mediaUrl} title={entry.title} className="max-h-96 border-0 object-contain" />
+                            <EntryMedia
+                                url={entry.mediaUrl}
+                                title={entry.title}
+                                className="max-h-96 border-0 object-contain"
+                            />
                         </div>
                     )}
                     {entry.description !== null && entry.description.trim().length > 0 && (
@@ -667,6 +671,7 @@ export function EntryModeration({
                 <EmptyState title={`No ${entryStatusLabels[status].toLowerCase()} entries`} />
             ) : (
                 <>
+                    <h2 className="sr-only">{entryStatusLabels[status]} entries</h2>
                     <ul className="grid gap-4 md:grid-cols-2">
                         {entries.data.data.map((entry) => (
                             <li key={entry.id}>
