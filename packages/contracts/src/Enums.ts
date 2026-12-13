@@ -409,7 +409,8 @@ export enum ReviewDecision {
 
 export enum DeliverableKind {
     Video = "video",
-    Blend = "blend"
+    Blend = "blend",
+    Captions = "captions"
 }
 
 export enum PresenceStatus {
@@ -431,7 +432,8 @@ export enum MediaContentType {
 
 export const deliverableContentTypes: Readonly<Record<DeliverableKind, readonly string[]>> = {
     [DeliverableKind.Video]: ["video/mp4", "video/webm", "video/quicktime"],
-    [DeliverableKind.Blend]: ["application/x-blender", "application/octet-stream"]
+    [DeliverableKind.Blend]: ["application/x-blender", "application/octet-stream"],
+    [DeliverableKind.Captions]: ["text/vtt"]
 };
 
 export enum ClaStatus {

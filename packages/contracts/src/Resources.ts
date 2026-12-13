@@ -80,6 +80,11 @@ export const entrySchema = z
         status: z.enum(EntryStatus),
         isQuarantined: z.boolean(),
         mediaUrl: z.url().nullable(),
+        captionsUrl: z
+            .string()
+            .nullable()
+            .default(null)
+            .describe("Path to the WebVTT captions for the entry video, served by this API under the same visibility as the entry."),
         aiFlags: z.array(z.string()).default([]),
         submittedBy: uuidSchema.nullable(),
         author: userSummarySchema.nullable().default(null),
@@ -292,6 +297,11 @@ export const submissionSchema = z
         reviewer: userSummarySchema.nullable(),
         reviewedAt: timestampSchema.nullable(),
         videoUrl: z.url().nullable().describe("Short-lived download link, only for staff and the contributor."),
+        captionsUrl: z
+            .string()
+            .nullable()
+            .default(null)
+            .describe("Path to the WebVTT captions for the video, served by this API to the same people who get videoUrl."),
         blendUrl: z.url().nullable(),
         vaultUrl: z.url().nullable().optional(),
         aiFlags: z.array(z.string()).default([]),
