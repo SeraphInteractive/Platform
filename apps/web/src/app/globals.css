@@ -151,6 +151,9 @@
 @layer base {
     html {
         scroll-behavior: smooth;
+        /* keep focused and anchored content clear of the sticky header (WCAG 2.4.11) */
+        scroll-padding-top: 4rem;
+        scroll-padding-bottom: 1rem;
         overflow-y: scroll;
     }
     @media (prefers-reduced-motion: reduce) {
