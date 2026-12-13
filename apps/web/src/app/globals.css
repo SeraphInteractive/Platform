@@ -153,7 +153,7 @@
         scroll-behavior: smooth;
         /* keep focused and anchored content clear of the sticky header (WCAG 2.4.11) */
         scroll-padding-top: 4rem;
-        scroll-padding-bottom: 1rem;
+        scroll-padding-bottom: 5rem; /* clears sticky bottom bars such as the ballot panel */
         overflow-y: scroll;
     }
     @media (prefers-reduced-motion: reduce) {
@@ -370,6 +370,18 @@
 @media (prefers-reduced-motion: reduce) {
     .overview-marquee-track {
         animation: none;
+    }
+}
+
+/* reduced motion: stop decorative animation, transitions and hover movement everywhere */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }
 
