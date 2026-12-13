@@ -124,6 +124,7 @@ export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
                 body: z
                     .object({
                         title: fieldRules.roundTitle,
+                        description: fieldRules.roundDescription.default(null),
                         pollType: z.enum(PollType).default(PollType.RankedChoice),
                         opensAt: dateInput.nullable().default(null),
                         closesAt: dateInput.nullable().default(null),
@@ -159,6 +160,7 @@ export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
                 body: z
                     .object({
                         title: fieldRules.roundTitle.optional(),
+                        description: fieldRules.roundDescription.optional(),
                         pollType: z.enum(PollType).optional(),
                         status: editableStatus.optional(),
                         opensAt: dateInput.nullable().optional(),

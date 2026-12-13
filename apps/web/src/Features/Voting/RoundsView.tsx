@@ -10,6 +10,7 @@ import { Heading, type HeadingLevel } from "@/Components/Common/Heading";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { Toolbar } from "@/Components/Common/DataList";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { Pagination } from "@/Components/Common/Pagination";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
@@ -145,6 +146,21 @@ function roundCtaLabel(round: RoundDto): string {
     return "Preview draft";
 }
 
+const podiumStyles: Readonly<Record<number, { readonly row: string; readonly accent: string }>> = {
+    1: {
+        row: "border-amber-600/50 bg-amber-500/[0.08] hover:border-amber-600/75 hover:bg-amber-500/[0.14] dark:border-amber-500/45 dark:bg-amber-950/50 dark:hover:border-amber-400/70 dark:hover:bg-amber-950/75",
+        accent: "text-amber-700 dark:text-amber-400 font-semibold"
+    },
+    2: {
+        row: "border-slate-500/50 bg-slate-400/[0.08] hover:border-slate-500/75 hover:bg-slate-400/[0.14] dark:border-slate-400/45 dark:bg-slate-800/45 dark:hover:border-slate-300/65 dark:hover:bg-slate-800/65",
+        accent: "text-slate-600 dark:text-slate-300 font-semibold"
+    },
+    3: {
+        row: "border-orange-600/50 bg-orange-600/[0.08] hover:border-orange-600/75 hover:bg-orange-600/[0.14] dark:border-orange-500/45 dark:bg-orange-950/50 dark:hover:border-orange-400/70 dark:hover:bg-orange-950/75",
+        accent: "text-orange-700 dark:text-orange-400 font-semibold"
+    }
+};
+
 function BinaryPreviewSplit({
     items,
     isFinalized,
@@ -159,6 +175,7 @@ function BinaryPreviewSplit({
         <div className="grid grid-cols-2 gap-2">
             {items.map((item, index) => {
                 const isWinner = isFinalized && item.rank === 1;
+                const podium = isFinalized && item.rank !== null ? podiumStyles[item.rank] : undefined;
                 return (
                     <button
                         key={item.id}
@@ -166,7 +183,7 @@ function BinaryPreviewSplit({
                         onClick={() => onSelect(item)}
                         className={cn(
                             "bg-muted/20 hover:border-primary/50 hover:bg-muted/40 flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                            isWinner && "border-primary/50 bg-primary/[0.05]"
+                            podium?.row
                         )}
                     >
                         {hasAnyMedia && (
@@ -183,22 +200,17 @@ function BinaryPreviewSplit({
                         <div className="flex flex-1 flex-col gap-1 p-2">
                             <div className="flex items-center justify-between gap-1 text-[10px]">
                                 {isWinner ? (
-                                    <span className="text-primary inline-flex items-center gap-1 font-semibold">
+                                    <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", podium?.accent)}>
                                         <Trophy className="size-2.5 shrink-0" aria-hidden="true" />
                                         Winner
                                     </span>
                                 ) : (
-                                    <span className="text-muted-foreground font-mono">
+                                    <span className={cn("font-mono whitespace-nowrap", podium?.accent ?? "text-muted-foreground")}>
                                         {isFinalized && item.rank !== null ? `#${item.rank}` : `Option ${index === 0 ? "A" : "B"}`}
                                     </span>
                                 )}
                                 {isFinalized && item.voteSharePercentage !== null && (
-                                    <span
-                                        className={cn(
-                                            "font-mono tabular-nums",
-                                            isWinner ? "text-primary font-semibold" : "text-muted-foreground"
-                                        )}
-                                    >
+                                    <span className={cn("font-mono tabular-nums", podium?.accent ?? "text-muted-foreground")}>
                                         {formatPercent(item.voteSharePercentage)}
                                     </span>
                                 )}
@@ -230,6 +242,7 @@ function RankedPreviewList({
         <div className="space-y-1.5">
             {items.map((item) => {
                 const isWinner = isFinalized && item.rank === 1;
+                const podium = isFinalized && item.rank !== null ? podiumStyles[item.rank] : undefined;
                 return (
                     <button
                         key={item.id}
@@ -237,14 +250,14 @@ function RankedPreviewList({
                         onClick={() => onSelect(item)}
                         className={cn(
                             "bg-muted/20 hover:border-primary/50 hover:bg-muted/40 flex w-full min-w-0 items-center gap-2.5 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                            isWinner && "border-primary/50 bg-primary/[0.05]"
+                            podium?.row
                         )}
                     >
                         {isFinalized && item.rank !== null && (
                             <span
                                 className={cn(
-                                    "inline-flex w-6 shrink-0 items-center gap-0.5 font-mono text-[11px] tabular-nums",
-                                    isWinner ? "text-primary font-semibold" : "text-muted-foreground"
+                                    "inline-flex min-w-9 shrink-0 items-center gap-1 font-mono text-[11px] whitespace-nowrap tabular-nums",
+                                    podium?.accent ?? "text-muted-foreground"
                                 )}
                             >
                                 {isWinner && <Trophy className="size-3 shrink-0" aria-hidden="true" />}#{item.rank}
@@ -266,12 +279,7 @@ function RankedPreviewList({
                             />
                         </div>
                         {isFinalized && item.voteSharePercentage !== null && (
-                            <span
-                                className={cn(
-                                    "shrink-0 font-mono text-[11px] tabular-nums",
-                                    isWinner ? "text-primary font-semibold" : "text-muted-foreground"
-                                )}
-                            >
+                            <span className={cn("shrink-0 font-mono text-[11px] tabular-nums", podium?.accent ?? "text-muted-foreground")}>
                                 {formatPercent(item.voteSharePercentage)}
                             </span>
                         )}
@@ -319,6 +327,11 @@ function RoundCard({ round, onPreviewEntry, headingLevel }: RoundCardProps): Rea
                             {round.title}
                         </Link>
                     </Heading>
+                    {round.description !== null && round.description.trim().length > 0 && (
+                        <MarkdownText compact disableLinks className="text-muted-foreground text-xs leading-relaxed">
+                            {round.description}
+                        </MarkdownText>
+                    )}
                     <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                         <Clock className="size-3.5 shrink-0" />
                         <span>
@@ -413,6 +426,11 @@ function OpenRoundStrip({ round, headingLevel }: { readonly round: RoundDto; rea
                         {round.title}
                     </Link>
                 </Heading>
+                {round.description !== null && round.description.trim().length > 0 && (
+                    <MarkdownText compact disableLinks className="text-muted-foreground text-xs leading-relaxed">
+                        {round.description}
+                    </MarkdownText>
+                )}
             </div>
             <Button asChild size="sm" className="w-full shrink-0 justify-between font-medium sm:w-auto sm:gap-2 group/btn">
                 <Link href={`/voting/${round.id}` as Route}>

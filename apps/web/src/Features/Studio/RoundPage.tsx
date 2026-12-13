@@ -10,6 +10,7 @@ import { ApiError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { PageHeader } from "@/Components/Common/PageHeader";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { StatTile } from "@/Components/Common/StatTile";
 import { EmptyState, ErrorState, LoadingRows, RequireRole } from "@/Components/Common/States";
 import { RoundStatusBadge } from "@/Components/Common/StatusBadge";
@@ -58,6 +59,11 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                 <StatTile label="Opens" value={<span className="text-sm font-normal">{formatDateTime(round.opensAt)}</span>} />
                 <StatTile label="Closes" value={<span className="text-sm font-normal">{formatDateTime(round.closesAt)}</span>} />
             </div>
+            {round.description !== null && round.description.trim().length > 0 && (
+                <div className="bg-muted/30 mb-8 rounded-lg border p-3.5 text-sm leading-relaxed">
+                    <MarkdownText>{round.description}</MarkdownText>
+                </div>
+            )}
             {round.warnings.length > 0 && (
                 <Alert className="mb-8">
                     <AlertDescription>

@@ -156,6 +156,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
     const [title, setTitle] = useState(round?.title ?? "");
+    const [description, setDescription] = useState(round?.description ?? "");
     const [pollType, setPollType] = useState<PollType>(round?.pollType ?? PollType.RankedChoice);
     const [opensAt, setOpensAt] = useState(toLocalInputValue(round?.opensAt ?? null));
     const [closesAt, setClosesAt] = useState(toLocalInputValue(round?.closesAt ?? null));
@@ -180,6 +181,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
         if (isInitialOpen) {
             initialRoundKeyRef.current = round?.id ?? "new";
             setTitle(round?.title ?? "");
+            setDescription(round?.description ?? "");
             setPollType(round?.pollType ?? PollType.RankedChoice);
             setOpensAt(toLocalInputValue(round?.opensAt ?? null));
             setClosesAt(toLocalInputValue(round?.closesAt ?? null));
@@ -237,7 +239,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
               choiceCaptionsProblem(choiceB))
             : null;
 
-    const problem = problemOf(fieldRules.roundTitle, title) ?? scheduleProblem ?? binaryProblem;
+    const problem =
+        problemOf(fieldRules.roundTitle, title) ?? problemOf(fieldRules.roundDescription, description) ?? scheduleProblem ?? binaryProblem;
 
     const save = useMutation({
         mutationFn: async (): Promise<RoundDto> => {
@@ -277,9 +280,13 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                 ];
             }
 
+            const trimmedDescription = description.trim();
+            const normalizedDescription = trimmedDescription.length === 0 ? null : trimmedDescription;
+
             if (round === undefined) {
                 const input: CreateRoundInput = {
                     title: title.trim(),
+                    description: normalizedDescription,
                     pollType,
                     opensAt: opens,
                     closesAt: closes,
@@ -289,6 +296,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             }
             const input: UpdateRoundInput = {
                 title: title.trim(),
+                description: normalizedDescription,
                 opensAt: opens,
                 closesAt: closes,
                 ...(canEditLockedFields ? { pollType } : {}),
@@ -345,6 +353,15 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                         required
                         autoComplete="off"
                         onValueChange={setTitle}
+                    />
+                    <RichTextInputField
+                        id={`${formId}-description`}
+                        label="Description (optional)"
+                        value={description}
+                        rule={fieldRules.roundDescription}
+                        limit={textLimits.roundDescription}
+                        placeholder="Explain the prompt, criteria, or context for voters and contributors"
+                        onValueChange={setDescription}
                     />
                     <div className="space-y-1.5">
                         <Label htmlFor={`${formId}-poll`}>Poll type</Label>

@@ -40,4 +40,19 @@ describe("MarkdownText", () => {
         expect(compactHtml).toContain("<em>Second line</em>");
         expect(compactHtml).toContain("underline underline-offset-4");
     });
+
+    it("renders ordered lists, nested lists, and external vs internal links cleanly", () => {
+        const fullHtml = renderToStaticMarkup(
+            MarkdownText({
+                children:
+                    "1. First item\n2. Second item\n\n- Bullet\n  - Nested\n\nSee [rules](/guidelines) or [site](https://projectstairway.net)."
+            }) as ReactElement
+        );
+        expect(fullHtml).toContain("<ol>");
+        expect(fullHtml).toContain("<li>First item</li>");
+        expect(fullHtml).toContain("<li>Nested</li>");
+        expect(fullHtml).toContain('href="/guidelines"');
+        expect(fullHtml).toContain('href="https://projectstairway.net"');
+        expect(fullHtml).toContain('rel="noopener noreferrer nofollow"');
+    });
 });

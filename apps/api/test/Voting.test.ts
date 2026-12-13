@@ -869,4 +869,61 @@ describe("voting rounds", () => {
         expect(lockedRes.statusCode).toBe(409);
         expect((await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}` })).statusCode).toBe(404);
     });
+
+    it("stores, updates, and clears an optional round description", async () => {
+        const overLimit = "x".repeat(1001);
+        const invalidCreate = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/rounds",
+            headers: supervisor.headers,
+            payload: { title: "Bad desc", pollType: PollType.RankedChoice, description: overLimit }
+        });
+        expect(invalidCreate.statusCode).toBe(400);
+
+        const formattedDescription =
+            "**Prompt:** Pitch *opening* frames ~~legacy~~ `v1` with [guide](https://projectstairway.net/guidelines).\n\n- Beat 1\n  - Sub-beat\n- Beat 2\n\n1. First\n2. Second\n\n> Keep lighting moody.";
+        const created = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/rounds",
+            headers: supervisor.headers,
+            payload: {
+                title: "Described round",
+                pollType: PollType.RankedChoice,
+                description: formattedDescription
+            }
+        });
+        expect(created.statusCode).toBe(201);
+        const createdRound = json<Envelope<{ id: string; description: string | null }>>(created).data;
+        expect(createdRound.description).toBe(formattedDescription);
+
+        const beforeCount = context.notifier.notifications.length;
+        const updated = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${createdRound.id}`,
+            headers: supervisor.headers,
+            payload: { description: "  Updated description  " }
+        });
+        expect(updated.statusCode).toBe(200);
+        expect(json<Envelope<{ description: string | null }>>(updated).data.description).toBe("Updated description");
+        expect(
+            context.notifier.notifications.slice(beforeCount).some((notification) => notification.type === NotificationType.RoundUpdated)
+        ).toBe(true);
+
+        const cleared = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${createdRound.id}`,
+            headers: supervisor.headers,
+            payload: { description: "   " }
+        });
+        expect(cleared.statusCode).toBe(200);
+        expect(json<Envelope<{ description: string | null }>>(cleared).data.description).toBeNull();
+
+        const detail = await context.application.inject({
+            method: "GET",
+            url: `/api/v1/rounds/${createdRound.id}`,
+            headers: supervisor.headers
+        });
+        expect(detail.statusCode).toBe(200);
+        expect(json<Envelope<{ description: string | null }>>(detail).data.description).toBeNull();
+    });
 });

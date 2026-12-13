@@ -187,6 +187,7 @@ export interface BinaryChoiceUpdateInput {
 
 export interface CreateRoundInput {
     readonly title: string;
+    readonly description?: string | null;
     readonly pollType: PollType;
     readonly opensAt: string | null;
     readonly closesAt: string | null;
@@ -195,6 +196,7 @@ export interface CreateRoundInput {
 
 export interface UpdateRoundInput {
     readonly title?: string;
+    readonly description?: string | null;
     readonly pollType?: PollType;
     readonly status?: RoundStatus;
     readonly opensAt?: string | null;
