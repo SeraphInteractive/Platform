@@ -260,13 +260,10 @@ export function HomeView(): ReactNode {
     return (
         <div className="mx-auto max-w-6xl space-y-6 pb-12">
             <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0">
                     <h1 className="truncate text-2xl font-semibold tracking-tight">
                         {user === null ? "Project Stairway" : `Welcome back, ${user.username}`}
                     </h1>
-                    <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                        AN INDEPENDENT MOTION PICTURE, BY THE COMMUNITY, FOR THE COMMUNITY!
-                    </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <Button asChild variant="outline" size="sm">
