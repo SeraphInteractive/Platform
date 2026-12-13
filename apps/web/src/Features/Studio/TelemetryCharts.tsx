@@ -1,7 +1,7 @@
 "use client";
 
 import { PollType, RaidSeverity, type LeaderboardItemDto, type RaidTelemetryDto } from "@platform/contracts";
-import { RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/Components/Common/States";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
@@ -152,6 +152,39 @@ function useCartesianZoom({
         setBounds(initialBounds);
     }, [initialBounds]);
 
+    // WCAG 2.5.7 / 2.1.1: buttons that zoom and pan without wheel or drag
+    const zoomBy = useCallback(
+        (factor: number): void => {
+            setBounds((prev) => {
+                const spanX = prev.maxX - prev.minX;
+                const spanY = prev.maxY - prev.minY;
+                const nextZoom = (initialBounds.maxX - initialBounds.minX) / (spanX / factor);
+                if (nextZoom <= 1.01) {
+                    return initialBounds;
+                }
+                if (nextZoom > maxZoom) {
+                    return prev;
+                }
+                const centerX = prev.minX + spanX / 2;
+                const centerY = prev.minY + spanY / 2;
+                return {
+                    minX: centerX - spanX / factor / 2,
+                    maxX: centerX + spanX / factor / 2,
+                    minY: centerY - spanY / factor / 2,
+                    maxY: centerY + spanY / factor / 2
+                };
+            });
+        },
+        [initialBounds, maxZoom]
+    );
+    const panBy = useCallback((fractionX: number, fractionY: number): void => {
+        setBounds((prev) => {
+            const dx = (prev.maxX - prev.minX) * fractionX;
+            const dy = (prev.maxY - prev.minY) * fractionY;
+            return { minX: prev.minX + dx, maxX: prev.maxX + dx, minY: prev.minY + dy, maxY: prev.maxY + dy };
+        });
+    }, []);
+
     // wheel zoom needs a non-passive listener so scrolling over the svg doesn't scroll the page
     useEffect(() => {
         if (svgNode === null) {
@@ -246,6 +279,8 @@ function useCartesianZoom({
         zoomLevel,
         isZoomed,
         resetZoom,
+        zoomBy,
+        panBy,
         xTicks: generateNiceTicks(bounds.minX, bounds.maxX, 6),
         yTicks: generateNiceTicks(bounds.minY, bounds.maxY, 5),
         mouseDataPos,
@@ -316,6 +351,8 @@ interface PlotCardProps {
     readonly zoomLevel: number;
     readonly isZoomed: boolean;
     readonly onResetZoom: () => void;
+    readonly onZoom: (factor: number) => void;
+    readonly onPan: (fractionX: number, fractionY: number) => void;
     readonly setSvgNode: (node: SVGSVGElement | null) => void;
     readonly onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
     readonly onMouseMove: (e: React.MouseEvent<SVGSVGElement>) => void;
@@ -325,6 +362,31 @@ interface PlotCardProps {
     readonly activeXCallout?: { readonly x: number; readonly label: string } | null;
     readonly activeYCallout?: { readonly y: number; readonly label: string } | null;
     readonly children: ReactNode;
+}
+
+function ChartButton({
+    label,
+    icon: Icon,
+    disabled = false,
+    onClick
+}: {
+    readonly label: string;
+    readonly icon: typeof ZoomIn;
+    readonly disabled?: boolean;
+    readonly onClick: () => void;
+}): ReactNode {
+    return (
+        <button
+            type="button"
+            aria-label={label}
+            title={label}
+            disabled={disabled}
+            onClick={onClick}
+            className="bg-background text-muted-foreground hover:text-foreground grid size-6 place-items-center rounded border disabled:opacity-50"
+        >
+            <Icon className="size-3" />
+        </button>
+    );
 }
 
 function CartesianPlotCard({
@@ -341,6 +403,8 @@ function CartesianPlotCard({
     zoomLevel,
     isZoomed,
     onResetZoom,
+    onZoom,
+    onPan,
     setSvgNode,
     onMouseDown,
     onMouseMove,
@@ -361,11 +425,23 @@ function CartesianPlotCard({
                 <div className="flex min-w-0 flex-wrap items-center gap-3">{headerLeft}</div>
                 <div className="flex shrink-0 items-center gap-2">
                     <span className="text-muted-foreground hidden font-mono text-[10px] sm:inline">Scroll to zoom - Drag to pan</span>
+                    <div role="group" aria-label="Zoom and pan" className="flex items-center gap-0.5">
+                        <ChartButton label="Zoom in" icon={ZoomIn} onClick={() => onZoom(1.5)} />
+                        <ChartButton label="Zoom out" icon={ZoomOut} disabled={!isZoomed} onClick={() => onZoom(1 / 1.5)} />
+                        {isZoomed && (
+                            <>
+                                <ChartButton label="Pan left" icon={ArrowLeft} onClick={() => onPan(-0.2, 0)} />
+                                <ChartButton label="Pan right" icon={ArrowRight} onClick={() => onPan(0.2, 0)} />
+                                <ChartButton label="Pan up" icon={ArrowUp} onClick={() => onPan(0, 0.2)} />
+                                <ChartButton label="Pan down" icon={ArrowDown} onClick={() => onPan(0, -0.2)} />
+                            </>
+                        )}
+                    </div>
                     {isZoomed && (
                         <button
                             type="button"
                             onClick={onResetZoom}
-                            className="bg-background text-muted-foreground hover:text-foreground flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px]"
+                            className="bg-background text-muted-foreground hover:text-foreground flex min-h-6 items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px]"
                         >
                             <RotateCcw className="size-2.5" />
                             <span>{zoomLevel.toFixed(1)}x - Reset</span>
@@ -574,6 +650,8 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
         zoomLevel,
         isZoomed,
         resetZoom,
+        zoomBy,
+        panBy,
         xTicks,
         yTicks,
         mouseDataPos,
@@ -651,6 +729,8 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
                 zoomLevel={zoomLevel}
                 isZoomed={isZoomed}
                 onResetZoom={resetZoom}
+                onZoom={zoomBy}
+                onPan={panBy}
                 setSvgNode={setSvgNode}
                 onMouseDown={onMouseDown}
                 onMouseMove={onMouseMove}
@@ -784,6 +864,8 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
         zoomLevel,
         isZoomed,
         resetZoom,
+        zoomBy,
+        panBy,
         xTicks,
         yTicks,
         mouseDataPos,
@@ -852,6 +934,8 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
                 zoomLevel={zoomLevel}
                 isZoomed={isZoomed}
                 onResetZoom={resetZoom}
+                onZoom={zoomBy}
+                onPan={panBy}
                 setSvgNode={setSvgNode}
                 onMouseDown={onMouseDown}
                 onMouseMove={onMouseMove}
