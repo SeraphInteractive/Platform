@@ -231,7 +231,6 @@ export function SiteChrome(): ReactNode {
                         href={`#${HOME_ID}`}
                         onClick={(e) => handleNavClick(e, HOME_ID)}
                         className="pointer-events-auto focus-ring flex select-none items-center gap-2 rounded-sm transition-opacity hover:opacity-90 sm:gap-2.5"
-                        aria-label="Back to top"
                     >
                         <svg
                             viewBox="0 0 821 786"
