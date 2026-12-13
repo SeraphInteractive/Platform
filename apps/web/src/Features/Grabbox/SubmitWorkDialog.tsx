@@ -194,7 +194,9 @@ export function SubmitWorkDialog({ shot }: { readonly shot: ShotDetailDto }): Re
                         </div>
                     )}
                     {problem !== null && (draft.video !== null || draft.blend !== null) && (
-                        <p className="text-destructive text-xs">{problem}</p>
+                        <p role="status" className="text-destructive text-xs">
+                            {problem}
+                        </p>
                     )}
                     <DialogFooter>
                         <Button

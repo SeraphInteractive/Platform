@@ -760,7 +760,11 @@ export function TicketTypeDialog({ category, type, defaultKind = TicketKind.Supp
                         )}
                     </Tabs>
                 </form>
-                {problems.length > 0 && <p className="text-destructive text-xs">{problems[0]}</p>}
+                {problems.length > 0 && (
+                    <p role="status" className="text-destructive text-xs">
+                        {problems[0]}
+                    </p>
+                )}
                 <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                         Cancel

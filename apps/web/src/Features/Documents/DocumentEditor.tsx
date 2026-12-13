@@ -488,7 +488,11 @@ function Editor({ document }: { readonly document: DocumentDto }): ReactNode {
                                 </span>
                             </label>
                         )}
-                        {problem !== null && isDirty && <p className="text-destructive text-xs">{problem}</p>}
+                        {problem !== null && isDirty && (
+                            <p role="status" className="text-destructive text-xs">
+                                {problem}
+                            </p>
+                        )}
                         <Button
                             className={cn("w-full")}
                             disabled={!isDirty || problem !== null || publish.isPending}

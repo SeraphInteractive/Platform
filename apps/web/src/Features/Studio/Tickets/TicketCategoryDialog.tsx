@@ -228,7 +228,11 @@ export function TicketCategoryDialog({
                         </div>
                     </div>
                 </form>
-                {problem !== null && <p className="text-destructive text-xs">{problem}</p>}
+                {problem !== null && (
+                    <p role="status" className="text-destructive text-xs">
+                        {problem}
+                    </p>
+                )}
                 <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                         Cancel
