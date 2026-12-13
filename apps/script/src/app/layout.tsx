@@ -44,6 +44,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     Skip to content
                 </a>
                 {children}
+                {/* shared live regions used by announce() for status messages */}
+                <div id="a11y-live-polite" role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
+                <div id="a11y-live-assertive" role="alert" aria-live="assertive" aria-atomic="true" className="sr-only" />
             </body>
         </html>
     );
