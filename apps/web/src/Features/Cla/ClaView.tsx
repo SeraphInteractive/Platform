@@ -15,6 +15,7 @@ import {
     Role,
     textLimits,
     type ClaAgreementDto,
+    type ClaReceiptDto,
     type ClaSignInputDto,
     type DocumentDto,
     type MyClaDto,
@@ -162,16 +163,30 @@ function GuardianFields({
     );
 }
 
-function SignForm({ document, onSigned }: { readonly document: DocumentDto; readonly onSigned: () => void }): ReactNode {
+function SignForm({
+    document,
+    previous,
+    onSigned
+}: {
+    readonly document: DocumentDto;
+    /** The pending agreement being replaced, so a new guardian does not mean typing everything again (WCAG 3.3.7). */
+    readonly previous?: ClaReceiptDto;
+    readonly onSigned: () => void;
+}): ReactNode {
     const id = useId();
     const queryClient = useQueryClient();
-    const [legalName, setLegalName] = useState("");
-    const [email, setEmail] = useState("");
-    const [dateOfBirth, setDateOfBirth] = useState("");
-    const [country, setCountry] = useState("");
-    const [region, setRegion] = useState("");
+    const [legalName, setLegalName] = useState(previous?.contributor.legalName ?? "");
+    const [email, setEmail] = useState(previous?.contributor.email ?? "");
+    const [dateOfBirth, setDateOfBirth] = useState(previous?.contributor.dateOfBirth ?? "");
+    const [country, setCountry] = useState(previous?.contributor.country ?? "");
+    const [region, setRegion] = useState(previous?.contributor.region ?? "");
     const [accepted, setAccepted] = useState(false);
-    const [guardian, setGuardian] = useState<GuardianDraft>({ legalName: "", relationship: "", email: "", phone: "" });
+    const [guardian, setGuardian] = useState<GuardianDraft>({
+        legalName: previous?.guardian?.legalName ?? "",
+        relationship: previous?.guardian?.relationship ?? "",
+        email: previous?.guardian?.email ?? "",
+        phone: previous?.guardian?.phone ?? ""
+    });
 
     const regions = country === "" ? null : regionsOf(country);
     const ageOfMajority = country === "" ? null : ageOfMajorityFor(country, regions === null ? null : region === "" ? null : region);
@@ -428,6 +443,13 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
 function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly user: UserDto }): ReactNode {
     const [isChangingGuardian, setChangingGuardian] = useState(false);
     const document = useQuery({ queryKey: queryKeys.document(DocumentSlug.Cla), queryFn: () => platformApi.document(DocumentSlug.Cla) });
+    const previous = useQuery({
+        queryKey: ["cla-previous-signature"],
+        queryFn: () => platformApi.claReceipt(),
+        enabled: isChangingGuardian,
+        retry: false,
+        gcTime: 0
+    });
     const current = overview.current;
 
     if (current?.status === ClaStatus.Active) {
@@ -455,7 +477,7 @@ function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly u
             </EmptyState>
         );
     }
-    if (document.isPending) {
+    if (document.isPending || (isChangingGuardian && previous.isPending)) {
         return <LoadingRows rows={4} />;
     }
     if (document.error !== null) {
@@ -473,6 +495,7 @@ function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly u
             {isChangingGuardian && <p className="text-muted-foreground text-sm">Signing again cancels the request you sent earlier.</p>}
             <SignForm
                 document={document.data}
+                previous={isChangingGuardian ? previous.data : undefined}
                 onSigned={() => {
                     setChangingGuardian(false);
                 }}
