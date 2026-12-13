@@ -1,0 +1,4 @@
+#!/bin/sh
+# Checks the commit message before Git records it. Enable with:
+#   git config core.hooksPath .githooks
+exec node scripts/CheckCommits.ts --file "$1"

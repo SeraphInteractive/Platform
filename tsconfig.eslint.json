@@ -4,7 +4,8 @@
         "noEmit": true,
         "composite": false,
         "incremental": false,
-        "declaration": false
+        "declaration": false,
+        "allowImportingTsExtensions": true
     },
     "include": ["packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "apps/*/src/**/*.ts", "apps/*/test/**/*.ts", "scripts/**/*.ts"],
     "exclude": ["apps/web/**", "apps/script/**", "apps/landing/**"]
