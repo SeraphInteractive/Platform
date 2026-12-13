@@ -98,43 +98,45 @@ export function AppSidebar(): ReactNode {
                 </Link>
             </SidebarHeader>
             <SidebarContent>
-                {navigationGroups.map((group) => {
-                    const items = group.items.filter((item) => isVisible(item, user, hasStudioAccess));
-                    if (items.length === 0) {
-                        return null;
-                    }
-                    return (
-                        <SidebarGroup key={group.label}>
-                            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-                            <SidebarGroupContent>
-                                <SidebarMenu>
-                                    {items.map((item) => (
-                                        <SidebarMenuItem key={item.href}>
-                                            <SidebarMenuButton asChild isActive={isActivePath(pathname, item)} tooltip={item.label}>
-                                                <Link
-                                                    href={item.href}
-                                                    prefetch
-                                                    onMouseEnter={() => {
-                                                        preloadData(queryClient, item.href);
-                                                    }}
-                                                    onFocus={() => {
-                                                        preloadData(queryClient, item.href);
-                                                    }}
-                                                    onClick={() => {
-                                                        setOpenMobile(false);
-                                                    }}
-                                                >
-                                                    <item.icon />
-                                                    <span>{item.label}</span>
-                                                </Link>
-                                            </SidebarMenuButton>
-                                        </SidebarMenuItem>
-                                    ))}
-                                </SidebarMenu>
-                            </SidebarGroupContent>
-                        </SidebarGroup>
-                    );
-                })}
+                <nav aria-label="Main" className="flex flex-col gap-2">
+                    {navigationGroups.map((group) => {
+                        const items = group.items.filter((item) => isVisible(item, user, hasStudioAccess));
+                        if (items.length === 0) {
+                            return null;
+                        }
+                        return (
+                            <SidebarGroup key={group.label}>
+                                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                                <SidebarGroupContent>
+                                    <SidebarMenu>
+                                        {items.map((item) => (
+                                            <SidebarMenuItem key={item.href}>
+                                                <SidebarMenuButton asChild isActive={isActivePath(pathname, item)} tooltip={item.label}>
+                                                    <Link
+                                                        href={item.href}
+                                                        prefetch
+                                                        onMouseEnter={() => {
+                                                            preloadData(queryClient, item.href);
+                                                        }}
+                                                        onFocus={() => {
+                                                            preloadData(queryClient, item.href);
+                                                        }}
+                                                        onClick={() => {
+                                                            setOpenMobile(false);
+                                                        }}
+                                                    >
+                                                        <item.icon />
+                                                        <span>{item.label}</span>
+                                                    </Link>
+                                                </SidebarMenuButton>
+                                            </SidebarMenuItem>
+                                        ))}
+                                    </SidebarMenu>
+                                </SidebarGroupContent>
+                            </SidebarGroup>
+                        );
+                    })}
+                </nav>
             </SidebarContent>
             <SidebarFooter>
                 <SidebarMenu>

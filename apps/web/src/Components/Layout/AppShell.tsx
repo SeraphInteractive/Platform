@@ -58,7 +58,7 @@ function UserMenu(): ReactNode {
             <Button asChild size="sm">
                 <a href={loginHref(pathname)}>
                     <LogIn />
-                    <span className="hidden sm:inline">Sign in</span>
+                    <span className="sr-only sm:not-sr-only">Sign in</span>
                 </a>
             </Button>
         );
@@ -127,9 +127,9 @@ export function AppShell({ defaultOpen, children }: { readonly defaultOpen: bool
                             <UserMenu />
                         </div>
                     </header>
-                    <div id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+                    <main id="main" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6">
                         <TermsGate>{children}</TermsGate>
-                    </div>
+                    </main>
                     <AppFooter />
                 </SidebarInset>
             </BreadcrumbProvider>
