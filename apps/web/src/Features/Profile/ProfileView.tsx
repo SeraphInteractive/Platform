@@ -50,6 +50,7 @@ function Identity({ user }: { readonly user: UserDto }): ReactNode {
                     {user.isVerified && (
                         <span title="Email verified" className="inline-flex items-center">
                             <BadgeCheck className="text-success size-4 shrink-0" />
+                            <span className="sr-only">Email verified</span>
                         </span>
                     )}
                 </div>

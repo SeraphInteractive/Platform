@@ -459,7 +459,7 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
                 }
             }}
         >
-            <SelectTrigger size="sm" className="h-7 w-32 text-xs font-medium">
+            <SelectTrigger size="sm" className="h-7 w-32 text-xs font-medium" aria-label={`Status of ${round.title}`}>
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>

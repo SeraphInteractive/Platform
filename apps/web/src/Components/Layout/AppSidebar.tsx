@@ -85,7 +85,11 @@ export function AppSidebar(): ReactNode {
     return (
         <Sidebar collapsible="icon">
             <SidebarHeader className="box-content h-12 justify-center border-b px-4 py-0 group-data-[collapsible=icon]:px-2">
-                <Link href="/" className="flex items-center gap-2.5 truncate text-[15px] leading-6 font-semibold tracking-tight">
+                <Link
+                    href="/"
+                    aria-label="Project Stairway home"
+                    className="flex items-center gap-2.5 truncate text-[15px] leading-6 font-semibold tracking-tight"
+                >
                     <Image src="/branding/logo.png" alt="" width={24} height={24} className="size-6 shrink-0 rounded-sm object-contain" />
                     <Image
                         src="/branding/title.png"

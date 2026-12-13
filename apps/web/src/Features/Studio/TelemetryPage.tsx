@@ -85,7 +85,7 @@ function TelemetryView(): ReactNode {
                             setSelectedId(val);
                         }}
                     >
-                        <SelectTrigger className="w-72">
+                        <SelectTrigger className="w-72" aria-label="Round">
                             <SelectValue placeholder="Select round" />
                         </SelectTrigger>
                         <SelectContent>

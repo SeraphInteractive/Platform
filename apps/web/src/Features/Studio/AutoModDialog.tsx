@@ -74,6 +74,7 @@ export function AutoModDialog(): ReactNode {
 
                 <form onSubmit={onSubmit} className="flex items-center gap-2">
                     <Input
+                        aria-label="Pattern"
                         placeholder={isRegex ? "e.g. \\bscamlink\\b" : "e.g. scamlink"}
                         value={pattern}
                         onChange={(e) => setPattern(e.target.value)}
@@ -86,8 +87,9 @@ export function AutoModDialog(): ReactNode {
                         size="sm"
                         onClick={() => setIsRegex(!isRegex)}
                         title="Toggle regular expression mode"
+                        aria-pressed={isRegex}
                     >
-                        {isRegex ? "Regex" : "Word"}
+                        Regex
                     </Button>
                     <Button type="submit" size="sm" disabled={pattern.trim().length === 0 || addRule.isPending}>
                         <Plus className="size-4" />
@@ -98,6 +100,8 @@ export function AutoModDialog(): ReactNode {
                 <div className="relative">
                     <Search className="text-muted-foreground absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
                     <Input
+                        type="search"
+                        aria-label="Search rules"
                         placeholder="Search rules..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}

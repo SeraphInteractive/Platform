@@ -25,6 +25,8 @@ interface ConfirmButtonProps {
     readonly variant?: ComponentProps<typeof Button>["variant"];
     readonly requireCheckbox?: boolean;
     readonly checkboxLabel?: string;
+    /** Accessible name, needed when the button shows only an icon. */
+    readonly label?: string;
     readonly children: ReactNode;
 }
 
@@ -39,6 +41,7 @@ export function ConfirmButton({
     variant = "outline",
     requireCheckbox = false,
     checkboxLabel = "I confirm that I want to finalize and certify this round. This action cannot be undone.",
+    label,
     children
 }: ConfirmButtonProps): ReactNode {
     const [open, setOpen] = useState(false);
@@ -55,7 +58,7 @@ export function ConfirmButton({
             }}
         >
             <AlertDialogTrigger asChild>
-                <Button size={size} variant={variant} disabled={disabled}>
+                <Button size={size} variant={variant} disabled={disabled} aria-label={label}>
                     {children}
                 </Button>
             </AlertDialogTrigger>

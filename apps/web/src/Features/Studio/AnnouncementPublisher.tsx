@@ -120,7 +120,8 @@ export function AnnouncementPublisher(): ReactNode {
                                     type="button"
                                     size="sm"
                                     variant={pingEveryone ? "default" : "outline"}
-                                    className={cn("h-7 text-xs", pingEveryone && "bg-amber-600 hover:bg-amber-700 text-white")}
+                                    className={cn("h-7 text-xs", pingEveryone && "bg-amber-700 text-white hover:bg-amber-800")}
+                                    aria-pressed={pingEveryone}
                                     onClick={() => setPingEveryone(!pingEveryone)}
                                 >
                                     @everyone
@@ -129,7 +130,8 @@ export function AnnouncementPublisher(): ReactNode {
                                     type="button"
                                     size="sm"
                                     variant={pingHere ? "default" : "outline"}
-                                    className={cn("h-7 text-xs", pingHere && "bg-amber-600 hover:bg-amber-700 text-white")}
+                                    className={cn("h-7 text-xs", pingHere && "bg-amber-700 text-white hover:bg-amber-800")}
+                                    aria-pressed={pingHere}
                                     onClick={() => setPingHere(!pingHere)}
                                 >
                                     @here
@@ -161,7 +163,7 @@ export function AnnouncementPublisher(): ReactNode {
                                             <span>{member.username}</span>
                                             <button
                                                 type="button"
-                                                className="hover:bg-muted rounded-sm p-0.5"
+                                                className="hover:bg-muted -my-1 -mr-0.5 grid size-6 place-items-center rounded-sm"
                                                 aria-label={`Remove ${member.username}`}
                                                 onClick={() =>
                                                     setSelectedMembers(selectedMembers.filter((m) => m.discordId !== member.discordId))

@@ -570,6 +570,8 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                             multiple
                             accept="image/png,image/jpeg,image/webp,image/gif"
                             className="sr-only"
+                            tabIndex={-1}
+                            aria-hidden="true"
                             onChange={handleFileSelect}
                         />
                     </div>
@@ -610,7 +612,7 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                                 <span className="truncate">{uploadLabel}</span>
                                 <span>{Math.round(uploadProgress * 100)}%</span>
                             </div>
-                            <Progress value={uploadProgress * 100} />
+                            <Progress value={uploadProgress * 100} aria-label="Upload progress" />
                         </div>
                     )}
                 </form>

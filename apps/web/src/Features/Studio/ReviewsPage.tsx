@@ -524,7 +524,8 @@ function ReviewLedger(): ReactNode {
                                                     <span className="text-muted-foreground">{shotTypeLabels[item.shot.shotType]}</span>
                                                     {item.aiFlags.length > 0 && (
                                                         <AlertTriangle
-                                                            className="size-3.5 text-amber-400"
+                                                            className="text-warning size-3.5"
+                                                            role="img"
                                                             aria-label={`${item.aiFlags.length} flagged metadata warning(s)`}
                                                         />
                                                     )}

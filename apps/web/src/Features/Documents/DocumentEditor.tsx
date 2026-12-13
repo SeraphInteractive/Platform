@@ -166,6 +166,7 @@ function SectionCard({ section, index, count, version, onChange, onMove, onRemov
                     title={`Delete "${section.title || "this section"}"?`}
                     description="The section is removed from your draft. Nothing changes until you publish."
                     confirmLabel="Delete"
+                    label={`Delete section ${section.title || "without a title"}`}
                     destructive
                     size="icon"
                     variant="ghost"
