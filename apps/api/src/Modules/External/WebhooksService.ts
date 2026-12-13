@@ -306,11 +306,11 @@ export class WebhooksService {
 
     /** Sends every due delivery once; failures are rescheduled with exponential backoff. Returns the number attempted. */
     public async deliverDue(limit = 50): Promise<number> {
-        const now = new Date();
+        // compare with the database clock: next_attempt_at defaults to now() in the database
         const due = await this.database
             .select()
             .from(webhookDeliveries)
-            .where(and(eq(webhookDeliveries.status, "pending"), lte(webhookDeliveries.nextAttemptAt, now)))
+            .where(and(eq(webhookDeliveries.status, "pending"), lte(webhookDeliveries.nextAttemptAt, sql`now()`)))
             .orderBy(webhookDeliveries.nextAttemptAt)
             .limit(limit);
         let attempted = 0;
@@ -335,7 +335,9 @@ export class WebhooksService {
     }
 
     private async attempt(delivery: WebhookDeliveryRecord): Promise<boolean> {
-        // lease the row so a parallel worker does not send the same delivery
+        // Lease the row so a parallel worker does not send the same delivery. The update only matches while the row is
+        // still due, and Postgres checks that again on the latest row version, so only one worker gets the lease.
+        // Do not compare next_attempt_at for equality: Postgres stores microseconds and a JavaScript Date keeps milliseconds.
         const [leased] = await this.database
             .update(webhookDeliveries)
             .set({ nextAttemptAt: new Date(Date.now() + leaseMs) })
@@ -343,7 +345,7 @@ export class WebhooksService {
                 and(
                     eq(webhookDeliveries.id, delivery.id),
                     eq(webhookDeliveries.status, "pending"),
-                    eq(webhookDeliveries.nextAttemptAt, delivery.nextAttemptAt)
+                    lte(webhookDeliveries.nextAttemptAt, sql`now()`)
                 )
             )
             .returning({ id: webhookDeliveries.id });

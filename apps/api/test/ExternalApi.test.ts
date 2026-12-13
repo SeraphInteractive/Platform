@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-enum-comparison -- responses are inspected as untyped JSON */
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DifficultyTier, ShotStatus, ShotType, Specialty, TaskStatus } from "../src/Domain/Enums.js";
 import { Role } from "../src/Domain/Roles.js";
@@ -873,9 +873,10 @@ describe("external API resources", () => {
             expect(sent).toHaveLength(0);
 
             webhookStatus = 200;
+            // A past time with microseconds, which a JavaScript Date cannot hold. Postgres writes such values for now().
             await context.database
                 .update(schema.webhookDeliveries)
-                .set({ nextAttemptAt: new Date(Date.now() - 1000) })
+                .set({ nextAttemptAt: sql`now() - interval '1.000123 seconds'` })
                 .where(eq(schema.webhookDeliveries.subscriptionId, created.body.data.id));
             await context.services.external.runMaintenance();
             expect(sent).toHaveLength(2);
