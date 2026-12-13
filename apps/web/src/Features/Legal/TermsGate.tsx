@@ -5,10 +5,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { toast } from "sonner";
-import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
+import { ActionError } from "@/Components/Common/States";
 import { Button } from "@/Components/Ui/button";
 import { Checkbox } from "@/Components/Ui/checkbox";
 import { documentNames, documentPaths } from "@/Features/Documents/DocumentLinks";
@@ -24,9 +23,8 @@ function Acceptance({ version, isUpdate }: { readonly version: string; readonly 
         onSuccess: (user) => {
             queryClient.setQueryData(queryKeys.me, user);
         },
-        onError: (error) => {
+        onError: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.legalAcceptance });
-            toast.error(describeError(error));
         }
     });
 
@@ -78,6 +76,7 @@ function Acceptance({ version, isUpdate }: { readonly version: string; readonly 
                     Sign out
                 </Button>
             </div>
+            <ActionError error={accept.error} />
         </div>
     );
 }

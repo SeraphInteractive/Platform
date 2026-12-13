@@ -4,11 +4,10 @@ import { dataEnvelope } from "@platform/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import { z } from "zod";
-import { ApiError, describeError, request } from "@/Api/ApiClient";
+import { ApiError, request } from "@/Api/ApiClient";
 import { PageHeader } from "@/Components/Common/PageHeader";
-import { EmptyState, ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
+import { ActionError, EmptyState, ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
 import { Badge } from "@/Components/Ui/badge";
 import { Button } from "@/Components/Ui/button";
 import { useSession } from "@/Hooks/UseSession";
@@ -47,7 +46,7 @@ function navigateTo(target: string): boolean {
 
 export function ConsentView({ requestId }: { readonly requestId: string }): ReactNode {
     const { user, isLoading } = useSession();
-    const [finished, setFinished] = useState(false);
+    const [finished, setFinished] = useState<"redirecting" | "unusable-redirect" | null>(null);
     const details = useQuery({
         queryKey: ["oauth-consent", requestId],
         queryFn: () => request(requestPath(requestId), consentSchema),
@@ -58,13 +57,7 @@ export function ConsentView({ requestId }: { readonly requestId: string }): Reac
     const decide = useMutation({
         mutationFn: (decision: Decision) => request(requestPath(requestId), decisionSchema, { method: "POST", body: { decision } }),
         onSuccess: (result) => {
-            setFinished(true);
-            if (!navigateTo(result.data.redirectUrl)) {
-                toast.error("The application sent an unusable return address.");
-            }
-        },
-        onError: (error) => {
-            toast.error(describeError(error));
+            setFinished(navigateTo(result.data.redirectUrl) ? "redirecting" : "unusable-redirect");
         }
     });
 
@@ -91,7 +84,14 @@ export function ConsentView({ requestId }: { readonly requestId: string }): Reac
     }
 
     const consent = details.data.data;
-    if (finished) {
+    if (finished === "unusable-redirect") {
+        return (
+            <EmptyState title="Your answer was saved, but we could not return you">
+                The application sent an unusable return address. Go back to the application and try again, or tell its developer.
+            </EmptyState>
+        );
+    }
+    if (finished === "redirecting") {
         return <EmptyState title="Returning you to the application…">You can close this tab if nothing happens.</EmptyState>;
     }
     return (
@@ -139,6 +139,7 @@ export function ConsentView({ requestId }: { readonly requestId: string }): Reac
                     Deny
                 </Button>
             </div>
+            <ActionError error={decide.error} className="mt-3" />
         </div>
     );
 }

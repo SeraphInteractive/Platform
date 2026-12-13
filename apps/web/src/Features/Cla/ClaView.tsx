@@ -25,13 +25,13 @@ import { BadgeCheck, Clock } from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ApiError, describeError } from "@/Api/ApiClient";
+import { ApiError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { TextInputField } from "@/Components/Common/FormField";
 import { PageHeader } from "@/Components/Common/PageHeader";
-import { EmptyState, ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
+import { ActionError, EmptyState, ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
 import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/alert";
 import { Button } from "@/Components/Ui/button";
 import { Checkbox } from "@/Components/Ui/checkbox";
@@ -225,7 +225,6 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                 void queryClient.invalidateQueries({ queryKey: queryKeys.document(DocumentSlug.Cla) });
                 void queryClient.invalidateQueries({ queryKey: queryKeys.myCla });
             }
-            toast.error(describeError(error));
         }
     });
 
@@ -274,13 +273,19 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                         id={`${id}-dob`}
                         type="date"
                         autoComplete="bday"
+                        aria-invalid={isTooYoung || undefined}
+                        aria-describedby={isTooYoung ? `${id}-dob-problem` : undefined}
                         className="w-48"
                         value={dateOfBirth}
                         onChange={(event) => {
                             setDateOfBirth(event.target.value);
                         }}
                     />
-                    {isTooYoung && <p className="text-destructive text-xs">You must be at least {minimumClaAge} to sign.</p>}
+                    {isTooYoung && (
+                        <p id={`${id}-dob-problem`} role="alert" className="text-destructive text-xs">
+                            You must be at least {minimumClaAge} to sign.
+                        </p>
+                    )}
                 </div>
                 <SelectField
                     id={`${id}-country`}
@@ -317,6 +322,7 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                 <Button type="submit" disabled={!isComplete || sign.isPending}>
                     {sign.isPending ? "Signing…" : "Sign agreement"}
                 </Button>
+                <ActionError error={sign.error} />
             </form>
         </div>
     );
@@ -335,9 +341,6 @@ function Pending({
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.myCla });
             toast.success("We sent your guardian a new link.");
-        },
-        onError: (error) => {
-            toast.error(describeError(error));
         }
     });
     return (
@@ -365,6 +368,7 @@ function Pending({
                     Change guardian
                 </Button>
             </div>
+            <ActionError error={resend.error} />
         </div>
     );
 }
@@ -373,19 +377,13 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
     const queryClient = useQueryClient();
     const receipt = useMutation({
         mutationFn: () => platformApi.claReceipt(),
-        onSuccess: downloadReceipt,
-        onError: (error) => {
-            toast.error(describeError(error));
-        }
+        onSuccess: downloadReceipt
     });
     const revoke = useMutation({
         mutationFn: () => platformApi.revokeCla(null),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.myCla });
             toast.success("Your agreement was revoked.");
-        },
-        onError: (error) => {
-            toast.error(describeError(error));
         }
     });
     return (
@@ -422,6 +420,7 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
                     Revoke
                 </ConfirmButton>
             </div>
+            <ActionError error={receipt.error ?? revoke.error} />
         </div>
     );
 }

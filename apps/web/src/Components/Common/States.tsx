@@ -64,6 +64,19 @@ export function ErrorState({ error, onRetry }: { readonly error: unknown; readon
     );
 }
 
+/** A failed action, shown next to the button that ran it so the message stays on screen after the toast goes. */
+export function ActionError({ error, className }: { readonly error: unknown; readonly className?: string }): ReactNode {
+    if (error === null || error === undefined) {
+        return null;
+    }
+    return (
+        <p role="alert" className={cn("text-destructive flex items-start gap-1.5 text-sm", className)}>
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span>{typeof error === "string" ? error : describeError(error)}</span>
+        </p>
+    );
+}
+
 export function EmptyState({ title, children }: { readonly title: string; readonly children?: ReactNode }): ReactNode {
     return (
         <div className="text-muted-foreground flex flex-col items-center gap-2 border border-dashed px-6 py-12 text-center text-sm">

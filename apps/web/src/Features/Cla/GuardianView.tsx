@@ -12,14 +12,13 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import { ApiError, describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { TextInputField } from "@/Components/Common/FormField";
 import { PageHeader } from "@/Components/Common/PageHeader";
-import { EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
+import { ActionError, EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
 import { Button } from "@/Components/Ui/button";
 import { Checkbox } from "@/Components/Ui/checkbox";
 import { DocumentSections } from "@/Features/Documents/DocumentView";
@@ -54,10 +53,7 @@ function Review({ token, review }: { readonly token: string; readonly review: Gu
     const [legalName, setLegalName] = useState("");
     const [accepted, setAccepted] = useState(false);
     const decide = useMutation({
-        mutationFn: (decision: GuardianDecision) => platformApi.guardianDecide(token, { decision, legalName, accepted }),
-        onError: (error) => {
-            toast.error(describeError(error));
-        }
+        mutationFn: (decision: GuardianDecision) => platformApi.guardianDecide(token, { decision, legalName, accepted })
     });
 
     if (decide.data !== undefined) {
@@ -130,6 +126,7 @@ function Review({ token, review }: { readonly token: string; readonly review: Gu
                         Decline
                     </ConfirmButton>
                 </div>
+                <ActionError error={decide.error} />
             </form>
         </div>
     );
