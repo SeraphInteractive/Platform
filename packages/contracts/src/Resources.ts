@@ -129,7 +129,8 @@ export const binaryChoiceInputSchema = z
     .object({
         title: fieldRules.entryTitle,
         description: fieldRules.entryDescription.default(null),
-        mediaKey: z.string().max(255).nullable().default(null)
+        mediaKey: z.string().max(255).nullable().default(null),
+        captionsKey: z.string().max(255).nullable().default(null)
     })
     .meta({ id: "BinaryChoiceInput" });
 
@@ -138,7 +139,8 @@ export const binaryChoiceUpdateInputSchema = z
         id: uuidSchema.optional(),
         title: fieldRules.entryTitle,
         description: fieldRules.entryDescription.default(null),
-        mediaKey: z.string().max(255).nullable().optional()
+        mediaKey: z.string().max(255).nullable().optional(),
+        captionsKey: z.string().max(255).nullable().optional()
     })
     .meta({ id: "BinaryChoiceUpdateInput" });
 

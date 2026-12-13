@@ -239,6 +239,93 @@ describe("video captions", () => {
         expect(scheduledAfterDelete).toHaveLength(1);
     });
 
+    it("attaches captions to binary round options and drops them when an option's video changes", async () => {
+        const videoA = `media/${supervisor.record.id}/44444444-4444-4444-8444-444444444444.mp4`;
+        const videoB = `media/${supervisor.record.id}/55555555-5555-4555-8555-555555555555.webm`;
+        const imageB = `media/${supervisor.record.id}/66666666-6666-4666-8666-666666666666.png`;
+        context.storage.store(StorageBucket.Media, videoA, mp4.length, "video/mp4", mp4);
+        context.storage.store(StorageBucket.Media, imageB, png.length, "image/png", png);
+        const captionsA = await requestCaptionsKey(supervisor);
+        context.storage.store(StorageBucket.Media, captionsA, vtt.length, "text/vtt", vtt);
+        const fakeKey = await requestCaptionsKey(supervisor);
+        context.storage.store(StorageBucket.Media, fakeKey, 5, "text/vtt", Buffer.from("<svg>"));
+        const other = await context.createUser(Role.Supervisor);
+        const foreignKey = await requestCaptionsKey(other);
+        context.storage.store(StorageBucket.Media, foreignKey, vtt.length, "text/vtt", vtt);
+
+        const createRound = async (optionA: Record<string, unknown>): Promise<LightMyRequestResponse> =>
+            context.application.inject({
+                method: "POST",
+                url: "/api/v1/rounds",
+                headers: supervisor.headers,
+                payload: {
+                    title: "Binary captions",
+                    pollType: PollType.Binary,
+                    binaryEntries: [
+                        { title: "Option A", ...optionA },
+                        { title: "Option B", mediaKey: imageB }
+                    ]
+                }
+            });
+
+        // captions need a video, must be WebVTT and must be the supervisor's own upload
+        expect((await createRound({ mediaKey: null, captionsKey: captionsA })).statusCode).toBe(422);
+        expect((await createRound({ mediaKey: imageB, captionsKey: captionsA })).statusCode).toBe(422);
+        expect((await createRound({ mediaKey: videoA, captionsKey: fakeKey })).statusCode).toBe(422);
+        expect((await createRound({ mediaKey: videoA, captionsKey: foreignKey })).statusCode).toBe(422);
+
+        const created = await createRound({ mediaKey: videoA, captionsKey: captionsA });
+        expect(created.statusCode).toBe(201);
+        const roundId = json<Envelope<{ id: string }>>(created).data.id;
+        const listOptions = async (): Promise<{ id: string; title: string; captionsUrl: string | null }[]> =>
+            json<{ data: { id: string; title: string; captionsUrl: string | null }[] }>(
+                await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}/entries`, headers: supervisor.headers })
+            ).data;
+        const optionA = (await listOptions()).find((option) => option.title === "Option A");
+        expect(optionA?.captionsUrl).toBe(`/api/v1/rounds/${roundId}/entries/${optionA?.id ?? ""}/captions`);
+        const served = await context.application.inject({ method: "GET", url: optionA?.captionsUrl ?? "", headers: supervisor.headers });
+        expect(served.statusCode).toBe(200);
+        expect(served.body).toBe(vtt.toString());
+
+        const update = async (optionAChanges: Record<string, unknown>, optionBChanges: Record<string, unknown> = {}): Promise<number> =>
+            (
+                await context.application.inject({
+                    method: "PATCH",
+                    url: `/api/v1/rounds/${roundId}`,
+                    headers: supervisor.headers,
+                    payload: {
+                        binaryEntries: [
+                            { title: "Option A", ...optionAChanges },
+                            { title: "Option B", ...optionBChanges }
+                        ]
+                    }
+                })
+            ).statusCode;
+
+        // editing titles keeps captions; captions cannot go on an image option
+        expect(await update({})).toBe(200);
+        expect((await listOptions()).find((option) => option.title === "Option A")?.captionsUrl).not.toBeNull();
+        const captionsB = await requestCaptionsKey(supervisor);
+        context.storage.store(StorageBucket.Media, captionsB, vtt.length, "text/vtt", vtt);
+        expect(await update({}, { captionsKey: captionsB })).toBe(422);
+
+        // replacing option A's video drops its captions and schedules the file for deletion
+        context.storage.store(StorageBucket.Media, videoB, mp4.length, "video/webm", mp4);
+        expect(await update({ mediaKey: videoB })).toBe(200);
+        expect((await listOptions()).find((option) => option.title === "Option A")?.captionsUrl).toBeNull();
+        const scheduled = await context.database
+            .select({ objectKey: deletedStorageObjects.objectKey })
+            .from(deletedStorageObjects)
+            .where(eq(deletedStorageObjects.objectKey, captionsA));
+        expect(scheduled).toHaveLength(1);
+
+        // new captions can be attached to the new video, then removed explicitly
+        expect(await update({ captionsKey: captionsB })).toBe(200);
+        expect((await listOptions()).find((option) => option.title === "Option A")?.captionsUrl).not.toBeNull();
+        expect(await update({ captionsKey: null })).toBe(200);
+        expect((await listOptions()).find((option) => option.title === "Option A")?.captionsUrl).toBeNull();
+    });
+
     it("attaches captions to submission videos for staff only and promotes them on approval", async () => {
         const created = await context.application.inject({
             method: "POST",

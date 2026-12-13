@@ -40,14 +40,21 @@ function toRoundResultResponse(result: RoundResultRecord): RoundResultResponse {
 const createBinaryChoiceSchema = z.object({
     title: fieldRules.entryTitle,
     description: fieldRules.entryDescription.default(null),
-    mediaKey: z.string().max(255).nullable().default(null)
+    mediaKey: z.string().max(255).nullable().default(null),
+    captionsKey: z.string().max(255).nullable().default(null).describe("A WebVTT upload from /uploads/captions. Needs a video.")
 });
 
 const updateBinaryChoiceSchema = z.object({
     id: uuidSchema.optional(),
     title: fieldRules.entryTitle,
     description: fieldRules.entryDescription.default(null),
-    mediaKey: z.string().max(255).nullable().optional()
+    mediaKey: z.string().max(255).nullable().optional(),
+    captionsKey: z
+        .string()
+        .max(255)
+        .nullable()
+        .optional()
+        .describe("A WebVTT upload from /uploads/captions. Replacing the video without this drops the old captions.")
 });
 
 export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> = async (application, { services }) => {
