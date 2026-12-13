@@ -176,7 +176,7 @@ export function VersionHistoryDrawer({
                             value={newVersionName}
                             onChange={(e) => setNewVersionName(e.target.value)}
                             autoFocus
-                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-slate-500 font-mono"
+                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-slate-500 font-mono"
                         />
                         <div className="flex justify-end gap-1.5">
                             <button

@@ -118,7 +118,7 @@ export function InsertImageDialog({ isOpen, onClose, onInsert }: InsertImageDial
                                 setUploadedName(null);
                             }}
                             data-autofocus
-                            className="flex-1 min-w-0 bg-[#0e1015] border border-[#262933] rounded px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-mono"
+                            className="flex-1 min-w-0 bg-[#0e1015] border border-[#262933] rounded px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500 font-mono"
                         />
                         {/* the file input stays hidden; this real button opens it so keyboard users can upload */}
                         <button
@@ -156,7 +156,7 @@ export function InsertImageDialog({ isOpen, onClose, onInsert }: InsertImageDial
                         placeholder="e.g. Concept painting: The Outpost at Dawn"
                         value={caption}
                         onChange={(e) => setCaption(e.target.value)}
-                        className="w-full bg-[#0e1015] border border-[#262933] rounded px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-mono"
+                        className="w-full bg-[#0e1015] border border-[#262933] rounded px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500 font-mono"
                     />
                 </div>
 

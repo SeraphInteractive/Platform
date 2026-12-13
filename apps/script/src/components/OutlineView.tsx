@@ -226,7 +226,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
                             placeholder="Filter outline beats..."
-                            className="pl-8 pr-3 py-1 bg-[#27292c] border border-[#33353a] rounded-lg text-xs text-zinc-200 placeholder-zinc-400 focus:outline-none focus:border-[#4c8aec] w-full max-w-48 sm:max-w-none sm:w-64 transition-colors"
+                            className="pl-8 pr-3 py-1 bg-[#27292c] border border-[#33353a] rounded-lg text-xs text-zinc-200 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec] w-full max-w-48 sm:max-w-none sm:w-64 transition-colors"
                         />
                     </div>
                     <span className="text-zinc-400 hidden sm:inline">
@@ -309,7 +309,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                             aria-label="Act title"
                                             value={act.title}
                                             onChange={(e) => handleUpdateActTitle(act.id, e.target.value)}
-                                            className="bg-transparent font-mono font-bold text-sm text-zinc-100 uppercase tracking-wider focus:outline-none focus:bg-[#27292c] focus-visible:ring-2 focus-visible:ring-[#4c8aec] px-1.5 py-0.5 rounded truncate flex-1 min-w-0"
+                                            className="bg-transparent font-mono font-bold text-sm text-zinc-100 uppercase tracking-wider focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:bg-[#27292c] focus-visible:ring-2 focus-visible:ring-[#4c8aec] px-1.5 py-0.5 rounded truncate flex-1 min-w-0"
                                         />
                                         <span className="text-[10px] font-mono text-zinc-400 px-1.5 py-0.5 rounded bg-[#27292c] shrink-0">
                                             {act.cards.length} beats
@@ -360,7 +360,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                             value={card.title}
                                                             onChange={(e) => handleUpdateBeat(act.id, card.id, { title: e.target.value })}
                                                             placeholder="Beat title..."
-                                                            className="bg-transparent font-mono font-bold text-xs text-zinc-100 focus:outline-none focus:bg-[#1a1c1f] focus-visible:ring-2 focus-visible:ring-[#4c8aec] px-1 py-0.5 rounded flex-1 min-w-0 truncate"
+                                                            className="bg-transparent font-mono font-bold text-xs text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:bg-[#1a1c1f] focus-visible:ring-2 focus-visible:ring-[#4c8aec] px-1 py-0.5 rounded flex-1 min-w-0 truncate"
                                                         />
 
                                                         {/* Actions Toolbar */}
@@ -415,7 +415,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                         onChange={(e) => handleUpdateBeat(act.id, card.id, { synopsis: e.target.value })}
                                                         rows={2}
                                                         placeholder="Describe the beat narrative or character dynamic..."
-                                                        className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg p-2 text-xs font-mono text-zinc-300 placeholder-zinc-400 focus:outline-none resize-none leading-relaxed transition-colors"
+                                                        className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg p-2 text-xs font-mono text-zinc-300 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] resize-none leading-relaxed transition-colors"
                                                     />
 
                                                     {/* Linked Scene Tag & Jump */}
@@ -430,7 +430,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                                 onChange={(e) =>
                                                                     handleUpdateBeat(act.id, card.id, { sceneHeading: e.target.value })
                                                                 }
-                                                                className="bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none truncate max-w-full sm:max-w-xs min-w-0"
+                                                                className="bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] truncate max-w-full sm:max-w-xs min-w-0"
                                                             >
                                                                 <option value="">(Unlinked)</option>
                                                                 {sceneHeadings.map((h, i) => (

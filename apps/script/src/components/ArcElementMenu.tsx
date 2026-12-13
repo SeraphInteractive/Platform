@@ -143,7 +143,7 @@ export function ArcElementMenu({ editor, isOpen, onClose, position, align = "doc
                         role="menuitemradio"
                         aria-checked={isActive}
                         onClick={() => handleSelect(item.targetNode)}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors group cursor-pointer focus:outline-none focus:bg-[#23242a] focus:text-white ${
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors group cursor-pointer focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:bg-[#23242a] focus:text-white ${
                             isActive ? "bg-[#27292f] text-white" : "text-zinc-300 hover:text-white hover:bg-[#23242a]"
                         }`}
                     >

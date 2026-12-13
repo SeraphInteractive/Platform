@@ -142,7 +142,7 @@ export function FindReplaceBar({ editor, isOpen, onClose, drawerOffset = false }
                     onChange={(e) => setSearchTerm(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleSearch()}
                     placeholder="Find text..."
-                    className="bg-transparent text-slate-100 placeholder-slate-400 focus:outline-none w-full min-w-0 sm:w-36 text-xs"
+                    className="bg-transparent text-slate-100 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] w-full min-w-0 sm:w-36 text-xs"
                 />
                 <span role="status" aria-live="polite" className="text-[10px] font-mono text-slate-400 whitespace-nowrap">
                     {resultCount !== null ? `${resultCount} found` : ""}
@@ -160,7 +160,7 @@ export function FindReplaceBar({ editor, isOpen, onClose, drawerOffset = false }
                     value={replaceTerm}
                     onChange={(e) => setReplaceTerm(e.target.value)}
                     placeholder="Replace with..."
-                    className="bg-transparent text-slate-100 placeholder-slate-400 focus:outline-none w-full min-w-0 sm:w-36 text-xs"
+                    className="bg-transparent text-slate-100 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] w-full min-w-0 sm:w-36 text-xs"
                 />
             </div>
 

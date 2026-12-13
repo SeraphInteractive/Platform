@@ -326,7 +326,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                 if (e.key === "Escape") setEditingColumnId(null);
                                             }}
                                             autoFocus
-                                            className="w-full px-2 py-0.5 text-xs bg-[#0e1017] border border-[#2a2e3f] rounded text-slate-100 font-semibold focus:outline-none"
+                                            className="w-full px-2 py-0.5 text-xs bg-[#0e1017] border border-[#2a2e3f] rounded text-slate-100 font-semibold focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec]"
                                         />
                                         <button
                                             type="button"
@@ -413,7 +413,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             autoFocus
                                                             value={cardDraft.title}
                                                             onChange={(e) => setCardDraft((prev) => ({ ...prev, title: e.target.value }))}
-                                                            className="w-full px-2.5 py-1.5 text-xs bg-[#0e1017] border border-[#2d3142] rounded text-slate-100 focus:outline-none focus:border-slate-400 font-semibold"
+                                                            className="w-full px-2.5 py-1.5 text-xs bg-[#0e1017] border border-[#2d3142] rounded text-slate-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-slate-400 font-semibold"
                                                             placeholder="Beat Title"
                                                         />
                                                     </div>
@@ -432,7 +432,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             onChange={(e) =>
                                                                 setCardDraft((prev) => ({ ...prev, sceneHeading: e.target.value }))
                                                             }
-                                                            className="w-full px-2.5 py-1 text-[11px] font-mono bg-[#0e1017] border border-[#2d3142] rounded text-slate-300 uppercase focus:outline-none focus:border-slate-400"
+                                                            className="w-full px-2.5 py-1 text-[11px] font-mono bg-[#0e1017] border border-[#2d3142] rounded text-slate-300 uppercase focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-slate-400"
                                                             placeholder="INT. LOCATION - NIGHT"
                                                         />
                                                     </div>
@@ -450,7 +450,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             onChange={(e) =>
                                                                 setCardDraft((prev) => ({ ...prev, synopsis: e.target.value }))
                                                             }
-                                                            className="w-full px-2.5 py-1.5 text-xs bg-[#0e1017] border border-[#2d3142] rounded text-slate-200 focus:outline-none focus:border-slate-400 resize-none h-24 leading-relaxed"
+                                                            className="w-full px-2.5 py-1.5 text-xs bg-[#0e1017] border border-[#2d3142] rounded text-slate-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-slate-400 resize-none h-24 leading-relaxed"
                                                             placeholder="Describe beat events and character decisions..."
                                                         />
                                                     </div>

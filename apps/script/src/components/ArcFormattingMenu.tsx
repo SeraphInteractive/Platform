@@ -44,7 +44,7 @@ type NestedSubmenu = "none" | "alignment" | "spacing" | "lineHeight";
 const SUBMENU_CLASS =
     "absolute left-full ml-1 bg-[#1d1f21] border border-white/15 rounded-lg p-1 text-xs text-zinc-300 shadow-[rgba(10,10,10,0.5)_0px_1px_4px_0px,rgba(10,10,10,0.1)_0px_2px_4px_0px] space-y-0.5 animate-in fade-in duration-75 max-sm:static max-sm:ml-3 max-sm:mt-0.5 max-sm:w-auto max-sm:shadow-none";
 const ITEM_CLASS =
-    "flex items-center justify-between w-full min-h-[33px] px-2 rounded text-left hover:bg-[#25252b] focus:bg-[#282830] focus:text-white focus:outline-none text-zinc-300 transition-colors";
+    "flex items-center justify-between w-full min-h-[33px] px-2 rounded text-left hover:bg-[#25252b] focus:bg-[#282830] focus:text-white focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] text-zinc-300 transition-colors";
 const KBD_CLASS = "px-1.5 py-0.5 rounded text-[10px] font-mono text-zinc-300 bg-[#282a30] leading-none select-none";
 
 function Shortcut({ keys }: { keys: string[] }) {

@@ -155,7 +155,7 @@ export function SceneNavigator({
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
                             placeholder="Filter scenes..."
-                            className="w-full bg-transparent text-xs placeholder-zinc-400 focus:outline-none font-mono"
+                            className="w-full bg-transparent text-xs placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] font-mono"
                         />
                     </div>
                 </div>

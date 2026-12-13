@@ -355,7 +355,7 @@ export function CommandPalette({
                     }}
                     onKeyDown={handleInputKeyDown}
                     placeholder="Type a command or scene name (e.g. Scene 2, Export FDX, Dialogue)..."
-                    className="flex-1 min-w-0 bg-transparent text-sm text-slate-100 placeholder-slate-400 focus:outline-none"
+                    className="flex-1 min-w-0 bg-transparent text-sm text-slate-100 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec]"
                 />
                 <button
                     type="button"

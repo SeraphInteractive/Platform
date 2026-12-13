@@ -141,7 +141,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                             placeholder="Search stashed cuts..."
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
-                            className="w-full bg-[#0e1015] border border-[#262933] rounded px-2 py-1 pl-6 text-[11px] text-slate-200 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-mono"
+                            className="w-full bg-[#0e1015] border border-[#262933] rounded px-2 py-1 pl-6 text-[11px] text-slate-200 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500 font-mono"
                         />
                     </div>
                     <button
@@ -175,7 +175,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                             placeholder="Note title (e.g. Alt Ending, Dialogue Idea)"
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
-                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
+                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500"
                         />
                         <label htmlFor={`${baseId}-note-text`} className="sr-only">
                             Note text (required)
@@ -187,7 +187,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                             value={newText}
                             onChange={(e) => setNewText(e.target.value)}
                             rows={3}
-                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 font-mono focus:outline-none focus:border-blue-500 resize-none"
+                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 font-mono focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500 resize-none"
                         />
                         <div className="flex items-center justify-end gap-1.5">
                             <button

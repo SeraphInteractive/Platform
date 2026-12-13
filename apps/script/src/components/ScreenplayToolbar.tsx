@@ -187,7 +187,7 @@ export function ScreenplayToolbar({
                                 }
                             }}
                             onChange={(e) => setScriptTitle(e.target.value)}
-                            className="bg-[#27292c] border border-[#3e4044] rounded-lg px-2 py-0.5 text-xs text-zinc-100 font-medium focus:outline-none focus:border-[#4c8aec] max-w-[120px] sm:max-w-[200px]"
+                            className="bg-[#27292c] border border-[#3e4044] rounded-lg px-2 py-0.5 text-xs text-zinc-100 font-medium focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec] max-w-[120px] sm:max-w-[200px]"
                         />
                     ) : (
                         <h1 className="min-w-0 truncate font-medium text-zinc-200 tracking-wide text-xs">
