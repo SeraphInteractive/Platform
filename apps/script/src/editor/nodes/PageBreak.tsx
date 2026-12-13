@@ -53,7 +53,7 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
             >
                 <div className="relative flex items-center justify-between border-t border-dashed border-[#2e3347] pt-3">
                     <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500 bg-[#0e1015] px-2">
+                        <span className="text-[10px] font-mono uppercase tracking-widest text-slate-400 bg-[#0e1015] px-2">
                             Page Break - Page {pageNumber}
                         </span>
                     </div>
@@ -63,7 +63,7 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
 
                         <button
                             onClick={handleDelete}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
+                            className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
                             title="Remove Page Break"
                         >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -89,15 +89,15 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
 
             {/* desk gap between paper sheets (48px) */}
             <div className="h-12 bg-[#141618] flex items-center justify-center relative border-y border-[#26282d] shadow-inner">
-                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-500 uppercase tracking-widest">
+                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400 uppercase tracking-widest">
                     <span>End of Page {pageNumber - 1}</span>
-                    <span className="text-zinc-600">-</span>
+                    <span className="text-zinc-400">-</span>
                     <span>Page {pageNumber}</span>
                 </div>
 
                 <button
                     onClick={handleDelete}
-                    className="opacity-0 group-hover:opacity-100 absolute right-6 p-1 text-zinc-500 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
+                    className="opacity-0 group-hover:opacity-100 absolute right-6 p-1 text-zinc-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
                     title="Remove Page Break"
                 >
                     <Trash2 className="w-3.5 h-3.5" />

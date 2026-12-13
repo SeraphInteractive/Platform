@@ -157,7 +157,7 @@ export function ArcShortcutDock({
                         title="Screenplay Elements (Cmd+1..6)"
                     >
                         <CurrentElementIcon className="w-3.5 h-3.5 text-zinc-300" />
-                        <ChevronUp className="w-2.5 h-2.5 text-zinc-500" />
+                        <ChevronUp className="w-2.5 h-2.5 text-zinc-400" />
                     </button>
 
                     <div className="w-px h-3.5 bg-[#33353a] mx-1" />
@@ -235,7 +235,7 @@ export function ArcShortcutDock({
                     {onOpenImageModal && (
                         <button
                             onClick={onOpenImageModal}
-                            className="p-1.5 hover:text-[#4c8aec] hover:bg-[#25262a] rounded-lg transition-colors"
+                            className="p-1.5 hover:text-[#60a5fa] hover:bg-[#25262a] rounded-lg transition-colors"
                             title="Embed Storyboard Still"
                         >
                             <ImagePlus className="w-3.5 h-3.5" />

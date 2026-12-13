@@ -93,7 +93,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
             <div className="p-2.5 border-b border-[#262933] space-y-2 bg-[#12141a]">
                 <div className="flex items-center gap-1.5">
                     <div className="relative flex-1">
-                        <Search className="w-3 h-3 text-slate-500 absolute left-2 top-2" />
+                        <Search className="w-3 h-3 text-slate-400 absolute left-2 top-2" />
                         <input
                             type="text"
                             placeholder="Search stashed cuts..."
@@ -150,10 +150,10 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
             {/* Stash Items List */}
             <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
                 {filteredItems.length === 0 ? (
-                    <div className="py-12 text-center text-slate-500 text-xs px-4">
+                    <div className="py-12 text-center text-slate-400 text-xs px-4">
                         <Archive className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
                         <p className="font-semibold text-slate-400">Your Stash is empty</p>
-                        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                        <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
                             Cut dialogue or scenes without losing them permanently. Highlight any text and press{" "}
                             <kbd className="px-1 py-0.5 bg-[#1e222d] border border-[#262933] rounded text-[10px] font-mono text-slate-300">
                                 Alt+Backspace
@@ -214,7 +214,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                             </div>
 
                             {/* Restore action bar */}
-                            <div className="mt-2 pt-2 border-t border-[#20242f] flex items-center justify-between text-[10px] text-slate-500">
+                            <div className="mt-2 pt-2 border-t border-[#20242f] flex items-center justify-between text-[10px] text-slate-400">
                                 <span>{item.createdAt}</span>
                                 <button
                                     onClick={() => onRestore(item)}

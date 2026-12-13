@@ -243,7 +243,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                 {/* header */}
                 <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#33353a] bg-[#16171a]">
                     <div className="flex items-center gap-2 min-w-0">
-                        <UserPlus className="w-4 h-4 text-[#4c8aec] shrink-0" />
+                        <UserPlus className="w-4 h-4 text-[#60a5fa] shrink-0" />
                         <span className="text-sm font-semibold text-zinc-100 truncate">Invite Collaborators</span>
                         {selectedScriptTitle && (
                             <span className="text-xs text-zinc-400 font-mono truncate hidden sm:inline">- {selectedScriptTitle}</span>
@@ -341,24 +341,24 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                 {activeTab === "users" && (
                     <div className="p-4 space-y-3">
                         <div className="relative">
-                            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500 pointer-events-none" />
+                            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-400 pointer-events-none" />
                             <input
                                 type="text"
                                 value={userSearch}
                                 onChange={(e) => setUserSearch(e.target.value)}
                                 placeholder="Search users..."
-                                className="w-full pl-8 pr-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs text-zinc-200 placeholder-zinc-500 outline-none transition-colors"
+                                className="w-full pl-8 pr-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs text-zinc-200 placeholder-zinc-400 outline-none transition-colors"
                                 autoFocus
                             />
                         </div>
 
                         {isLoadingUsers ? (
-                            <div className="py-10 text-center text-xs font-mono text-zinc-500 flex items-center justify-center gap-2">
+                            <div className="py-10 text-center text-xs font-mono text-zinc-400 flex items-center justify-center gap-2">
                                 <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
                                 <span>Loading users...</span>
                             </div>
                         ) : filteredUsers.length === 0 ? (
-                            <div className="py-10 text-center text-xs font-mono text-zinc-500">
+                            <div className="py-10 text-center text-xs font-mono text-zinc-400">
                                 {userSearch ? "No users found." : "No registered platform users."}
                             </div>
                         ) : (
@@ -392,7 +392,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                                             {user.role}
                                                         </span>
                                                     </div>
-                                                    <div className="text-[10px] text-zinc-500 truncate">{user.discordId}</div>
+                                                    <div className="text-[10px] text-zinc-400 truncate">{user.discordId}</div>
                                                 </div>
                                             </div>
 
@@ -424,7 +424,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                                             type="button"
                                                             onClick={() => handleDirectInvite(user)}
                                                             disabled={invitingUserId === user.id}
-                                                            className="flex items-center gap-1 px-2.5 py-1 bg-[#4c8aec] hover:bg-[#3b7be0] disabled:opacity-50 text-white rounded text-[11px] font-medium transition-colors"
+                                                            className="flex items-center gap-1 px-2.5 py-1 bg-[#2f6fd6] hover:bg-[#2a68d0] disabled:opacity-50 text-white rounded text-[11px] font-medium transition-colors"
                                                         >
                                                             {invitingUserId === user.id ? (
                                                                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -457,10 +457,10 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                 value={targetId}
                                 onChange={(e) => setTargetId(e.target.value)}
                                 placeholder="Discord Snowflake or username"
-                                className="w-full px-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs font-mono text-zinc-200 placeholder-zinc-500 outline-none transition-colors"
+                                className="w-full px-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs font-mono text-zinc-200 placeholder-zinc-400 outline-none transition-colors"
                                 autoFocus
                             />
-                            <p className="text-[10px] text-zinc-500 font-mono">Link sent via Discord DM.</p>
+                            <p className="text-[10px] text-zinc-400 font-mono">Link sent via Discord DM.</p>
                         </div>
 
                         <div className="space-y-1">
@@ -482,7 +482,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                             <button
                                 type="submit"
                                 disabled={isSubmitting || !targetId.trim()}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#4c8aec] hover:bg-[#3b7be0] disabled:opacity-50 text-white rounded-lg text-xs font-medium transition-colors"
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] disabled:opacity-50 text-white rounded-lg text-xs font-medium transition-colors"
                             >
                                 {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                                 <span>Invite</span>
@@ -495,12 +495,12 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                 {activeTab === "list" && (
                     <div className="p-4 space-y-2">
                         {isLoadingList ? (
-                            <div className="py-8 text-center text-xs font-mono text-zinc-500 flex items-center justify-center gap-2">
+                            <div className="py-8 text-center text-xs font-mono text-zinc-400 flex items-center justify-center gap-2">
                                 <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
                                 <span>Loading invites...</span>
                             </div>
                         ) : invites.length === 0 ? (
-                            <div className="py-8 text-center text-xs font-mono text-zinc-500">No active invites.</div>
+                            <div className="py-8 text-center text-xs font-mono text-zinc-400">No active invites.</div>
                         ) : (
                             <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
                                 {invites.map((invite) => (
@@ -534,7 +534,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                             <button
                                                 onClick={() => handleRevoke(invite.id)}
                                                 disabled={revokingId === invite.id}
-                                                className="p-1 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                                                className="p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
                                                 title="Revoke access"
                                             >
                                                 {revokingId === invite.id ? (

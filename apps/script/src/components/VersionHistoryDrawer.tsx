@@ -159,7 +159,7 @@ export function VersionHistoryDrawer({
             {/* Timeline List */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {displayVersions.length === 0 ? (
-                    <div className="py-12 text-center text-slate-500 text-xs font-mono">
+                    <div className="py-12 text-center text-slate-400 text-xs font-mono">
                         <Clock className="w-6 h-6 mx-auto mb-2 opacity-30 text-slate-400" />
                         <p>No snapshots recorded yet.</p>
                     </div>
@@ -216,7 +216,7 @@ export function VersionHistoryDrawer({
                                             </span>
                                         </div>
 
-                                        <div className="text-[10px] text-slate-500 font-mono mt-1.5 flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                                        <div className="text-[10px] text-slate-400 font-mono mt-1.5 flex items-center flex-wrap gap-x-2 gap-y-0.5">
                                             <span>{v.wordCount} words</span>
                                             {wordDelta !== null && wordDelta !== 0 && (
                                                 <span className={wordDelta > 0 ? "text-emerald-400" : "text-rose-400"}>

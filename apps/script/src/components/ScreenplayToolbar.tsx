@@ -112,7 +112,7 @@ export function ScreenplayToolbar({
                     className="p-1.5 bg-[#16171a] hover:bg-[#25262a] border border-[#33353a] rounded-full text-zinc-300 shadow-xl"
                     title="Exit Focus Mode (F11 or Esc)"
                 >
-                    <Minimize2 className="w-4 h-4 text-[#4c8aec]" />
+                    <Minimize2 className="w-4 h-4 text-[#60a5fa]" />
                 </button>
             </div>
         );
@@ -143,7 +143,7 @@ export function ScreenplayToolbar({
                 </button>
 
                 <div className="flex items-center gap-1.5 min-w-0 truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#4c8aec] shrink-0" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#2f6fd6] shrink-0" />
                     {isEditingTitle ? (
                         <input
                             type="text"
@@ -171,13 +171,13 @@ export function ScreenplayToolbar({
                     {/* Small colourless save indicator (hidden when read-only) */}
                     {!isReadOnly && (
                         <div
-                            className="hidden sm:flex items-center gap-1.5 px-1.5 py-0.5 text-zinc-500 font-mono text-[11px] select-none shrink-0"
+                            className="hidden sm:flex items-center gap-1.5 px-1.5 py-0.5 text-zinc-400 font-mono text-[11px] select-none shrink-0"
                             title={isSaving ? "Saving changes..." : "Saved to local storage"}
                         >
                             {isSaving ? (
-                                <Loader2 className="w-3 h-3 animate-spin text-zinc-500 shrink-0" />
+                                <Loader2 className="w-3 h-3 animate-spin text-zinc-400 shrink-0" />
                             ) : (
-                                <Check className="w-3 h-3 text-zinc-500 shrink-0" />
+                                <Check className="w-3 h-3 text-zinc-400 shrink-0" />
                             )}
                             <span className="hidden md:inline">{isSaving ? "Saving..." : "Saved"}</span>
                         </div>
@@ -316,8 +316,8 @@ export function ScreenplayToolbar({
                         className="flex items-center gap-1 px-2 py-1 bg-[#27292c] hover:bg-[#25262a] border border-[#33353a] rounded-lg text-zinc-300 transition-colors text-[11px]"
                         title="Export Screenplay"
                     >
-                        <Download className="w-3 h-3 text-[#4c8aec]" />
-                        <ChevronDown className="w-2.5 h-2.5 text-zinc-500" />
+                        <Download className="w-3 h-3 text-[#60a5fa]" />
+                        <ChevronDown className="w-2.5 h-2.5 text-zinc-400" />
                     </button>
 
                     {showExportMenu && (
@@ -362,7 +362,7 @@ export function ScreenplayToolbar({
                                 <>
                                     <div className="border-t border-[#33353a] my-1" />
                                     <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-[#25262a] text-zinc-200 cursor-pointer">
-                                        <Upload className="w-3 h-3 text-[#4c8aec]" />
+                                        <Upload className="w-3 h-3 text-[#60a5fa]" />
                                         <span>Import File</span>
                                         <input
                                             type="file"
@@ -390,11 +390,11 @@ export function ScreenplayToolbar({
                         {user?.avatarUrl ? (
                             <img src={user.avatarUrl} alt="" className="w-6 h-6 rounded-full object-cover" />
                         ) : (
-                            <div className="w-6 h-6 rounded-full bg-[#27292c] border border-[#3e4044] text-[#4c8aec] flex items-center justify-center font-bold text-[10px] uppercase">
+                            <div className="w-6 h-6 rounded-full bg-[#27292c] border border-[#3e4044] text-[#60a5fa] flex items-center justify-center font-bold text-[10px] uppercase">
                                 {(user?.globalName || user?.username || "PS").slice(0, 2)}
                             </div>
                         )}
-                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-[#4c8aec] text-white rounded-full flex items-center justify-center text-[9px] font-bold border border-[#16171a]">
+                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-[#2f6fd6] text-white rounded-full flex items-center justify-center text-[9px] font-bold border border-[#16171a]">
                             +
                         </span>
                     </button>

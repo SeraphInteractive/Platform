@@ -193,16 +193,16 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
             <div className="no-print sticky top-0 z-20 flex items-center justify-between px-6 py-2.5 bg-[#16171a]/95 border-b border-[#33353a] backdrop-blur-md text-xs font-mono">
                 <div className="flex items-center gap-3">
                     <div className="relative">
-                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-zinc-500 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-2 text-zinc-400 pointer-events-none" />
                         <input
                             type="text"
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
                             placeholder="Filter outline beats..."
-                            className="pl-8 pr-3 py-1 bg-[#27292c] border border-[#33353a] rounded-lg text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-[#4c8aec] w-48 sm:w-64 transition-colors"
+                            className="pl-8 pr-3 py-1 bg-[#27292c] border border-[#33353a] rounded-lg text-xs text-zinc-200 placeholder-zinc-400 focus:outline-none focus:border-[#4c8aec] w-48 sm:w-64 transition-colors"
                         />
                     </div>
-                    <span className="text-zinc-500 hidden sm:inline">
+                    <span className="text-zinc-400 hidden sm:inline">
                         {acts.length} acts - {totalBeats} beats
                     </span>
                 </div>
@@ -216,7 +216,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                     </button>
                     <button
                         onClick={handleAddAct}
-                        className="flex items-center gap-1 px-3 py-1 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded font-medium transition-colors"
+                        className="flex items-center gap-1 px-3 py-1 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded font-medium transition-colors"
                     >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add Act</span>
@@ -227,11 +227,11 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
             {/* Document Outline Sheet */}
             <div className="max-w-3xl mx-auto py-10 px-6 space-y-8 pb-32">
                 {acts.length === 0 ? (
-                    <div className="text-center py-20 text-xs font-mono text-zinc-500 space-y-3">
+                    <div className="text-center py-20 text-xs font-mono text-zinc-400 space-y-3">
                         <p>No acts or beats in outline.</p>
                         <button
                             onClick={handleAddAct}
-                            className="px-3 py-1.5 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded text-xs font-medium"
+                            className="px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded text-xs font-medium"
                         >
                             Create First Act
                         </button>
@@ -271,7 +271,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                             onChange={(e) => handleUpdateActTitle(act.id, e.target.value)}
                                             className="bg-transparent font-mono font-bold text-sm text-zinc-100 uppercase tracking-wider focus:outline-none focus:bg-[#27292c] px-1.5 py-0.5 rounded truncate flex-1"
                                         />
-                                        <span className="text-[10px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-[#27292c] shrink-0">
+                                        <span className="text-[10px] font-mono text-zinc-400 px-1.5 py-0.5 rounded bg-[#27292c] shrink-0">
                                             {act.cards.length} beats
                                         </span>
                                     </div>
@@ -282,12 +282,12 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                             className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[#27292c] hover:bg-[#33353a] text-zinc-200 rounded border border-[#33353a] transition-colors"
                                             title="Add beat to this act"
                                         >
-                                            <Plus className="w-3 h-3 text-[#4c8aec]" />
+                                            <Plus className="w-3 h-3 text-[#60a5fa]" />
                                             <span>Beat</span>
                                         </button>
                                         <button
                                             onClick={() => handleDeleteAct(act.id)}
-                                            className="p-1 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                                            className="p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
                                             title="Delete act"
                                         >
                                             <Trash2 className="w-3.5 h-3.5" />
@@ -299,7 +299,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                 {!isCollapsed && (
                                     <div className="p-4 space-y-3">
                                         {filteredCards.length === 0 ? (
-                                            <div className="py-6 text-center text-xs font-mono text-zinc-500">
+                                            <div className="py-6 text-center text-xs font-mono text-zinc-400">
                                                 {filterQuery ? "No matching beats." : "No beats in this act yet."}
                                             </div>
                                         ) : (
@@ -322,7 +322,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                             {onInsertBeatToScript && (
                                                                 <button
                                                                     onClick={() => onInsertBeatToScript(card.title, card.synopsis)}
-                                                                    className="p-1 text-zinc-400 hover:text-[#4c8aec] hover:bg-[#33353a] rounded transition-colors"
+                                                                    className="p-1 text-zinc-400 hover:text-[#60a5fa] hover:bg-[#33353a] rounded transition-colors"
                                                                     title="Insert beat into screenplay"
                                                                 >
                                                                     <CornerDownLeft className="w-3 h-3" />
@@ -346,7 +346,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                             </button>
                                                             <button
                                                                 onClick={() => handleDeleteBeat(act.id, card.id)}
-                                                                className="p-1 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                                                                className="p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
                                                                 title="Delete beat"
                                                             >
                                                                 <Trash2 className="w-3.5 h-3.5" />
@@ -360,13 +360,13 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                         onChange={(e) => handleUpdateBeat(act.id, card.id, { synopsis: e.target.value })}
                                                         rows={2}
                                                         placeholder="Describe the beat narrative or character dynamic..."
-                                                        className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg p-2 text-xs font-mono text-zinc-300 placeholder-zinc-500 focus:outline-none resize-none leading-relaxed transition-colors"
+                                                        className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg p-2 text-xs font-mono text-zinc-300 placeholder-zinc-400 focus:outline-none resize-none leading-relaxed transition-colors"
                                                     />
 
                                                     {/* Linked Scene Tag & Jump */}
                                                     <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-mono text-zinc-400">
                                                         <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                                                            <span className="text-zinc-500 shrink-0">Scene:</span>
+                                                            <span className="text-zinc-400 shrink-0">Scene:</span>
                                                             <select
                                                                 value={card.sceneHeading || ""}
                                                                 onChange={(e) =>
@@ -398,7 +398,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
 
                                         <button
                                             onClick={() => handleAddBeat(act.id)}
-                                            className="w-full py-2 border border-dashed border-[#33353a] hover:border-[#4c8aec] rounded-xl text-xs font-mono text-zinc-500 hover:text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
+                                            className="w-full py-2 border border-dashed border-[#33353a] hover:border-[#4c8aec] rounded-xl text-xs font-mono text-zinc-400 hover:text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             <span>Add Beat to {act.title}</span>

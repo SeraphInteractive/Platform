@@ -54,7 +54,7 @@ export function AcceptInviteModal({ invite, isOpen, onAccept, onDecline }: Accep
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm select-none">
             <div className="w-full max-w-md bg-[#16171a] border border-[#33353a] rounded-xl shadow-2xl p-6 text-zinc-200">
                 <div className="flex items-center gap-2 mb-4">
-                    <span className="w-2 h-2 rounded-full bg-[#4c8aec]" />
+                    <span className="w-2 h-2 rounded-full bg-[#2f6fd6]" />
                     <h2 className="text-sm font-semibold tracking-wide text-zinc-100 uppercase">Screenplay Invitation</h2>
                 </div>
 
@@ -65,15 +65,15 @@ export function AcceptInviteModal({ invite, isOpen, onAccept, onDecline }: Accep
                     </p>
                     <div className="p-3 bg-[#1e2024] border border-[#2b2d32] rounded-lg space-y-1 font-mono text-[11px]">
                         <div>
-                            <span className="text-zinc-500">Invited by: </span>
+                            <span className="text-zinc-400">Invited by: </span>
                             <span className="text-zinc-300">{invite.invitedBy}</span>
                         </div>
                         <div>
-                            <span className="text-zinc-500">Access Role: </span>
+                            <span className="text-zinc-400">Access Role: </span>
                             <span className="text-zinc-300 capitalize">{invite.role}</span>
                         </div>
                     </div>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[11px] text-zinc-400">
                         {invite.role === "editor"
                             ? "As an editor, you can edit scenes and dialogue in real-time."
                             : "As a viewer, you have read-only access to review and export."}
@@ -95,7 +95,7 @@ export function AcceptInviteModal({ invite, isOpen, onAccept, onDecline }: Accep
                         type="button"
                         onClick={() => handleAction("accept")}
                         disabled={isSubmitting}
-                        className="flex items-center gap-2 px-4 py-2 bg-[#4c8aec] hover:bg-[#3b78d8] text-white rounded-lg text-xs font-semibold shadow-sm transition-colors disabled:opacity-50"
+                        className="flex items-center gap-2 px-4 py-2 bg-[#2f6fd6] hover:bg-[#3b78d8] text-white rounded-lg text-xs font-semibold shadow-sm transition-colors disabled:opacity-50"
                     >
                         {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         Accept Invite

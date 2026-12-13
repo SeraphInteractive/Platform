@@ -1702,7 +1702,7 @@ function ScreenplayEditorContent() {
 
     if (!mounted) {
         return (
-            <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-500 font-mono text-xs select-none">
+            <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
                 Initializing Studio...
             </div>
         );
@@ -1935,7 +1935,7 @@ function ScreenplayEditorContent() {
                                         >
                                             <span
                                                 className={`px-3 text-[10px] font-mono uppercase tracking-widest ${
-                                                    pageTheme === "light" ? "bg-white text-zinc-500" : "bg-[#1a1c1f] text-zinc-500"
+                                                    pageTheme === "light" ? "bg-white text-zinc-600" : "bg-[#1a1c1f] text-zinc-400"
                                                 }`}
                                             >
                                                 Screenplay Start - Page 1
@@ -2194,7 +2194,7 @@ function ScreenplayEditorContent() {
                                     >
                                         <span
                                             className={`px-3 text-[10px] font-mono uppercase tracking-widest ${
-                                                pageTheme === "light" ? "bg-white text-zinc-500" : "bg-[#1a1c1f] text-zinc-500"
+                                                pageTheme === "light" ? "bg-white text-zinc-600" : "bg-[#1a1c1f] text-zinc-400"
                                             }`}
                                         >
                                             Screenplay Start - Page 1
@@ -2393,7 +2393,7 @@ function ScreenplayEditorContent() {
                 {!isFocusMode && layoutMode !== "beatboard" && layoutMode !== "outline" && (
                     <div className="no-print fixed bottom-12 md:bottom-6 right-4 md:right-6 z-30 flex items-center gap-2 px-2.5 md:px-3 py-1 md:py-1.5 bg-[#16171a]/95 hover:bg-[#212326] border border-[#33353a] rounded-full text-[11px] md:text-xs font-mono text-zinc-400 shadow-xl backdrop-blur-md select-none transition-colors">
                         <span className="hidden sm:inline">{wordCount} words</span>
-                        <span className="hidden sm:inline text-zinc-600">|</span>
+                        <span className="hidden sm:inline text-zinc-400">|</span>
                         <span className="text-zinc-200 font-semibold">
                             Page {currentPage} / {totalPages}
                         </span>
@@ -2420,7 +2420,7 @@ export default function ScreenplayEditorPage() {
     return (
         <Suspense
             fallback={
-                <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-500 font-mono text-xs select-none">
+                <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
                     Loading Screenplay Editor...
                 </div>
             }

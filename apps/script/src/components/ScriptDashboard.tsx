@@ -559,7 +559,7 @@ export function ScriptDashboard() {
                     <div className="h-4 w-px bg-[#33353a]" />
 
                     <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-[#4c8aec]" />
+                        <span className="w-2 h-2 rounded-full bg-[#2f6fd6]" />
                         <span className="font-semibold text-zinc-100 tracking-wide text-sm">Studio</span>
                     </div>
 
@@ -593,8 +593,8 @@ export function ScriptDashboard() {
                         disabled={!isAdmin}
                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-xs ${
                             isAdmin
-                                ? "bg-[#4c8aec] hover:bg-[#3b7be0] text-white"
-                                : "bg-[#25272c] text-zinc-500 cursor-not-allowed border border-[#33353a]"
+                                ? "bg-[#2f6fd6] hover:bg-[#2a68d0] text-white"
+                                : "bg-[#25272c] text-zinc-600 cursor-not-allowed border border-[#33353a]"
                         }`}
                         title={isAdmin ? "Create Screenplay" : "Creating screenplays requires an administrator role."}
                     >
@@ -632,7 +632,7 @@ export function ScriptDashboard() {
                                             <div className="text-sm font-medium text-zinc-200 group-hover:text-white truncate">
                                                 {user?.globalName || user?.username || "Studio"}
                                             </div>
-                                            <div className="text-[11px] text-zinc-500 capitalize">
+                                            <div className="text-[11px] text-zinc-400 capitalize">
                                                 {user?.role === "super_admin"
                                                     ? "Super Admin"
                                                     : user?.role === "admin"
@@ -644,7 +644,7 @@ export function ScriptDashboard() {
                                         </div>
                                     </div>
                                     <ChevronDown
-                                        className={`w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-300 transition-transform ${
+                                        className={`w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-300 transition-transform ${
                                             isProfileMenuOpen ? "rotate-180" : ""
                                         }`}
                                     />
@@ -658,7 +658,7 @@ export function ScriptDashboard() {
                                     >
                                         <div className="px-2.5 py-2 border-b border-[#33353a]">
                                             <div className="font-semibold text-zinc-100 truncate">{user?.globalName || user?.username}</div>
-                                            <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono mt-0.5">
+                                            <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono mt-0.5">
                                                 <span className="truncate">ID: {user?.discordId || user?.id}</span>
                                                 <button
                                                     type="button"
@@ -763,7 +763,7 @@ export function ScriptDashboard() {
                                         disabled={!isAdmin}
                                         className={`p-1 rounded transition-colors ${
                                             isAdmin
-                                                ? "text-zinc-500 hover:text-white hover:bg-[#33353a]"
+                                                ? "text-zinc-400 hover:text-white hover:bg-[#33353a]"
                                                 : "text-zinc-600 cursor-not-allowed"
                                         }`}
                                         title={isAdmin ? "New Screenplay" : "Creating screenplays requires an administrator role."}
@@ -778,7 +778,7 @@ export function ScriptDashboard() {
                             {/* Custom Shelves List in Sidebar with Drop Targets */}
                             <div>
                                 <div className="flex items-center justify-between px-2.5 mb-2 text-xs text-zinc-400">
-                                    <span className="font-semibold uppercase tracking-wider text-zinc-500">Shelves</span>
+                                    <span className="font-semibold uppercase tracking-wider text-zinc-400">Shelves</span>
                                     <button
                                         onClick={() => {
                                             if (!isAdmin) return;
@@ -839,14 +839,14 @@ export function ScriptDashboard() {
                                                                 setRenamingShelf(shelf);
                                                                 setRenameShelfValue(shelf.name);
                                                             }}
-                                                            className="p-0.5 text-zinc-500 hover:text-zinc-200"
+                                                            className="p-0.5 text-zinc-400 hover:text-zinc-200"
                                                             title="Rename shelf"
                                                         >
                                                             <Edit2 className="w-3.5 h-3.5" />
                                                         </button>
                                                         <button
                                                             onClick={(e) => handleDeleteShelf(shelf.id, e)}
-                                                            className="p-0.5 text-zinc-500 hover:text-red-400"
+                                                            className="p-0.5 text-zinc-400 hover:text-red-400"
                                                             title="Delete shelf"
                                                         >
                                                             <Trash2 className="w-3.5 h-3.5" />
@@ -940,7 +940,7 @@ export function ScriptDashboard() {
                                     <h3 className="text-base font-semibold text-zinc-200">
                                         {isAdmin ? "No screenplays yet" : "No screenplays available"}
                                     </h3>
-                                    <p className="text-xs text-zinc-500 max-w-sm">
+                                    <p className="text-xs text-zinc-400 max-w-sm">
                                         {isAdmin
                                             ? "Create your first screenplay or shelf to get started with Screenplay Studio."
                                             : "You do not have access to any screenplays yet. Once an administrator invites you, they will appear here."}
@@ -953,7 +953,7 @@ export function ScriptDashboard() {
                                                 setTargetShelfIdForCreate("");
                                                 setIsCreateOpen(true);
                                             }}
-                                            className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shadow-xs"
+                                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shadow-xs"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             <span>Create Screenplay</span>
@@ -1006,7 +1006,7 @@ export function ScriptDashboard() {
                                                                 {script.title}
                                                             </h3>
                                                         </div>
-                                                        <div className="text-xs text-zinc-500 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
+                                                        <div className="text-xs text-zinc-400 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
                                                             <span>{formatTimestamp(script.lastModified)}</span>
                                                         </div>
                                                     </div>
@@ -1068,7 +1068,7 @@ export function ScriptDashboard() {
                                                                     e.stopPropagation();
                                                                     setShelfMenuOpenId(shelfMenuOpenId === shelf.id ? null : shelf.id);
                                                                 }}
-                                                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg transition-colors"
+                                                                className="p-1 text-zinc-400 hover:text-zinc-200 rounded-lg transition-colors"
                                                             >
                                                                 <MoreHorizontal className="w-4 h-4" />
                                                             </button>
@@ -1111,7 +1111,7 @@ export function ScriptDashboard() {
                                                         className={`h-11 rounded-lg border border-dashed flex items-center justify-center transition-colors ${
                                                             isShelfOver
                                                                 ? "border-[#4c8aec] bg-[#4c8aec]/10 text-[#60a5fa]"
-                                                                : "border-[#33353a] text-zinc-500"
+                                                                : "border-[#33353a] text-zinc-400"
                                                         }`}
                                                     >
                                                         <span className="text-xs pointer-events-none">
@@ -1146,7 +1146,7 @@ export function ScriptDashboard() {
                                                                     <div>
                                                                         <div className="flex items-center justify-between mb-2">
                                                                             <div className="flex items-center gap-2 pointer-events-none">
-                                                                                <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
+                                                                                <GripVertical className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-400 shrink-0" />
                                                                                 <FileText className="w-4 h-4 text-zinc-400 group-hover:text-[#60a5fa]" />
                                                                             </div>
                                                                             <div onClick={(e) => e.stopPropagation()}>
@@ -1156,7 +1156,7 @@ export function ScriptDashboard() {
                                                                                             menuOpenId === script.id ? null : script.id
                                                                                         )
                                                                                     }
-                                                                                    className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg"
+                                                                                    className="p-1 text-zinc-400 hover:text-zinc-200 rounded-lg"
                                                                                 >
                                                                                     <MoreHorizontal className="w-4 h-4" />
                                                                                 </button>
@@ -1167,7 +1167,7 @@ export function ScriptDashboard() {
                                                                         </h3>
                                                                     </div>
 
-                                                                    <div className="text-xs text-zinc-500 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
+                                                                    <div className="text-xs text-zinc-400 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
                                                                         <span>{formatTimestamp(script.lastModified)}</span>
                                                                     </div>
 
@@ -1275,16 +1275,16 @@ export function ScriptDashboard() {
                                                                             : "hover:bg-[#27292c]"
                                                                     } ${
                                                                         isTargetBefore
-                                                                            ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#4c8aec] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
+                                                                            ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#2f6fd6] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
                                                                             : ""
                                                                     } ${
                                                                         isTargetAfter
-                                                                            ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#4c8aec] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
+                                                                            ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#2f6fd6] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
                                                                             : ""
                                                                     }`}
                                                                 >
                                                                     <div className="flex items-center gap-3 min-w-0 pointer-events-none">
-                                                                        <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-colors" />
+                                                                        <GripVertical className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-400 shrink-0 transition-colors" />
                                                                         <FileText className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 shrink-0" />
                                                                         <span className="text-sm font-medium text-zinc-200 group-hover:text-white truncate">
                                                                             {script.title}
@@ -1292,8 +1292,8 @@ export function ScriptDashboard() {
                                                                     </div>
 
                                                                     <div className="flex items-center gap-4 shrink-0">
-                                                                        <span className="text-xs font-mono text-zinc-500 flex items-center gap-1.5 pointer-events-none">
-                                                                            <Clock className="w-3.5 h-3.5 text-zinc-600" />
+                                                                        <span className="text-xs font-mono text-zinc-400 flex items-center gap-1.5 pointer-events-none">
+                                                                            <Clock className="w-3.5 h-3.5 text-zinc-400" />
                                                                             <span>{formatTimestamp(script.lastModified)}</span>
                                                                         </span>
 
@@ -1304,7 +1304,7 @@ export function ScriptDashboard() {
                                                                                         menuOpenId === script.id ? null : script.id
                                                                                     )
                                                                                 }
-                                                                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg transition-colors"
+                                                                                className="p-1 text-zinc-400 hover:text-zinc-200 rounded-lg transition-colors"
                                                                             >
                                                                                 <MoreHorizontal className="w-4 h-4" />
                                                                             </button>
@@ -1436,7 +1436,7 @@ export function ScriptDashboard() {
                                                         className={`h-11 rounded-lg border border-dashed flex items-center justify-center transition-colors ${
                                                             dragOverShelfId === "unfiled"
                                                                 ? "border-[#4c8aec] bg-[#4c8aec]/10 text-[#60a5fa]"
-                                                                : "border-[#33353a] text-zinc-500"
+                                                                : "border-[#33353a] text-zinc-400"
                                                         }`}
                                                     >
                                                         <span className="text-xs pointer-events-none">
@@ -1473,7 +1473,7 @@ export function ScriptDashboard() {
                                                                     <div>
                                                                         <div className="flex items-center justify-between mb-2">
                                                                             <div className="flex items-center gap-2 pointer-events-none">
-                                                                                <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
+                                                                                <GripVertical className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-400 shrink-0" />
                                                                                 <FileText className="w-4 h-4 text-zinc-400 group-hover:text-[#60a5fa]" />
                                                                             </div>
                                                                             <div onClick={(e) => e.stopPropagation()}>
@@ -1483,7 +1483,7 @@ export function ScriptDashboard() {
                                                                                             menuOpenId === script.id ? null : script.id
                                                                                         )
                                                                                     }
-                                                                                    className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg"
+                                                                                    className="p-1 text-zinc-400 hover:text-zinc-200 rounded-lg"
                                                                                 >
                                                                                     <MoreHorizontal className="w-4 h-4" />
                                                                                 </button>
@@ -1494,7 +1494,7 @@ export function ScriptDashboard() {
                                                                         </h3>
                                                                     </div>
 
-                                                                    <div className="text-xs text-zinc-500 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
+                                                                    <div className="text-xs text-zinc-400 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
                                                                         <span>{formatTimestamp(script.lastModified)}</span>
                                                                     </div>
 
@@ -1602,16 +1602,16 @@ export function ScriptDashboard() {
                                                                             : "hover:bg-[#27292c]"
                                                                     } ${
                                                                         isTargetBefore
-                                                                            ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#4c8aec] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
+                                                                            ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#2f6fd6] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
                                                                             : ""
                                                                     } ${
                                                                         isTargetAfter
-                                                                            ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#4c8aec] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
+                                                                            ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#2f6fd6] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
                                                                             : ""
                                                                     }`}
                                                                 >
                                                                     <div className="flex items-center gap-3 min-w-0 pointer-events-none">
-                                                                        <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-colors" />
+                                                                        <GripVertical className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-400 shrink-0 transition-colors" />
                                                                         <FileText className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 shrink-0" />
                                                                         <span className="text-sm font-medium text-zinc-200 group-hover:text-white truncate">
                                                                             {script.title}
@@ -1619,8 +1619,8 @@ export function ScriptDashboard() {
                                                                     </div>
 
                                                                     <div className="flex items-center gap-4 shrink-0">
-                                                                        <span className="text-xs font-mono text-zinc-500 flex items-center gap-1.5 pointer-events-none">
-                                                                            <Clock className="w-3.5 h-3.5 text-zinc-600" />
+                                                                        <span className="text-xs font-mono text-zinc-400 flex items-center gap-1.5 pointer-events-none">
+                                                                            <Clock className="w-3.5 h-3.5 text-zinc-400" />
                                                                             <span>{formatTimestamp(script.lastModified)}</span>
                                                                         </span>
 
@@ -1631,7 +1631,7 @@ export function ScriptDashboard() {
                                                                                         menuOpenId === script.id ? null : script.id
                                                                                     )
                                                                                 }
-                                                                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg transition-colors"
+                                                                                className="p-1 text-zinc-400 hover:text-zinc-200 rounded-lg transition-colors"
                                                                             >
                                                                                 <MoreHorizontal className="w-4 h-4" />
                                                                             </button>
@@ -1725,14 +1725,14 @@ export function ScriptDashboard() {
 
                                     {/* Empty unfiled state when filtering */}
                                     {activeFilterId === "unfiled" && unfiledScripts.length === 0 && !draggedScriptId && (
-                                        <div className="py-16 text-center text-xs text-zinc-500 border border-dashed border-[#33353a] rounded-xl bg-[#212326]/40">
+                                        <div className="py-16 text-center text-xs text-zinc-400 border border-dashed border-[#33353a] rounded-xl bg-[#212326]/40">
                                             No unfiled screenplays found.
                                         </div>
                                     )}
 
                                     {/* Search empty fallback */}
                                     {searchQuery.trim() && searchFilteredScripts.length === 0 && (
-                                        <div className="py-12 text-center text-xs text-zinc-500">
+                                        <div className="py-12 text-center text-xs text-zinc-400">
                                             No screenplays matching &quot;{searchQuery}&quot; found.
                                         </div>
                                     )}
@@ -1760,7 +1760,7 @@ export function ScriptDashboard() {
                     <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">New Screenplay</h3>
-                            <button onClick={() => setIsCreateOpen(false)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
+                            <button onClick={() => setIsCreateOpen(false)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1774,7 +1774,7 @@ export function ScriptDashboard() {
                                     onChange={(e) => setNewTitle(e.target.value)}
                                     placeholder="e.g. Project Stairway - Episode 2"
                                     autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#4c8aec]"
+                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-[#4c8aec]"
                                 />
                             </div>
 
@@ -1804,7 +1804,7 @@ export function ScriptDashboard() {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
+                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
                                 >
                                     Create
                                 </button>
@@ -1822,7 +1822,7 @@ export function ScriptDashboard() {
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Create Shelf</h3>
                             <button
                                 onClick={() => setIsCreateShelfOpen(false)}
-                                className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1"
+                                className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
                             >
                                 <X className="w-4 h-4" />
                             </button>
@@ -1837,7 +1837,7 @@ export function ScriptDashboard() {
                                     onChange={(e) => setNewShelfName(e.target.value)}
                                     placeholder="e.g. Season 1, Feature Drafts"
                                     autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#4c8aec]"
+                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-[#4c8aec]"
                                 />
                             </div>
 
@@ -1851,7 +1851,7 @@ export function ScriptDashboard() {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
+                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
                                 >
                                     Create Shelf
                                 </button>
@@ -1867,7 +1867,7 @@ export function ScriptDashboard() {
                     <div className="w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Shelf</h3>
-                            <button onClick={() => setRenamingShelf(null)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
+                            <button onClick={() => setRenamingShelf(null)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1893,7 +1893,7 @@ export function ScriptDashboard() {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
+                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
                                 >
                                     Save
                                 </button>
@@ -1912,7 +1912,7 @@ export function ScriptDashboard() {
                                 <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Move to Shelf</h3>
                                 <p className="text-xs text-zinc-400 truncate max-w-[300px] mt-0.5">{movingScript.title}</p>
                             </div>
-                            <button onClick={() => setMovingScript(null)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
+                            <button onClick={() => setMovingScript(null)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1970,7 +1970,7 @@ export function ScriptDashboard() {
                     <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Screenplay</h3>
-                            <button onClick={() => setRenamingScript(null)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
+                            <button onClick={() => setRenamingScript(null)} className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1">
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -1996,7 +1996,7 @@ export function ScriptDashboard() {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
+                                    className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
                                 >
                                     Save
                                 </button>

@@ -81,9 +81,9 @@ export function AutocompleteMenu({
             className="no-print fixed z-50 min-w-[190px] max-w-[260px] bg-[#1e1f23] border border-[#33353a] rounded-xl shadow-2xl shadow-black/80 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-75 select-none p-1"
         >
             {title && (
-                <div className="px-2.5 py-1 text-[10px] uppercase font-semibold tracking-wider text-zinc-500 font-sans flex items-center justify-between border-b border-[#2b2d33] mb-1">
+                <div className="px-2.5 py-1 text-[10px] uppercase font-semibold tracking-wider text-zinc-400 font-sans flex items-center justify-between border-b border-[#2b2d33] mb-1">
                     <span>{title}</span>
-                    <span className="text-[9px] text-zinc-600 font-mono lowercase">tab or ↵</span>
+                    <span className="text-[9px] text-zinc-400 font-mono lowercase">tab or ↵</span>
                 </div>
             )}
 

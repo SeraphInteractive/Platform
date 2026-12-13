@@ -15,12 +15,12 @@ export default function GlobalError({ error, reset }: GlobalErrorProps): ReactNo
             <body className="min-h-dvh bg-[#121214] text-neutral-100 antialiased flex flex-col items-center justify-center p-6 text-center select-none">
                 <div className="flex flex-col items-center gap-4 py-20 text-center">
                     <StairwayLoader size="md" />
-                    <p className="text-zinc-500 font-mono text-xs tracking-wider uppercase">500</p>
+                    <p className="text-zinc-400 font-mono text-xs tracking-wider uppercase">500</p>
                     <h1 className="text-xl font-semibold">An unexpected screenplay error occurred</h1>
                     <p className="text-zinc-400 max-w-sm text-sm">
                         The screenplay editor hit an unexpected error.
                         {error.digest !== undefined && (
-                            <span className="block mt-1 text-xs font-mono text-zinc-500">Reference: {error.digest}</span>
+                            <span className="block mt-1 text-xs font-mono text-zinc-400">Reference: {error.digest}</span>
                         )}
                     </p>
                     <div className="flex items-center gap-3 mt-2">

@@ -222,7 +222,7 @@ export function ArcFormattingMenu({
                         <ElementIcon className="w-4 h-4 text-zinc-400 shrink-0" />
                         <span className="font-normal text-[12px] truncate">Change element</span>
                     </div>
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 </div>
 
                 {/* Submenu: Change element */}
@@ -277,7 +277,7 @@ export function ArcFormattingMenu({
                         <GitBranch className="w-4 h-4 text-zinc-400 shrink-0" />
                         <span className="font-normal text-[12px] truncate">Alts</span>
                     </div>
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 </div>
 
                 {/* Submenu: Alts */}
@@ -355,7 +355,7 @@ export function ArcFormattingMenu({
                         <SlidersHorizontal className="w-4 h-4 text-zinc-400 shrink-0" />
                         <span className="font-normal text-[12px] truncate">Formatting</span>
                     </div>
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                 </div>
 
                 {/* Submenu: Formatting */}
@@ -399,7 +399,7 @@ export function ArcFormattingMenu({
                             }`}
                         >
                             <span className="text-[12px]">Alignment</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         </div>
 
                         {/* Nested Submenu: Alignment */}
@@ -438,7 +438,7 @@ export function ArcFormattingMenu({
                             }`}
                         >
                             <span className="text-[12px]">Spacing before</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         </div>
 
                         {/* Nested Submenu: Spacing */}
@@ -482,7 +482,7 @@ export function ArcFormattingMenu({
                             }`}
                         >
                             <span className="text-[12px]">Line Height</span>
-                            <ChevronRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         </div>
 
                         {/* Nested Submenu: Line Height */}

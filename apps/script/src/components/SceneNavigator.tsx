@@ -88,7 +88,7 @@ export function SceneNavigator({
                         )}
                         <button
                             onClick={() => setIsOpen(false)}
-                            className="text-zinc-500 hover:text-zinc-300 p-1.5 rounded hover:bg-[#27292c] transition-colors"
+                            className="text-zinc-400 hover:text-zinc-300 p-1.5 rounded hover:bg-[#27292c] transition-colors"
                             title="Collapse Outline"
                         >
                             <ChevronLeft className="w-4 h-4" />
@@ -109,7 +109,7 @@ export function SceneNavigator({
                 {/* Filter Input */}
                 <div className="p-2.5 border-b border-[#33353a]">
                     <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[#1a1c1f] border border-[#33353a] rounded text-zinc-300">
-                        <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         <input
                             id="filterScenes"
                             name="filterScenes"
@@ -117,7 +117,7 @@ export function SceneNavigator({
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
                             placeholder="Filter scenes..."
-                            className="w-full bg-transparent text-xs placeholder-zinc-500 focus:outline-none font-mono"
+                            className="w-full bg-transparent text-xs placeholder-zinc-400 focus:outline-none font-mono"
                         />
                     </div>
                 </div>
@@ -125,7 +125,7 @@ export function SceneNavigator({
                 {/* Scene Headings List with Arc Studio page markers */}
                 <div className="flex-1 overflow-y-auto p-2 space-y-1">
                     {filteredScenes.length === 0 ? (
-                        <div className="p-6 text-center text-zinc-500 text-xs font-mono">
+                        <div className="p-6 text-center text-zinc-400 text-xs font-mono">
                             {filterQuery ? "No matching scenes" : "No scenes yet."}
                         </div>
                     ) : (

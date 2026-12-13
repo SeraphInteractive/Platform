@@ -279,7 +279,7 @@ export function CommandPalette({
 
                 <div className="max-h-80 overflow-y-auto p-2 space-y-1">
                     {filtered.length === 0 ? (
-                        <div className="p-6 text-center text-xs text-slate-500">No matching commands or scenes found.</div>
+                        <div className="p-6 text-center text-xs text-slate-400">No matching commands or scenes found.</div>
                     ) : (
                         filtered.map((item) => (
                             <button
@@ -290,10 +290,10 @@ export function CommandPalette({
                                 <div className="flex items-center gap-3">
                                     <span className="shrink-0">{item.icon}</span>
                                     <span className="font-medium text-slate-200 group-hover:text-slate-100">{item.title}</span>
-                                    <span className="text-[10px] text-slate-500 font-mono">[{item.category}]</span>
+                                    <span className="text-[10px] text-slate-400 font-mono">[{item.category}]</span>
                                 </div>
                                 {item.shortcut && (
-                                    <span className="text-[10px] font-mono text-slate-500 bg-[#0b0d13] px-1.5 py-0.5 rounded border border-[#272d42]">
+                                    <span className="text-[10px] font-mono text-slate-400 bg-[#0b0d13] px-1.5 py-0.5 rounded border border-[#272d42]">
                                         {item.shortcut}
                                     </span>
                                 )}
@@ -302,7 +302,7 @@ export function CommandPalette({
                     )}
                 </div>
 
-                <div className="px-4 py-2 border-t border-[#272d42] bg-[#0b0d13] flex items-center justify-between text-[11px] font-mono text-slate-500">
+                <div className="px-4 py-2 border-t border-[#272d42] bg-[#0b0d13] flex items-center justify-between text-[11px] font-mono text-slate-400">
                     <span>Navigate with mouse or click</span>
                     <span>ESC to close</span>
                 </div>

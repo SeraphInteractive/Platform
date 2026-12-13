@@ -256,7 +256,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                 <div className="flex items-center gap-3">
                     <Layers className="w-4 h-4 text-slate-400" />
                     <h2 className="text-xs font-semibold tracking-wider text-slate-100 uppercase">Plot Board</h2>
-                    <span className="text-[11px] text-slate-500 font-mono">
+                    <span className="text-[11px] text-slate-400 font-mono">
                         {totalBeats} beats across {columns.length} columns
                     </span>
                 </div>
@@ -325,7 +325,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                     </button>
                                     <button
                                         onClick={() => deleteColumn(column.id)}
-                                        className="p-1 text-slate-500 hover:text-red-400 rounded hover:bg-[#1f2230] transition-colors"
+                                        className="p-1 text-slate-400 hover:text-red-400 rounded hover:bg-[#1f2230] transition-colors"
                                         title="Delete column"
                                     >
                                         <Trash2 className="w-3 h-3" />
@@ -346,7 +346,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                             {isEditing ? (
                                                 <div className="space-y-2.5">
                                                     <div>
-                                                        <label className="block text-[10px] font-mono uppercase text-slate-500 mb-1">
+                                                        <label className="block text-[10px] font-mono uppercase text-slate-400 mb-1">
                                                             Title
                                                         </label>
                                                         <input
@@ -359,7 +359,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                     </div>
 
                                                     <div>
-                                                        <label className="block text-[10px] font-mono uppercase text-slate-500 mb-1">
+                                                        <label className="block text-[10px] font-mono uppercase text-slate-400 mb-1">
                                                             Slugline (Optional)
                                                         </label>
                                                         <input
@@ -374,7 +374,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                     </div>
 
                                                     <div>
-                                                        <label className="block text-[10px] font-mono uppercase text-slate-500 mb-1">
+                                                        <label className="block text-[10px] font-mono uppercase text-slate-400 mb-1">
                                                             Synopsis
                                                         </label>
                                                         <textarea
@@ -407,7 +407,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                     {/* Scene Slugline */}
                                                     {card.sceneHeading && (
                                                         <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 uppercase tracking-wider mb-1.5 truncate">
-                                                            <Film className="w-3 h-3 text-slate-500 shrink-0" />
+                                                            <Film className="w-3 h-3 text-slate-400 shrink-0" />
                                                             <span className="truncate">{card.sceneHeading}</span>
                                                         </div>
                                                     )}
@@ -447,7 +447,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             {colIndex > 0 && (
                                                                 <button
                                                                     onClick={() => moveCard(colIndex, colIndex - 1, card.id)}
-                                                                    className="p-1 text-slate-500 hover:text-slate-200 transition-colors rounded"
+                                                                    className="p-1 text-slate-400 hover:text-slate-200 transition-colors rounded"
                                                                     title="Move to previous act"
                                                                 >
                                                                     <ArrowLeft className="w-3 h-3" />
@@ -456,7 +456,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             {colIndex < columns.length - 1 && (
                                                                 <button
                                                                     onClick={() => moveCard(colIndex, colIndex + 1, card.id)}
-                                                                    className="p-1 text-slate-500 hover:text-slate-200 transition-colors rounded"
+                                                                    className="p-1 text-slate-400 hover:text-slate-200 transition-colors rounded"
                                                                     title="Move to next act"
                                                                 >
                                                                     <ArrowRight className="w-3 h-3" />
@@ -464,7 +464,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             )}
                                                             <button
                                                                 onClick={() => deleteCard(column.id, card.id)}
-                                                                className="p-1 text-slate-500 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 rounded ml-1"
+                                                                className="p-1 text-slate-400 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 rounded ml-1"
                                                                 title="Delete beat"
                                                             >
                                                                 <Trash2 className="w-3 h-3" />

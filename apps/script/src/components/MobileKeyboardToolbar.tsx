@@ -98,7 +98,7 @@ export function MobileKeyboardToolbar({ editor, isReadOnly = false, onOpenContex
                             }}
                             className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-mono font-medium transition-colors ${
                                 isActive
-                                    ? "bg-[#25262a] text-[#4c8aec] border border-[#3e4044] shadow-sm font-semibold"
+                                    ? "bg-[#25262a] text-[#60a5fa] border border-[#3e4044] shadow-sm font-semibold"
                                     : "text-zinc-400 hover:text-zinc-100 hover:bg-[#212326]"
                             }`}
                         >

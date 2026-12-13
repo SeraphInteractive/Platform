@@ -296,7 +296,7 @@ export function computePagination(doc: PMNode, storage?: PaginationStorage) {
               <div class="relative my-8 select-none">
                 <div class="relative flex items-center justify-between border-t border-dashed border-[#26282d] pt-3">
                   <div class="flex items-center gap-2">
-                    <span class="text-[10px] font-mono uppercase tracking-widest text-zinc-500 bg-[#16171a] px-2">
+                    <span class="text-[10px] font-mono uppercase tracking-widest text-zinc-400 bg-[#16171a] px-2">
                       Page ${targetPageNum}
                     </span>
                   </div>
@@ -314,9 +314,9 @@ export function computePagination(doc: PMNode, storage?: PaginationStorage) {
               <div class="relative select-none -ml-[1.5in] -mr-[1.0in] my-0">
                 <div class="h-[1.0in] bg-transparent"></div>
                 <div class="h-12 bg-[#141618] flex items-center justify-center relative border-y border-[#26282d] shadow-inner">
-                  <div class="flex items-center gap-2 text-[10px] font-mono text-zinc-500 uppercase tracking-widest">
+                  <div class="flex items-center gap-2 text-[10px] font-mono text-zinc-400 uppercase tracking-widest">
                     <span>End of Page ${targetPageNum - 1}</span>
-                    <span class="text-zinc-600">-</span>
+                    <span class="text-zinc-400">-</span>
                     <span>Page ${targetPageNum}</span>
                   </div>
                 </div>
