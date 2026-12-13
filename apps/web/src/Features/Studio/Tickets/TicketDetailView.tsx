@@ -654,7 +654,7 @@ function TicketDetailContent({ ticketId }: { readonly ticketId: string }): React
                     </section>
                     <Composer ticket={ticket} />
                 </div>
-                <aside className={cn("space-y-4", "lg:sticky lg:top-4 lg:self-start")}>
+                <aside className={cn("space-y-4", "lg:sticky lg:top-16 lg:self-start")}>
                     <Actions ticket={ticket} config={configQuery.data} />
                     <Details detail={detail} />
                 </aside>
