@@ -149,15 +149,31 @@ function MobileContents({ document }: { readonly document: DocumentDto }): React
     );
 }
 
+/** Heading for the loading and error states, before the document's own title is known. */
+const fallbackTitles: Readonly<Record<DocumentSlug, string>> = {
+    [DocumentSlug.Guidelines]: "Guidelines",
+    [DocumentSlug.Rules]: "Rules",
+    [DocumentSlug.Terms]: "Terms of Service",
+    [DocumentSlug.Privacy]: "Privacy Policy",
+    [DocumentSlug.AcceptableUse]: "Acceptable Use Policy",
+    [DocumentSlug.Cla]: "Contributor License Agreement"
+};
+
 export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNode {
     const { user } = useSession();
     const document = useQuery({ queryKey: queryKeys.document(slug), queryFn: () => platformApi.document(slug) });
 
-    if (document.isPending) {
-        return <LoadingRows rows={6} />;
-    }
-    if (document.isError) {
-        return <ErrorState error={document.error} onRetry={() => void document.refetch()} />;
+    if (document.isPending || document.isError) {
+        return (
+            <>
+                <h1 className="sr-only">{fallbackTitles[slug]}</h1>
+                {document.isPending ? (
+                    <LoadingRows rows={6} />
+                ) : (
+                    <ErrorState error={document.error} onRetry={() => void document.refetch()} />
+                )}
+            </>
+        );
     }
     const data = document.data;
     const isGuidelines = slug === DocumentSlug.Guidelines;
