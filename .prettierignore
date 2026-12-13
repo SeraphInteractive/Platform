@@ -3,7 +3,7 @@ dist
 coverage
 apps/api/drizzle
 package-lock.json
-LICENSE
+LICENSE.md
 .next
 next-env.d.ts
 AGENTS.md

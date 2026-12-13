@@ -27,4 +27,4 @@ Please note that while you are allowed to use AI agents in your workflow, it is 
 
 ## License
 
-AGPL-3.0-only. See [LICENSE](LICENSE).
+AGPL-3.0-only. See [LICENSE.md](LICENSE.md).
