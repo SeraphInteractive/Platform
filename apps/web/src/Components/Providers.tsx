@@ -55,7 +55,7 @@ export function Providers({ nonce, children }: ProvidersProps): ReactNode {
             <QueryClientProvider client={queryClient}>
                 <TooltipProvider delayDuration={200}>
                     {children}
-                    <Toaster position="bottom-right" />
+                    <Toaster position="bottom-right" closeButton duration={10_000} />
                 </TooltipProvider>
             </QueryClientProvider>
         </ThemeProvider>
