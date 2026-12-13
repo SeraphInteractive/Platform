@@ -25,6 +25,7 @@ import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/
 import type { LeaderboardCache } from "../Leaderboards/LeaderboardCache.js";
 import { canViewRound } from "../Rounds/RoundVisibility.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
+import { assertUploadedCaptions, captionsNeedVideo, isMediaVideoKey } from "../Uploads/CaptionsPolicy.js";
 import { assertUploadedMedia } from "../Uploads/MediaPolicy.js";
 
 export interface EntryListQuery extends PaginationQuery {
@@ -35,12 +36,14 @@ export interface CreateEntryInput {
     readonly title: string;
     readonly description: string | null;
     readonly mediaKey: string | null;
+    readonly captionsKey: string | null;
 }
 
 export interface UpdateEntryInput {
     readonly title?: string;
     readonly description?: string | null;
     readonly mediaKey?: string | null;
+    readonly captionsKey?: string | null;
 }
 
 const submissionStatuses: readonly RoundStatus[] = [RoundStatus.Open];
@@ -160,6 +163,12 @@ export class EntriesService {
                 aiSnippet = detection.snippet;
             }
         }
+        if (input.captionsKey !== null) {
+            if (!isMediaVideoKey(input.mediaKey)) {
+                throw captionsNeedVideo();
+            }
+            await assertUploadedCaptions(this.storage, input.captionsKey, author.id);
+        }
         const { entry, round } = await this.database.transaction(async (transaction) => {
             const lockedRound = await this.requireRound(transaction, roundId, true);
             if (lockedRound.pollType === PollType.Binary) {
@@ -191,6 +200,7 @@ export class EntriesService {
                     title: input.title,
                     description: input.description,
                     mediaKey: input.mediaKey,
+                    captionsKey: input.captionsKey,
                     submittedBy: author.id,
                     status: EntryStatus.PendingReview,
                     aiFlags
@@ -228,11 +238,11 @@ export class EntriesService {
 
     public async update(actor: Actor, roundId: string, entryId: string, input: UpdateEntryInput): Promise<EntryWithAuthor> {
         const isAdmin = actor.userId === null || hasAtLeast(actor.role, Role.Admin);
+        const expectedOwnerId = isAdmin || actor.userId === null ? null : actor.userId;
         let aiFlags: string[] | undefined = undefined;
         let aiSnippet: string | null = null;
         if (input.mediaKey !== undefined) {
             if (input.mediaKey !== null) {
-                const expectedOwnerId = isAdmin || actor.userId === null ? null : actor.userId;
                 await assertUploadedMedia(this.storage, input.mediaKey, expectedOwnerId, this.storageConfiguration.mediaMaxBytes);
                 const buffer = await this.storage.getObject(StorageBucket.Media, input.mediaKey, 524288);
                 const detection = inspectMediaAiSignatures(buffer);
@@ -242,7 +252,10 @@ export class EntriesService {
                 aiFlags = [];
             }
         }
-        let replacedMediaKey: string | null = null;
+        if (input.captionsKey !== undefined && input.captionsKey !== null) {
+            await assertUploadedCaptions(this.storage, input.captionsKey, expectedOwnerId);
+        }
+        const orphanedKeys: string[] = [];
         const { entry, round } = await this.mutate(roundId, entryId, async (transaction, lockedRound, existing) => {
             if (!isAdmin) {
                 const actorUserId = actor.userId;
@@ -270,8 +283,18 @@ export class EntriesService {
                     throw new ConflictError("This entry can no longer be edited.", ErrorCode.Conflict);
                 }
             }
-            if (input.mediaKey !== undefined && existing.mediaKey !== null && existing.mediaKey !== input.mediaKey) {
-                replacedMediaKey = existing.mediaKey;
+            const mediaReplaced = input.mediaKey !== undefined && existing.mediaKey !== input.mediaKey;
+            if (mediaReplaced && existing.mediaKey !== null) {
+                orphanedKeys.push(existing.mediaKey);
+            }
+            // captions belong to one video, so replacing or removing the video drops them unless new captions come with it
+            const nextMediaKey = input.mediaKey === undefined ? existing.mediaKey : input.mediaKey;
+            const nextCaptionsKey = input.captionsKey !== undefined ? input.captionsKey : mediaReplaced ? null : existing.captionsKey;
+            if (nextCaptionsKey !== null && !isMediaVideoKey(nextMediaKey)) {
+                throw captionsNeedVideo();
+            }
+            if (existing.captionsKey !== null && existing.captionsKey !== nextCaptionsKey) {
+                orphanedKeys.push(existing.captionsKey);
             }
             const [updated] = await transaction
                 .update(entries)
@@ -279,19 +302,18 @@ export class EntriesService {
                     ...(input.title === undefined ? {} : { title: input.title }),
                     ...(input.description === undefined ? {} : { description: input.description }),
                     ...(input.mediaKey === undefined ? {} : { mediaKey: input.mediaKey }),
+                    ...(nextCaptionsKey === existing.captionsKey ? {} : { captionsKey: nextCaptionsKey }),
                     ...(aiFlags === undefined ? {} : { aiFlags })
                 })
                 .where(eq(entries.id, entryId))
                 .returning();
             return updated;
         });
-        if (replacedMediaKey !== null) {
+        if (orphanedKeys.length > 0) {
             const scheduledDeleteAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-            await this.database.insert(deletedStorageObjects).values({
-                bucket: StorageBucket.Media,
-                objectKey: replacedMediaKey,
-                scheduledDeleteAt
-            });
+            await this.database
+                .insert(deletedStorageObjects)
+                .values(orphanedKeys.map((objectKey) => ({ bucket: StorageBucket.Media, objectKey, scheduledDeleteAt })));
         }
         await this.leaderboardCache.invalidateRound(roundId);
         const mediaUrl = entry.mediaKey === null ? null : this.storage.getPublicUrl(StorageBucket.Media, entry.mediaKey);
@@ -415,14 +437,13 @@ export class EntriesService {
         }
         await this.leaderboardCache.invalidateRound(roundId);
         if (deletedEntry !== undefined && parentRound !== undefined) {
-            if (deletedEntry.mediaKey !== null) {
-                // hold orphaned media for 48h recovery buffer before bucket prune
+            const orphanedKeys = [deletedEntry.mediaKey, deletedEntry.captionsKey].filter((key): key is string => key !== null);
+            if (orphanedKeys.length > 0) {
+                // hold orphaned media and captions for 48h recovery buffer before bucket prune
                 const scheduledDeleteAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
-                await this.database.insert(deletedStorageObjects).values({
-                    bucket: StorageBucket.Media,
-                    objectKey: deletedEntry.mediaKey,
-                    scheduledDeleteAt
-                });
+                await this.database
+                    .insert(deletedStorageObjects)
+                    .values(orphanedKeys.map((objectKey) => ({ bucket: StorageBucket.Media, objectKey, scheduledDeleteAt })));
             }
             this.notifier.notify({
                 type: NotificationType.EntryDeleted,

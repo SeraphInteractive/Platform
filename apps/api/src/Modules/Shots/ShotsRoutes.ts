@@ -18,6 +18,7 @@ import type { ShotRecord, SubmissionRecord } from "../../Infrastructure/Database
 import { toUserSummary } from "../Users/UserPresenter.js";
 import { toPresignedUploadResponse } from "../Uploads/UploadsRoutes.js";
 import { presignedUploadSchema } from "@platform/contracts";
+import { sendCaptions } from "../Uploads/CaptionsPolicy.js";
 import { consumeUploadQuota, UploadQuota } from "../Uploads/UploadQuota.js";
 import { deliverableContentTypes, tierDaysOf } from "./DeliverablePolicy.js";
 import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
@@ -86,6 +87,7 @@ function toSubmissionResponse(
         videoUrl: view.videoUrl,
         blendUrl: view.blendUrl,
         vaultUrl: view.vaultUrl ?? null,
+        captionsUrl: view.captionsUrl ?? null,
         aiFlags: submission.aiFlags ?? [],
         createdAt: toIso(submission.createdAt)
     };
@@ -352,6 +354,13 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
                 body: z.object({
                     videoKey: z.string().min(1).max(512).nullable().default(null),
                     blendKey: z.string().min(1).max(512).nullable().default(null),
+                    captionsKey: z
+                        .string()
+                        .min(1)
+                        .max(512)
+                        .nullable()
+                        .default(null)
+                        .describe("A WebVTT deliverable upload (kind captions) for the video. Needs videoKey."),
                     notes: fieldRules.workNotes.default(null)
                 }),
                 response: { 201: dataEnvelope(submissionSchema), ...errorResponses }
@@ -427,6 +436,27 @@ export const shotsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> 
             void reply.header("Cache-Control", "private, no-store");
             return { data: page.data.map((item) => toReviewQueueResponse(item, objectStorage)), meta: page.meta };
         }
+    );
+
+    application.get(
+        "/submissions/:submissionId/captions",
+        {
+            preHandler: supervisor,
+            schema: {
+                tags: ["Reviews"],
+                summary: "Get the WebVTT captions of a submission video. Same audience as the video link.",
+                security,
+                params: z.object({ submissionId: uuidSchema }),
+                produces: ["text/vtt"]
+            }
+        },
+        async (request, reply) =>
+            sendCaptions(
+                reply,
+                objectStorage,
+                StorageBucket.Deliverables,
+                await shotsService.submissionCaptionsKey(request.params.submissionId)
+            )
     );
 
     application.post(

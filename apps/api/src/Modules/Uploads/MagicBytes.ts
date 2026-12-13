@@ -1,3 +1,4 @@
+import { isWebVtt } from "@platform/contracts";
 import type { Transform } from "node:stream";
 import { constants as zlibConstants, createGunzip, createZstdDecompress } from "node:zlib";
 
@@ -29,6 +30,10 @@ function isWebp(buffer: Buffer): boolean {
         return false;
     }
     return buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
+}
+
+function isWebVttText(buffer: Buffer): boolean {
+    return isWebVtt(buffer.subarray(0, 16).toString("utf8"));
 }
 
 function isWebm(buffer: Buffer): boolean {
@@ -75,6 +80,8 @@ export function matchesContentType(buffer: Buffer | null, contentType: string): 
             return isIsoBmff(buffer);
         case "video/quicktime":
             return isQuickTime(buffer);
+        case "text/vtt":
+            return isWebVttText(buffer);
         default:
             return false;
     }
@@ -221,7 +228,7 @@ export async function isValidBlendHeader(buffer: Buffer | null): Promise<boolean
     return false;
 }
 
-export async function matchesDeliverableKind(buffer: Buffer | null, kind: "video" | "blend"): Promise<boolean> {
+export async function matchesDeliverableKind(buffer: Buffer | null, kind: "video" | "blend" | "captions"): Promise<boolean> {
     if (buffer === null || buffer.length === 0) {
         return false;
     }
@@ -230,6 +237,9 @@ export async function matchesDeliverableKind(buffer: Buffer | null, kind: "video
     }
     if (kind === "blend") {
         return isValidBlendHeader(buffer);
+    }
+    if (kind === "captions") {
+        return isWebVttText(buffer);
     }
     return false;
 }

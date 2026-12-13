@@ -1,4 +1,4 @@
-import { presignedUploadSchema } from "@platform/contracts";
+import { captionsContentType, captionsMaxBytes, presignedUploadSchema } from "@platform/contracts";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { dataEnvelope, errorResponses } from "../../Common/Http/Schemas.js";
@@ -12,6 +12,7 @@ import {
     ErrorCode
 } from "../../Common/Errors/ApplicationError.js";
 import { StorageBucket, type PresignedUpload } from "../../Infrastructure/Storage/ObjectStorage.js";
+import { createCaptionsKey, isCaptionsKeyFor } from "./CaptionsPolicy.js";
 import { createMediaKey, isMediaKeyFor, MediaContentType } from "./MediaPolicy.js";
 import { consumeUploadQuota, UploadQuota } from "./UploadQuota.js";
 import { matchesContentType } from "./MagicBytes.js";
@@ -61,6 +62,36 @@ export const uploadsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
     );
 
     application.post(
+        "/uploads/captions",
+        {
+            preHandler: requireUser(),
+            config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
+            schema: {
+                tags: ["Uploads"],
+                summary: "Request a pre-signed URL for uploading a WebVTT captions file for an entry video.",
+                security: [{ bearer: [] }],
+                body: z.object({
+                    sizeBytes: z.number().int().min(1).max(captionsMaxBytes)
+                }),
+                response: { 201: dataEnvelope(presignedUploadSchema), ...errorResponses }
+            }
+        },
+        async (request, reply) => {
+            if (!objectStorage.isEnabled(StorageBucket.Media)) {
+                throw new ServiceUnavailableError("Media uploads are not configured on this server.");
+            }
+            const user = currentUser(request);
+            if (user.isBlacklisted) {
+                throw new ForbiddenError("Your account cannot upload media.", ErrorCode.UserBlacklisted);
+            }
+            await consumeUploadQuota(services.keyValueStore, UploadQuota.Media, user.id);
+            const key = createCaptionsKey(user.id);
+            const upload = await objectStorage.createUpload(StorageBucket.Media, key, captionsContentType, request.body.sizeBytes);
+            return reply.status(201).send({ data: toPresignedUploadResponse(upload) });
+        }
+    );
+
+    application.post(
         "/uploads/stream",
         {
             preHandler: requireUser(),
@@ -105,11 +136,12 @@ export const uploadsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
             if (!objectStorage.isEnabled(bucket)) {
                 throw new ServiceUnavailableError("Media storage is not configured.");
             }
-            if (buffer.length > configuration.storage.mediaMaxBytes) {
+            const isCaptions = isCaptionsKeyFor(key, user.id, contentType);
+            if (buffer.length > (isCaptions ? captionsMaxBytes : configuration.storage.mediaMaxBytes)) {
                 throw new PayloadTooLargeError("The uploaded file exceeds the media size limit.");
             }
-            // only keys issued by /uploads/media are writable, so a caller cannot pick names like .html or .svg
-            if (!isMediaKeyFor(key, user.id, contentType)) {
+            // only keys issued by /uploads/media or /uploads/captions are writable, so a caller cannot pick names like .html or .svg
+            if (!isCaptions && !isMediaKeyFor(key, user.id, contentType)) {
                 throw new BadRequestError(
                     "The upload key does not match an issued media key for this content type.",
                     ErrorCode.ValidationFailed
