@@ -123,6 +123,8 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                 <div className="min-w-0 space-y-3">
                     {video !== null ? (
                         <div className="overflow-hidden rounded-lg border bg-black/20">
+                            {/* review uploads carry no caption track */}
+                            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
                             <video src={video} controls preload="metadata" playsInline className="aspect-video w-full" />
                         </div>
                     ) : (

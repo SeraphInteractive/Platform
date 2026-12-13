@@ -115,6 +115,8 @@ function CodeStep({ sent, onBack }: { readonly sent: Sent; readonly onBack: () =
                     id={id}
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    // this step replaces the email form the user just submitted, so focus moves to its only field
+                    // eslint-disable-next-line jsx-a11y/no-autofocus
                     autoFocus
                     maxLength={emailCodeLength}
                     className="w-40 font-mono text-lg tracking-[0.4em]"

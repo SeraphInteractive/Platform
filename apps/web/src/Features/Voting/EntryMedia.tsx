@@ -45,6 +45,8 @@ export function EntryMedia({ url, title, mediaKindHint, className, controls = tr
         return <img src={url} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={frame} />;
     }
     if (kind === "video") {
+        // community uploads carry no caption track
+        // eslint-disable-next-line jsx-a11y/media-has-caption
         return <video src={url} controls={controls} preload="metadata" playsInline className={frame} aria-label={title} />;
     }
     return null;
