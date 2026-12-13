@@ -15,7 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
 import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
@@ -82,6 +82,7 @@ function RatingBar({ rating }: { readonly rating: FeedbackSurveyDetailDto["ratin
 }
 
 function OutcomeForm({ survey }: { readonly survey: FeedbackSurveyDetailDto }): ReactNode {
+    const outcomeHeadingId = useId();
     const queryClient = useQueryClient();
     const [outcome, setOutcome] = useState<FeedbackOutcome>(FeedbackOutcome.NoAction);
     const [acknowledgement, setAcknowledgement] = useState(defaultAcknowledgement);
@@ -110,12 +111,15 @@ function OutcomeForm({ survey }: { readonly survey: FeedbackSurveyDetailDto }): 
     return (
         <section className="bg-card space-y-4 rounded-md border p-4">
             <div>
-                <h2 className="text-sm font-semibold">Decide what happens next</h2>
+                <h2 id={outcomeHeadingId} className="text-sm font-semibold">
+                    Decide what happens next
+                </h2>
                 <p className="text-muted-foreground text-xs">
                     Only the message you write is sent. Scores and answers are never shared with the supervisor.
                 </p>
             </div>
             <RadioGroup
+                aria-labelledby={outcomeHeadingId}
                 value={outcome}
                 onValueChange={(value) => setOutcome(value as FeedbackOutcome)}
                 className="grid gap-2 sm:grid-cols-3"
