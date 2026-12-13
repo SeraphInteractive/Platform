@@ -45,16 +45,24 @@ function StandingsTable({
                             <TableCell className="tabular-nums">{item.position}</TableCell>
                             <TableCell className="min-w-48">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span
-                                        className={cn(
-                                            "block max-w-80 truncate",
-                                            onSelectEntry !== undefined && "font-medium hover:text-primary transition-colors"
-                                        )}
-                                    >
-                                        {item.title}
-                                    </span>
+                                    {onSelectEntry !== undefined ? (
+                                        <button
+                                            type="button"
+                                            className="hover:text-primary focus-visible:ring-ring block max-w-80 truncate rounded-sm text-left font-medium transition-colors outline-none focus-visible:ring-2"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                onSelectEntry(item.entryId);
+                                            }}
+                                        >
+                                            {item.title}
+                                        </button>
+                                    ) : (
+                                        <span className="block max-w-80 truncate">{item.title}</span>
+                                    )}
                                     {onSelectEntry !== undefined && (
-                                        <span className="text-[11px] text-muted-foreground/70 shrink-0 hidden sm:inline">View &rarr;</span>
+                                        <span className="text-muted-foreground hidden shrink-0 text-[11px] sm:inline" aria-hidden="true">
+                                            View &rarr;
+                                        </span>
                                     )}
                                 </div>
                                 <span className="bg-muted mt-1.5 block h-1.5 w-full max-w-80 overflow-hidden" aria-hidden="true">

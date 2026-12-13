@@ -368,7 +368,17 @@ function Signatures(): ReactNode {
                                     }}
                                 >
                                     <TableCell>
-                                        {signature.user?.username ?? "Unknown"}
+                                        {/* the row is clickable for pointer users; this button is the keyboard and screen reader path */}
+                                        <button
+                                            type="button"
+                                            className="focus-visible:ring-ring rounded-sm font-medium outline-none hover:underline focus-visible:ring-2"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                setSelected(signature);
+                                            }}
+                                        >
+                                            {signature.user?.username ?? "Unknown"}
+                                        </button>
                                         {signature.isMinor && <span className="text-muted-foreground"> · minor</span>}
                                     </TableCell>
                                     <TableCell>
