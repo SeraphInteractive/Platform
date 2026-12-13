@@ -26,6 +26,7 @@ import { Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
 import { Textarea } from "@/Components/Ui/textarea";
+import { focusAfterRender } from "@/Lib/Focus";
 import { fromLocalInputValue, toLocalInputValue } from "@/Lib/Format";
 import { ChannelSelect, RoleMultiSelect } from "./DiscordPickers";
 
@@ -458,9 +459,13 @@ export function TicketTypeDialog({ category, type, defaultKind = TicketKind.Supp
                                                 type="button"
                                                 size="icon-xs"
                                                 variant="ghost"
-                                                aria-label="Move up"
+                                                aria-label={`Move question ${index + 1} up`}
+                                                data-focus={`${question.key}-up`}
                                                 disabled={index === 0}
-                                                onClick={() => moveQuestion(index, -1)}
+                                                onClick={() => {
+                                                    moveQuestion(index, -1);
+                                                    focusAfterRender(`${question.key}-up`, `${question.key}-down`);
+                                                }}
                                             >
                                                 <ArrowUp />
                                             </Button>
@@ -468,9 +473,13 @@ export function TicketTypeDialog({ category, type, defaultKind = TicketKind.Supp
                                                 type="button"
                                                 size="icon-xs"
                                                 variant="ghost"
-                                                aria-label="Move down"
+                                                aria-label={`Move question ${index + 1} down`}
+                                                data-focus={`${question.key}-down`}
                                                 disabled={index === draft.questions.length - 1}
-                                                onClick={() => moveQuestion(index, 1)}
+                                                onClick={() => {
+                                                    moveQuestion(index, 1);
+                                                    focusAfterRender(`${question.key}-down`, `${question.key}-up`);
+                                                }}
                                             >
                                                 <ArrowDown />
                                             </Button>
@@ -478,10 +487,16 @@ export function TicketTypeDialog({ category, type, defaultKind = TicketKind.Supp
                                                 type="button"
                                                 size="icon-xs"
                                                 variant="ghost"
-                                                aria-label="Remove question"
-                                                onClick={() =>
-                                                    update({ questions: draft.questions.filter((item) => item.key !== question.key) })
-                                                }
+                                                aria-label={`Remove question ${index + 1}`}
+                                                onClick={() => {
+                                                    update({ questions: draft.questions.filter((item) => item.key !== question.key) });
+                                                    const neighbour = draft.questions[index + 1] ?? draft.questions[index - 1];
+                                                    focusAfterRender(
+                                                        neighbour === undefined ? null : `${neighbour.key}-remove`,
+                                                        "add-ticket-question"
+                                                    );
+                                                }}
+                                                data-focus={`${question.key}-remove`}
                                             >
                                                 <Trash2 />
                                             </Button>
@@ -559,6 +574,7 @@ export function TicketTypeDialog({ category, type, defaultKind = TicketKind.Supp
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                data-focus="add-ticket-question"
                                 disabled={draft.questions.length >= ticketLimits.questions}
                                 onClick={() => {
                                     questionKeyCounter += 1;

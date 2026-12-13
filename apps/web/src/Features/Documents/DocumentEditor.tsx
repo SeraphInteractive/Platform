@@ -31,6 +31,7 @@ import { Input } from "@/Components/Ui/input";
 import { Label } from "@/Components/Ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/Components/Ui/sheet";
 import { Textarea } from "@/Components/Ui/textarea";
+import { focusAfterRender } from "@/Lib/Focus";
 import { cn } from "@/Lib/Utils";
 import { documentNames, documentPaths } from "./DocumentLinks";
 import { DocumentSections } from "./DocumentView";
@@ -126,6 +127,7 @@ function SectionCard({ section, index, count, version, onChange, onMove, onRemov
                     </Label>
                     <Input
                         id={titleId}
+                        data-focus={`section-title-${index}`}
                         value={section.title}
                         maxLength={textLimits.sectionTitle}
                         placeholder="Section title"
@@ -142,10 +144,12 @@ function SectionCard({ section, index, count, version, onChange, onMove, onRemov
                     type="button"
                     size="icon"
                     variant="ghost"
-                    aria-label="Move up"
+                    aria-label={`Move section ${section.title || index + 1} up`}
+                    data-focus={`${section.key}-up`}
                     disabled={index === 0}
                     onClick={() => {
                         onMove(-1);
+                        focusAfterRender(`${section.key}-up`, `${section.key}-down`);
                     }}
                 >
                     <ArrowUp />
@@ -154,10 +158,12 @@ function SectionCard({ section, index, count, version, onChange, onMove, onRemov
                     type="button"
                     size="icon"
                     variant="ghost"
-                    aria-label="Move down"
+                    aria-label={`Move section ${section.title || index + 1} down`}
+                    data-focus={`${section.key}-down`}
                     disabled={index === count - 1}
                     onClick={() => {
                         onMove(1);
+                        focusAfterRender(`${section.key}-down`, `${section.key}-up`);
                     }}
                 >
                     <ArrowDown />
@@ -171,7 +177,10 @@ function SectionCard({ section, index, count, version, onChange, onMove, onRemov
                     size="icon"
                     variant="ghost"
                     disabled={count === 1}
-                    onConfirm={onRemove}
+                    onConfirm={() => {
+                        onRemove();
+                        focusAfterRender(`section-title-${index}`, `section-title-${index - 1}`);
+                    }}
                 >
                     <Trash2 />
                 </ConfirmButton>
@@ -186,9 +195,19 @@ function SectionCard({ section, index, count, version, onChange, onMove, onRemov
                 }}
             />
             <div className="flex justify-center pt-1">
-                <Button type="button" size="xs" variant="ghost" className="text-muted-foreground" onClick={onInsertAfter}>
+                <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    className="text-muted-foreground"
+                    onClick={() => {
+                        onInsertAfter();
+                        focusAfterRender(`section-title-${index + 1}`);
+                    }}
+                >
                     <Plus />
                     Add section
+                    <span className="sr-only"> after {section.title || `section ${index + 1}`}</span>
                 </Button>
             </div>
         </div>

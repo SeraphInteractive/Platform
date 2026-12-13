@@ -16,6 +16,7 @@ import { Alert, AlertDescription } from "@/Components/Ui/alert";
 import { Button } from "@/Components/Ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/Components/Ui/card";
 import { loginHref, useSession } from "@/Hooks/UseSession";
+import { focusAfterRender } from "@/Lib/Focus";
 import { formatDateTime } from "@/Lib/Format";
 import { movePick, samePicks, togglePick } from "@/Lib/Ranking";
 import { cn } from "@/Lib/Utils";
@@ -92,10 +93,12 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                                 <Button
                                                     size="icon-xs"
                                                     variant="ghost"
-                                                    aria-label="Move up"
+                                                    aria-label={`Move ${entry?.title ?? "entry"} up`}
+                                                    data-focus={`${pick}-up`}
                                                     disabled={index === 0}
                                                     onClick={() => {
                                                         setPicks((current) => movePick(current, index, -1));
+                                                        focusAfterRender(`${pick}-up`, `${pick}-down`);
                                                     }}
                                                 >
                                                     <ArrowUp />
@@ -103,10 +106,12 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                                 <Button
                                                     size="icon-xs"
                                                     variant="ghost"
-                                                    aria-label="Move down"
+                                                    aria-label={`Move ${entry?.title ?? "entry"} down`}
+                                                    data-focus={`${pick}-down`}
                                                     disabled={index === picks.length - 1}
                                                     onClick={() => {
                                                         setPicks((current) => movePick(current, index, 1));
+                                                        focusAfterRender(`${pick}-down`, `${pick}-up`);
                                                     }}
                                                 >
                                                     <ArrowDown />
@@ -114,10 +119,13 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                                 <Button
                                                     size="icon-xs"
                                                     variant="ghost"
-                                                    aria-label="Remove"
+                                                    aria-label={`Remove ${entry?.title ?? "entry"} from ranking`}
                                                     onClick={() => {
                                                         toggle(pick);
+                                                        const next = picks[index + 1] ?? picks[index - 1];
+                                                        focusAfterRender(next === undefined ? null : `${next}-remove`, `${pick}-toggle`);
                                                     }}
+                                                    data-focus={`${pick}-remove`}
                                                 >
                                                     <X />
                                                 </Button>
@@ -154,6 +162,7 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                         className="w-full"
                                         variant={isPicked ? "default" : "outline"}
                                         aria-pressed={isPicked}
+                                        data-focus={`${entry.id}-toggle`}
                                         disabled={!isPicked && required > 1 && picks.length >= required}
                                         onClick={() => {
                                             toggle(entry.id);
@@ -169,6 +178,7 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                         ) : (
                                             "Add to ranking"
                                         )}
+                                        <span className="sr-only">: {entry.title}</span>
                                     </Button>
                                 </CardContent>
                             </Card>

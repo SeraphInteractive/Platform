@@ -38,6 +38,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
 import { Textarea } from "@/Components/Ui/textarea";
 import { ChannelName } from "@/Features/Studio/Tickets/DiscordPickers";
+import { focusAfterRender } from "@/Lib/Focus";
 import { formatDate } from "@/Lib/Format";
 import { FeedbackSubjectDialog } from "./FeedbackSubjectDialog";
 
@@ -322,6 +323,7 @@ function Settings({ settings }: { readonly settings: FeedbackSettingsDto }): Rea
                                 value={question.label}
                                 maxLength={feedbackLimits.questionLabel}
                                 aria-label={`Question ${index + 1}`}
+                                data-focus={`question-${index}`}
                                 className="min-w-48 flex-1"
                                 onChange={(event) => updateQuestion(question.key, { label: event.target.value })}
                             />
@@ -329,7 +331,7 @@ function Settings({ settings }: { readonly settings: FeedbackSettingsDto }): Rea
                                 value={question.kind}
                                 onValueChange={(value) => updateQuestion(question.key, { kind: value as FeedbackQuestionKind })}
                             >
-                                <SelectTrigger size="sm" className="w-32" aria-label="Answer type">
+                                <SelectTrigger size="sm" className="w-32" aria-label={`Answer type for question ${index + 1}`}>
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -351,26 +353,37 @@ function Settings({ settings }: { readonly settings: FeedbackSettingsDto }): Rea
                                 <Button
                                     size="icon-xs"
                                     variant="ghost"
-                                    aria-label="Move up"
+                                    aria-label={`Move question ${index + 1} up`}
+                                    data-focus={`${question.key}-up`}
                                     disabled={index === 0}
-                                    onClick={() => move(index, -1)}
+                                    onClick={() => {
+                                        move(index, -1);
+                                        focusAfterRender(`${question.key}-up`, `${question.key}-down`);
+                                    }}
                                 >
                                     <ArrowUp />
                                 </Button>
                                 <Button
                                     size="icon-xs"
                                     variant="ghost"
-                                    aria-label="Move down"
+                                    aria-label={`Move question ${index + 1} down`}
+                                    data-focus={`${question.key}-down`}
                                     disabled={index === questions.length - 1}
-                                    onClick={() => move(index, 1)}
+                                    onClick={() => {
+                                        move(index, 1);
+                                        focusAfterRender(`${question.key}-down`, `${question.key}-up`);
+                                    }}
                                 >
                                     <ArrowDown />
                                 </Button>
                                 <Button
                                     size="icon-xs"
                                     variant="ghost"
-                                    aria-label="Remove question"
-                                    onClick={() => setQuestions((current) => current.filter((item) => item.key !== question.key))}
+                                    aria-label={`Remove question ${index + 1}`}
+                                    onClick={() => {
+                                        setQuestions((current) => current.filter((item) => item.key !== question.key));
+                                        focusAfterRender(`question-${index}`, `question-${index - 1}`, "add-question");
+                                    }}
                                 >
                                     <Trash2 />
                                 </Button>
@@ -380,6 +393,7 @@ function Settings({ settings }: { readonly settings: FeedbackSettingsDto }): Rea
                     <Button
                         size="sm"
                         variant="outline"
+                        data-focus="add-question"
                         disabled={questions.length >= feedbackLimits.questions}
                         onClick={() =>
                             setQuestions((current) => [
