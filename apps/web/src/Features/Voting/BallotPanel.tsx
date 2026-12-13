@@ -218,7 +218,7 @@ function BinaryOptionCard({ optionLabel, entry, groupName, canVote, isPicked, on
                 {entry.mediaUrl !== null ? (
                     <EntryMedia url={entry.mediaUrl} title={entry.title} controls={false} className="size-full border-0 object-cover" />
                 ) : (
-                    <div className="text-muted-foreground/45 flex size-full items-center justify-center text-xs font-semibold tracking-widest uppercase">
+                    <div className="text-muted-foreground flex size-full items-center justify-center text-xs font-semibold tracking-widest uppercase">
                         {optionLabel}
                     </div>
                 )}

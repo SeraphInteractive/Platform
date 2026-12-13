@@ -127,13 +127,13 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                                 </>
                             ) : hasWarnings ? (
                                 <>
-                                    <AlertTriangle className="size-4 text-amber-500" />
-                                    <span className="font-semibold text-xs text-amber-500">Notice active</span>
+                                    <AlertTriangle className="text-warning size-4" />
+                                    <span className="text-warning text-xs font-semibold">Notice active</span>
                                 </>
                             ) : (
                                 <>
-                                    <ShieldCheck className="size-4 text-emerald-500" />
-                                    <span className="font-semibold text-xs text-emerald-500">Good standing</span>
+                                    <ShieldCheck className="text-success size-4" />
+                                    <span className="text-success text-xs font-semibold">Good standing</span>
                                 </>
                             )}
                         </div>
@@ -217,7 +217,7 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                     </div>
                 ) : (
                     <div className="flex items-center gap-2 rounded-md border border-dashed px-4 py-4 text-xs text-muted-foreground">
-                        <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                        <CheckCircle2 className="text-success size-4 shrink-0" />
                         <span>No infractions or strikes recorded. Account is compliant with community guidelines.</span>
                     </div>
                 )}
@@ -477,10 +477,10 @@ export function ProfileView(): ReactNode {
 
                 {!user.isVerified && (
                     <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
-                        <Mail className="size-4 text-amber-500" />
+                        <Mail className="text-warning size-4" />
                         <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             <div>
-                                <AlertTitle className="text-amber-600 dark:text-amber-400">Email verification required</AlertTitle>
+                                <AlertTitle className="text-warning">Email verification required</AlertTitle>
                                 <AlertDescription className="text-xs text-muted-foreground">
                                     Verify your email once to cast ballots in voting rounds and pitch your own scene ideas.
                                 </AlertDescription>

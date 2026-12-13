@@ -96,7 +96,7 @@ function ShotThumbnail({ src, sceneNumber }: { readonly src?: string; readonly s
 
     if (!validUrl || imgFailed) {
         return (
-            <div className="bg-muted/30 text-muted-foreground/40 flex size-full flex-col items-center justify-center gap-2">
+            <div className="bg-muted/30 text-muted-foreground flex size-full flex-col items-center justify-center gap-2">
                 <Film className="size-12 stroke-[1.25]" aria-hidden="true" />
                 <span className="font-mono text-xs font-medium tracking-wide">
                     {sceneNumber === null ? "Asset" : `Scene ${sceneNumber}`}
@@ -162,7 +162,7 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
                 </h3>
 
                 {shot.description !== null && (
-                    <MarkdownText compact disableLinks className="line-clamp-3 text-xs sm:text-sm text-muted-foreground/80 leading-relaxed">
+                    <MarkdownText compact disableLinks className="line-clamp-3 text-xs sm:text-sm text-muted-foreground leading-relaxed">
                         {shot.description}
                     </MarkdownText>
                 )}

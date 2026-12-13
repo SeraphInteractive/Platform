@@ -221,7 +221,7 @@ function EventItem({ event }: { readonly event: TicketEventDto }): ReactNode {
         return (
             <li className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
-                    <StickyNote className="size-3.5 text-amber-600" />
+                    <StickyNote className="text-warning size-3.5" />
                     <span className="font-medium">{event.actor?.username ?? "Staff"}</span>
                     <span className="text-muted-foreground">staff note | only visible here</span>
                     <span className="text-muted-foreground ml-auto">

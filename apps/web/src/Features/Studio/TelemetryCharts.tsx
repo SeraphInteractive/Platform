@@ -810,7 +810,7 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
                 <span className="text-muted-foreground">Raw: {formatNumber(activeItem.rawScore)} pts</span>
                 <span className="text-muted-foreground">Reg: {formatNumber(activeReg)} pts</span>
                 {activeDelta !== null && (
-                    <span className={activeDelta >= 0 ? "text-emerald-500" : "text-amber-500"}>
+                    <span className={activeDelta >= 0 ? "text-success" : "text-warning"}>
                         Delta: {activeDelta >= 0 ? "+" : ""}
                         {formatNumber(activeDelta)}
                     </span>
@@ -982,7 +982,7 @@ export function InvarianceSummary({ items, pollType, totalBallots, totalPoints, 
                     <p className="text-muted-foreground text-[11px]">Point Conservation</p>
                     <p className="mt-1 font-mono text-sm font-semibold">
                         {isConserved ? (
-                            <span className="text-emerald-500">Invariant Preserved</span>
+                            <span className="text-success">Invariant Preserved</span>
                         ) : (
                             <span className="text-destructive">Mismatch</span>
                         )}
@@ -1043,7 +1043,7 @@ export function InvarianceSummary({ items, pollType, totalBallots, totalPoints, 
                                     )}
                                     {hasRegularization && (
                                         <TableCell className="text-right font-mono tabular-nums">
-                                            <span className={deltaScore >= 0 ? "text-emerald-500" : "text-amber-500"}>
+                                            <span className={deltaScore >= 0 ? "text-success" : "text-warning"}>
                                                 {deltaScore >= 0 ? "+" : ""}
                                                 {formatNumber(deltaScore)}
                                             </span>

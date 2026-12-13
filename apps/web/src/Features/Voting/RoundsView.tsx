@@ -173,7 +173,7 @@ function BinaryPreviewSplit({
                                 {item.mediaUrl !== null ? (
                                     <EntryThumbnail url={item.mediaUrl} title={item.title} />
                                 ) : (
-                                    <div className="text-muted-foreground/40 flex size-full items-center justify-center">
+                                    <div className="text-muted-foreground flex size-full items-center justify-center">
                                         <Sparkles className="size-4" aria-hidden="true" />
                                     </div>
                                 )}

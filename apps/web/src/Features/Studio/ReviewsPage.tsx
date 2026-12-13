@@ -365,7 +365,7 @@ function ReviewLedgerDetailDialog({ item }: { readonly item: ReviewQueueItemDto 
                     )}
 
                     {item.aiFlags.length > 0 && (
-                        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-warning">
                             <p className="mb-1 flex items-center gap-1.5 font-medium">
                                 <AlertTriangle className="size-3.5" />
                                 Metadata / AI flags ({item.aiFlags.length})

@@ -273,7 +273,7 @@ export function AnnouncementPublisher(): ReactNode {
                                     {content.trim().length > 0 ? (
                                         <MarkdownText>{content}</MarkdownText>
                                     ) : (
-                                        <span className="text-neutral-500 italic">
+                                        <span className="text-neutral-400 italic">
                                             Announcement content will appear here in Discord embed format.
                                         </span>
                                     )}

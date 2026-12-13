@@ -56,7 +56,7 @@ export function CountdownTimer({ targetDate, prefix, expiredLabel = "Ended", ico
                     : isUrgent
                       ? "bg-destructive/12 text-destructive border-destructive/35"
                       : isWarning
-                        ? "bg-amber-500/12 text-amber-400 border-amber-500/30"
+                        ? "bg-amber-500/12 text-warning border-amber-500/30"
                         : "bg-muted/35 text-muted-foreground border-border/60",
                 className
             )}

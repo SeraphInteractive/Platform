@@ -85,7 +85,7 @@ function Contents({ document }: { readonly document: DocumentDto }): ReactNode {
                                     href={`#${section.id}`}
                                     className="text-muted-foreground hover:text-foreground flex items-baseline gap-2.5 transition-colors leading-relaxed"
                                 >
-                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/70">
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {String(index + 1).padStart(2, "0")}
                                     </span>
                                     <span className="leading-snug">{name}</span>
@@ -135,7 +135,7 @@ function MobileContents({ document }: { readonly document: DocumentDto }): React
                                     href={`#${section.id}`}
                                     className="text-muted-foreground hover:text-foreground flex items-baseline gap-2.5 transition-colors leading-relaxed"
                                 >
-                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/70">
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {String(index + 1).padStart(2, "0")}
                                     </span>
                                     <span className="leading-snug">{name}</span>

@@ -241,11 +241,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                         <span
                                             className={cn(
                                                 "font-mono text-[10px]",
-                                                isPhaseActive
-                                                    ? "text-primary"
-                                                    : isPhaseDone
-                                                      ? "text-amber-600 dark:text-amber-300/85"
-                                                      : "text-muted-foreground/75"
+                                                isPhaseActive ? "text-primary" : isPhaseDone ? "text-warning" : "text-muted-foreground"
                                             )}
                                         >
                                             {isPhaseDone
@@ -394,7 +390,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                 variant={selectedState === "current" ? "default" : "outline"}
                                 className={cn(
                                     "text-[10px] font-normal",
-                                    selectedState === "done" && "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300",
+                                    selectedState === "done" && "border-amber-500/30 bg-amber-500/10 text-warning",
                                     selectedState === "upcoming" && "border-border text-muted-foreground"
                                 )}
                             >
@@ -402,7 +398,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                             </Badge>
                         </div>
                         <p className="text-xs leading-relaxed text-muted-foreground">{selectedStep.description}</p>
-                        <p className="text-[11px] text-muted-foreground/80">{selectedStep.phaseTitle}</p>
+                        <p className="text-[11px] text-muted-foreground">{selectedStep.phaseTitle}</p>
                     </div>
                 </div>
 
