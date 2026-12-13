@@ -154,7 +154,7 @@ section[id] {
 .mc-btn-secondary {
     background-color: #6e6e6e;
     border-image-source: url("/ui/button.webp");
-    color: #e6e6e6;
+    color: #f4f4f4;
     text-shadow: 2px 2px 0 #262626;
 }
 
