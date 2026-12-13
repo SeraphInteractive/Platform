@@ -452,6 +452,7 @@ function ClientsPanel({ capabilities, canManage }: { readonly capabilities: Capa
                 }
                 actions={
                     <Button
+                        aria-expanded={creating}
                         onClick={() => {
                             setCreating(!creating);
                         }}
@@ -500,6 +501,7 @@ function ClientsPanel({ capabilities, canManage }: { readonly capabilities: Capa
                                     <Button
                                         size="sm"
                                         variant="outline"
+                                        aria-expanded={editingId === client.id}
                                         onClick={() => {
                                             setEditingId(editingId === client.id ? null : client.id);
                                         }}

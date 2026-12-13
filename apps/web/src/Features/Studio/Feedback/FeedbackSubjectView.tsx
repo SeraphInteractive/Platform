@@ -356,6 +356,7 @@ function SubjectContent({ subjectId }: { readonly subjectId: string }): ReactNod
                             <button
                                 key={survey.id}
                                 type="button"
+                                aria-current={survey.id === active ? "true" : undefined}
                                 onClick={() => setSelected(survey.id)}
                                 className={cn(
                                     "hover:bg-muted/50 flex w-full flex-col items-start gap-1 px-3 py-2.5 text-left",
