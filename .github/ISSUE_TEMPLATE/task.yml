@@ -1,0 +1,64 @@
+name: Task
+description: A planned unit of work for the development team.
+type: Task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for planned work (Technical Development Standards, section 8). Set the **assignee** in the sidebar. The project board tracks the status: Backlog, Assigned, In Progress, In Review, Completed.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What must change, and why?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Subsystem
+      multiple: true
+      options:
+        - Backend (apps/api)
+        - Frontend (apps/web)
+        - Script app (apps/script)
+        - Landing page (apps/landing)
+        - Discord bot (apps/discord)
+        - Shared packages (packages/*)
+        - UI/UX
+        - Infrastructure, CI or deployment
+        - Security
+        - Documentation
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - P0 - Critical (blocks users or a release)
+        - P1 - High (next in line)
+        - P2 - Medium (this cycle)
+        - P3 - Low (when there is time)
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Conditions that must all be true before the task is complete.
+      placeholder: |
+        - [ ] ...
+        - [ ] Tests cover the change
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Technical notes
+      description: Approach, affected files, dependencies on other tasks, links.
