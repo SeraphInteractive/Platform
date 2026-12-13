@@ -187,6 +187,13 @@ describe("contributor license agreement", () => {
         expect(context.emailSender.messages.at(-1)?.to).toBe("guardian.one@example.org");
         expect((await claim(teen)).statusCode).toBe(403);
 
+        const pendingReceipt = await context.application.inject({ method: "GET", url: "/api/v1/cla/me/receipt", headers: teen.headers });
+        expect(pendingReceipt.statusCode).toBe(200);
+        expect(
+            json<Envelope<{ status: string; contributor: { legalName: string }; guardian: { consentedAt: string | null } }>>(pendingReceipt)
+                .data
+        ).toMatchObject({ status: ClaStatus.PendingGuardian, contributor: { legalName: "Jamie Minor" }, guardian: { consentedAt: null } });
+
         const token = lastToken();
         const review = await context.application.inject({ method: "GET", url: `/api/v1/cla/guardian/${token}` });
         expect(review.statusCode).toBe(200);
