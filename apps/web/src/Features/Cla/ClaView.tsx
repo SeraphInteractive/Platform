@@ -62,19 +62,22 @@ function SelectField({
     value,
     placeholder,
     options,
+    autoComplete,
     onValueChange
 }: {
     readonly id: string;
     readonly label: string;
     readonly value: string;
     readonly placeholder: string;
+    /** Identifies the field's purpose for autofill (WCAG 1.3.5). Radix puts it on its hidden native select. */
+    readonly autoComplete?: string;
     readonly options: readonly { readonly value: string; readonly label: string }[];
     readonly onValueChange: (value: string) => void;
 }): ReactNode {
     return (
         <div className="space-y-1.5">
             <Label htmlFor={id}>{label}</Label>
-            <Select value={value} onValueChange={onValueChange}>
+            <Select value={value} onValueChange={onValueChange} autoComplete={autoComplete} name={autoComplete}>
                 <SelectTrigger id={id} className="w-full">
                     <SelectValue placeholder={placeholder} />
                 </SelectTrigger>
@@ -305,6 +308,7 @@ function SignForm({
                 <SelectField
                     id={`${id}-country`}
                     label="Country of residence"
+                    autoComplete="country"
                     value={country}
                     placeholder="Choose a country"
                     options={countryOptions.map((option) => ({ value: option.code, label: option.name }))}
@@ -317,6 +321,7 @@ function SignForm({
                     <SelectField
                         id={`${id}-region`}
                         label="State, province or territory"
+                        autoComplete="address-level1"
                         value={region}
                         placeholder="Choose"
                         options={regions.map((option) => ({ value: option.code, label: option.name }))}
