@@ -17,6 +17,8 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
 import { describeError } from "@/Api/ApiClient";
 import { BreadcrumbLabel } from "@/Components/Layout/Breadcrumbs";
 import { platformApi } from "@/Api/PlatformApi";
@@ -193,10 +195,11 @@ function OutcomeForm({ survey }: { readonly survey: FeedbackSurveyDetailDto }): 
 
 function Results({ surveyId }: { readonly surveyId: string }): ReactNode {
     const queryClient = useQueryClient();
+    const refetchInterval = useAutoRefresh(30_000);
     const resultsQuery = useQuery({
         queryKey: queryKeys.feedbackResults(surveyId),
         queryFn: () => platformApi.feedbackResults(surveyId),
-        refetchInterval: 30_000
+        refetchInterval
     });
     const close = useMutation({
         mutationFn: () => platformApi.closeFeedbackSurvey(surveyId),
@@ -226,7 +229,8 @@ function Results({ surveyId }: { readonly surveyId: string }): ReactNode {
                         {survey.responseCount === 1 ? "response" : "responses"}
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    {isOpen && <AutoRefreshToggle />}
                     <SurveyBadge survey={survey} />
                     {isOpen && (
                         <ConfirmButton

@@ -3,6 +3,8 @@
 import { RoundStatus, SeparationStatus, type LeaderboardItemDto, type RoundDetailDto } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
@@ -95,10 +97,11 @@ function LiveStandings({
     readonly roundId: string;
     readonly onSelectEntry?: (entryId: string) => void;
 }): ReactNode {
+    const refetchInterval = useAutoRefresh(30_000);
     const leaderboard = useQuery({
         queryKey: queryKeys.leaderboard(roundId),
         queryFn: () => platformApi.leaderboard(roundId),
-        refetchInterval: 30_000
+        refetchInterval
     });
     if (leaderboard.isPending) {
         return <LoadingRows rows={4} />;
@@ -108,9 +111,12 @@ function LiveStandings({
     }
     return (
         <div className="space-y-2">
-            <p className="text-muted-foreground text-xs">
-                {pluralize(leaderboard.data.totalBallots, "ballot")} · updated {formatDateTime(leaderboard.data.computedAt)}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted-foreground text-xs">
+                    {pluralize(leaderboard.data.totalBallots, "ballot")} · updated {formatDateTime(leaderboard.data.computedAt)}
+                </p>
+                <AutoRefreshToggle />
+            </div>
             <StandingsTable items={leaderboard.data.items} onSelectEntry={onSelectEntry} />
         </div>
     );

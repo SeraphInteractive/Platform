@@ -24,6 +24,8 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
 import { describeError } from "@/Api/ApiClient";
 import { BreadcrumbLabel } from "@/Components/Layout/Breadcrumbs";
 import { platformApi } from "@/Api/PlatformApi";
@@ -560,10 +562,11 @@ function Details({ detail }: { readonly detail: TicketDetailDto }): ReactNode {
 }
 
 function TicketDetailContent({ ticketId }: { readonly ticketId: string }): ReactNode {
+    const refetchInterval = useAutoRefresh(10_000);
     const detailQuery = useQuery({
         queryKey: queryKeys.ticket(ticketId),
         queryFn: () => platformApi.ticketDetail(ticketId),
-        refetchInterval: 10_000
+        refetchInterval
     });
     const configQuery = useQuery({ queryKey: queryKeys.ticketConfig, queryFn: () => platformApi.ticketConfig() });
     const timeline = useMemo<TimelineItem[]>(() => {
@@ -598,20 +601,24 @@ function TicketDetailContent({ ticketId }: { readonly ticketId: string }): React
             <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1">
                     <p className="text-muted-foreground text-xs tracking-wider uppercase">Ticket #{ticket.number}</p>
-                    <h1 className="truncate text-lg font-semibold">{ticket.typeName}</h1>
+                    <h1 className="text-lg font-semibold break-words">{ticket.typeName}</h1>
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                         <TicketStateBadge ticket={ticket} />
                         <span className="text-muted-foreground">from {ticket.opener.username}</span>
                     </div>
                 </div>
-                {threadUrl !== null && (
-                    <Button asChild size="sm" variant="outline">
-                        <a href={threadUrl} target="_blank" rel="noopener noreferrer">
-                            Open in Discord
-                            <ExternalLink />
-                        </a>
-                    </Button>
-                )}
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <AutoRefreshToggle />
+                    {threadUrl !== null && (
+                        <Button asChild size="sm" variant="outline">
+                            <a href={threadUrl} target="_blank" rel="noopener noreferrer">
+                                Open in Discord
+                                <ExternalLink aria-hidden />
+                                <span className="sr-only">(opens in a new tab)</span>
+                            </a>
+                        </Button>
+                    )}
+                </div>
             </div>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
                 <div className="min-w-0 space-y-4">
