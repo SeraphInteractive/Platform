@@ -35,6 +35,13 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production \
     SCRIPT_INTERNAL_URL=http://script:3000
 COPY apps/web apps/web
+# Shown in the web footer. The Images workflow sets these. next.config.ts has fallbacks for local builds.
+ARG APP_VERSION=
+ARG APP_COMMIT=
+ARG APP_CHANNEL=
+ENV APP_VERSION=${APP_VERSION} \
+    APP_COMMIT=${APP_COMMIT} \
+    APP_CHANNEL=${APP_CHANNEL}
 RUN npm run build -w @platform/web
 
 FROM build AS script-build

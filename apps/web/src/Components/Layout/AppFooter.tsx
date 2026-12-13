@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { buildInfo, securityPolicyUrl } from "@/Lib/Build";
 
 function SeraphLogo({ className }: { className?: string }): ReactNode {
     return (
@@ -11,13 +12,42 @@ function SeraphLogo({ className }: { className?: string }): ReactNode {
     );
 }
 
+function BuildVersion(): ReactNode {
+    const build = buildInfo();
+    const linkClass = "hover:text-foreground hover:underline underline-offset-2";
+    return (
+        <span className="inline-flex items-center gap-1 tabular-nums" title={`${build.channelLabel} build`}>
+            <a href={build.versionUrl} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                {build.version === null ? "unreleased" : `v${build.version}`}
+            </a>
+            {build.commitUrl !== null && (
+                <>
+                    <span aria-hidden="true">/</span>
+                    <a
+                        href={build.commitUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`font-mono ${linkClass}`}
+                        aria-label={`Commit ${build.shortCommit ?? ""}`}
+                    >
+                        {build.shortCommit}
+                    </a>
+                </>
+            )}
+            <span>({build.channelLabel})</span>
+        </span>
+    );
+}
+
 export function AppFooter(): ReactNode {
     return (
         <footer className="mt-auto border-t text-xs text-muted-foreground">
             <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <SeraphLogo className="size-3.5 shrink-0" />
                     <span>&copy; {new Date().getFullYear()} Seraph Interactive, Inc.</span>
+                    <span aria-hidden="true">·</span>
+                    <BuildVersion />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Link href="/legal/terms" className="hover:text-foreground">
@@ -29,6 +59,9 @@ export function AppFooter(): ReactNode {
                     <Link href="/legal/acceptable-use" className="hover:text-foreground">
                         Acceptable use
                     </Link>
+                    <a href={securityPolicyUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">
+                        Security
+                    </a>
                 </div>
                 {/* <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {partners.map((partner, i) => (
