@@ -25,6 +25,7 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { describeError } from "@/Api/ApiClient";
+import { BreadcrumbLabel } from "@/Components/Layout/Breadcrumbs";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { MarkdownText } from "@/Components/Common/MarkdownText";
@@ -586,6 +587,7 @@ function TicketDetailContent({ ticketId }: { readonly ticketId: string }): React
 
     return (
         <div>
+            <BreadcrumbLabel segment={ticketId} label={`#${ticket.number} ${ticket.typeName}`} />
             <Link
                 href={"/studio/tickets" as Route}
                 className="text-muted-foreground hover:text-foreground mb-3 inline-flex items-center gap-1 text-xs"

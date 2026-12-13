@@ -18,6 +18,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { describeError } from "@/Api/ApiClient";
+import { BreadcrumbLabel } from "@/Components/Layout/Breadcrumbs";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
@@ -325,6 +326,7 @@ function SubjectContent({ subjectId }: { readonly subjectId: string }): ReactNod
     const active = selected ?? surveys[0]?.id ?? null;
     return (
         <div>
+            <BreadcrumbLabel segment={subjectId} label={subject.supervisor.username} />
             <Link
                 href={"/studio/feedback" as Route}
                 className="text-muted-foreground hover:text-foreground mb-3 inline-flex items-center gap-1 text-xs"
