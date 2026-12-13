@@ -19,16 +19,19 @@
     --scrollbar-thumb-active: #2cd7f2;
 }
 
+/* WCAG 1.4.10 / 1.4.4: the stage fills the screen, but the page must still scroll when zoomed or on short screens */
 html {
     height: 100%;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
     background: var(--background);
     color: var(--foreground);
 }
 
 body {
-    height: 100%;
-    overflow: hidden;
+    position: relative;
+    min-height: max(100%, 30rem);
+    overflow-x: hidden;
     color: var(--foreground);
 }
 
