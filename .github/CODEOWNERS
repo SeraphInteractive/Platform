@@ -1,0 +1,23 @@
+# Code owners review every pull request that changes the paths below.
+# The owners follow the "Lead / Review" column of the Technical Development Standards, section 4.
+# The last pattern that matches a file wins. Docs: https://docs.github.com/articles/about-code-owners
+
+# Technical Lead: architecture, security, backend, Discord bot, infrastructure and everything not listed below.
+*                               @yeahhren
+
+# UI/UX: the UI/UX lead and the frontend lead review together.
+/apps/web/src/Components/       @yeahhren @jason-sika
+/apps/web/src/Features/         @yeahhren @jason-sika
+/apps/web/src/app/              @yeahhren @jason-sika
+/apps/web/public/               @yeahhren @jason-sika
+/apps/landing/                  @yeahhren @jason-sika
+
+# Sensitive paths stay with the Technical Lead only, also inside the UI paths above.
+/apps/web/src/app/api/          @yeahhren
+/apps/web/src/app/auth/         @yeahhren
+/apps/web/src/app/oauth/        @yeahhren
+/apps/web/public/.well-known/   @yeahhren
+/apps/landing/public/.well-known/ @yeahhren
+/.github/                       @yeahhren
+/SECURITY.md                    @yeahhren
+/LICENSE.md                     @yeahhren
