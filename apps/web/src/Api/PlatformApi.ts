@@ -174,6 +174,7 @@ export interface BinaryChoiceInput {
     readonly title: string;
     readonly description?: string | null;
     readonly mediaKey?: string | null;
+    readonly captionsKey?: string | null;
 }
 
 export interface BinaryChoiceUpdateInput {
@@ -181,6 +182,7 @@ export interface BinaryChoiceUpdateInput {
     readonly title: string;
     readonly description?: string | null;
     readonly mediaKey?: string | null;
+    readonly captionsKey?: string | null;
 }
 
 export interface CreateRoundInput {
