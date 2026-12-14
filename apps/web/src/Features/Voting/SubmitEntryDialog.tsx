@@ -96,32 +96,6 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
     const [draft, setDraft] = useState<EntryDraft>(() => emptyDraft(entry));
     const [formKey, setFormKey] = useState(0);
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-    const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
-    const [localCaptionsUrl, setLocalCaptionsUrl] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (draft.file === null) {
-            setLocalPreviewUrl(null);
-            return;
-        }
-        const objectUrl = URL.createObjectURL(draft.file);
-        setLocalPreviewUrl(objectUrl);
-        return () => {
-            URL.revokeObjectURL(objectUrl);
-        };
-    }, [draft.file]);
-
-    useEffect(() => {
-        if (draft.captions === null || draft.captionsProblem !== null) {
-            setLocalCaptionsUrl(null);
-            return;
-        }
-        const objectUrl = URL.createObjectURL(draft.captions);
-        setLocalCaptionsUrl(objectUrl);
-        return () => {
-            URL.revokeObjectURL(objectUrl);
-        };
-    }, [draft.captions, draft.captionsProblem]);
 
     const resetForm = (): void => {
         setDraft(emptyDraft(entry));
@@ -210,12 +184,16 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
         }
     };
 
-    const previewMediaUrl = localPreviewUrl ?? (!draft.removeMedia && entry?.mediaUrl !== undefined ? entry.mediaUrl : null);
+    // a picked file is previewed directly; otherwise the current media, unless it is being removed
+    const previewFile = draft.file;
+    const previewMediaUrl = previewFile === null && !draft.removeMedia && entry?.mediaUrl !== undefined ? entry.mediaUrl : null;
+    const hasPreviewMedia = previewFile !== null || previewMediaUrl !== null;
     const withVideo = hasVideoAfterSave(draft, entry);
     // a new video drops the current captions on save unless new ones are picked
     const keepsCurrentCaptions = mode === "edit" && draft.file === null && !draft.removeMedia && !draft.removeCaptions;
     const currentCaptionsUrl = entry?.captionsUrl ?? null;
-    const previewCaptionsUrl = !withVideo ? null : (localCaptionsUrl ?? (keepsCurrentCaptions ? currentCaptionsUrl : null));
+    const previewCaptionsFile = withVideo && draft.captionsProblem === null ? draft.captions : null;
+    const previewCaptionsUrl = withVideo && previewCaptionsFile === null && keepsCurrentCaptions ? currentCaptionsUrl : null;
     const previewMediaKindHint: "image" | "video" | null =
         draft.file !== null ? (draft.file.type.startsWith("video/") ? "video" : "image") : null;
     const previewTitle = draft.title.trim().length > 0 ? draft.title.trim() : "Untitled proposal";
@@ -400,6 +378,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                     description={previewDescription}
                                     status={entry?.status ?? EntryStatus.PendingReview}
                                     mediaUrl={previewMediaUrl}
+                                    mediaFile={previewFile}
                                     mediaKindHint={previewMediaKindHint}
                                     author={previewAuthor}
                                     createdAt={entry?.createdAt}
@@ -408,14 +387,16 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                             </TabsContent>
                             <TabsContent value="detail" className="mt-0">
                                 <div className="bg-card space-y-3 rounded-xl border p-3.5 text-sm">
-                                    {previewMediaUrl !== null && (
+                                    {hasPreviewMedia && (
                                         <div className="overflow-hidden rounded-lg border bg-black/30">
                                             <EntryMedia
                                                 url={previewMediaUrl}
+                                                file={previewFile}
                                                 mediaKindHint={previewMediaKindHint}
                                                 title={previewTitle}
                                                 controls
                                                 captionsUrl={previewCaptionsUrl}
+                                                captionsFile={previewCaptionsFile}
                                                 className="max-h-48 object-contain"
                                             />
                                         </div>

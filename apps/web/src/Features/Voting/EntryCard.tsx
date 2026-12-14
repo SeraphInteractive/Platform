@@ -17,6 +17,8 @@ export interface EntryCardProps {
     readonly description: string | null;
     readonly status: EntryStatus;
     readonly mediaUrl: string | null;
+    /** A file the user just picked, previewed in place of `mediaUrl`. */
+    readonly mediaFile?: File | null;
     readonly mediaKindHint?: "image" | "video" | null;
     readonly author: UserSummaryDto | null;
     readonly createdAt?: string;
@@ -34,6 +36,7 @@ export function EntryCard({
     description,
     status,
     mediaUrl,
+    mediaFile = null,
     mediaKindHint,
     author,
     createdAt,
@@ -55,9 +58,10 @@ export function EntryCard({
             )}
         >
             <div className="bg-muted/40 relative aspect-video w-full overflow-hidden border-b">
-                {mediaUrl !== null ? (
+                {mediaUrl !== null || mediaFile !== null ? (
                     <EntryMedia
                         url={mediaUrl}
+                        file={mediaFile}
                         mediaKindHint={mediaKindHint}
                         title={title}
                         controls={false}
