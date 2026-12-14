@@ -261,6 +261,10 @@
     .md-text ol {
         @apply ml-5 list-decimal space-y-1;
     }
+    .md-text li > ul,
+    .md-text li > ol {
+        @apply mt-1;
+    }
     .md-text blockquote {
         @apply border-primary/40 text-muted-foreground border-l-2 pl-3 break-words [overflow-wrap:anywhere];
     }
@@ -276,13 +280,14 @@
     .md-text hr {
         @apply border-border/70 my-3;
     }
-    /* keep card previews strictly line-clamped even when markdown contains blockquotes or multiple paragraphs */
+    /* keep card previews strictly line-clamped even when markdown contains blockquotes or loose/nested lists */
     .md-text-compact {
         @apply space-y-0;
     }
     .md-text-compact > *,
     .md-text-compact blockquote > *,
-    .md-text-compact li {
+    .md-text-compact li,
+    .md-text-compact li > * {
         @apply m-0 inline;
     }
     .md-text-compact > blockquote {
@@ -294,11 +299,13 @@
     .md-text-compact > hr {
         @apply hidden;
     }
-    .md-text-compact > ul,
-    .md-text-compact > ol {
-        @apply ml-0 list-none;
+    .md-text-compact ul,
+    .md-text-compact ol {
+        @apply ml-0 inline list-none;
     }
     .md-text-compact > * + *::before,
+    .md-text-compact blockquote > * + *::before,
+    .md-text-compact li > * + *::before,
     .md-text-compact li + li::before {
         content: " ";
     }

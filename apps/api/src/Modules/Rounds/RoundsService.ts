@@ -44,6 +44,7 @@ export interface BinaryEntryUpdateInput {
 
 export interface CreateRoundInput {
     readonly title: string;
+    readonly description?: string | null;
     readonly pollType: PollType;
     readonly opensAt: Date | null;
     readonly closesAt: Date | null;
@@ -52,6 +53,7 @@ export interface CreateRoundInput {
 
 export interface UpdateRoundInput {
     readonly title?: string;
+    readonly description?: string | null;
     readonly pollType?: PollType;
     readonly status?: RoundStatus;
     readonly opensAt?: Date | null;
@@ -284,6 +286,7 @@ export class RoundsService {
                 .insert(votingRounds)
                 .values({
                     title: input.title,
+                    description: input.description ?? null,
                     pollType: input.pollType,
                     opensAt: input.opensAt,
                     closesAt: input.closesAt,
@@ -453,6 +456,7 @@ export class RoundsService {
                 .update(votingRounds)
                 .set({
                     ...(input.title === undefined ? {} : { title: input.title }),
+                    ...(input.description === undefined ? {} : { description: input.description }),
                     ...(input.pollType === undefined ? {} : { pollType: input.pollType }),
                     ...(input.status === undefined ? {} : { status: input.status }),
                     opensAt,
@@ -476,6 +480,7 @@ export class RoundsService {
         await this.leaderboardCache.invalidateRound(roundId);
         const metadataChanged =
             before.title !== after.title ||
+            before.description !== after.description ||
             before.pollType !== after.pollType ||
             before.opensAt?.getTime() !== after.opensAt?.getTime() ||
             before.closesAt?.getTime() !== after.closesAt?.getTime();

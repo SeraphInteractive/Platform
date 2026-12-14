@@ -104,6 +104,7 @@ export const roundSchema = z
     .object({
         id: uuidSchema,
         title: z.string(),
+        description: z.string().nullable(),
         status: z.enum(RoundStatus),
         pollType: z.enum(PollType),
         opensAt: timestampSchema.nullable(),

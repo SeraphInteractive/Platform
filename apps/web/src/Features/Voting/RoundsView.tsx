@@ -10,6 +10,7 @@ import { Heading, type HeadingLevel } from "@/Components/Common/Heading";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { Toolbar } from "@/Components/Common/DataList";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
 import { Pagination } from "@/Components/Common/Pagination";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
@@ -319,6 +320,11 @@ function RoundCard({ round, onPreviewEntry, headingLevel }: RoundCardProps): Rea
                             {round.title}
                         </Link>
                     </Heading>
+                    {round.description !== null && round.description.trim().length > 0 && (
+                        <MarkdownText compact disableLinks className="text-muted-foreground text-xs leading-relaxed">
+                            {round.description}
+                        </MarkdownText>
+                    )}
                     <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
                         <Clock className="size-3.5 shrink-0" />
                         <span>
@@ -413,6 +419,11 @@ function OpenRoundStrip({ round, headingLevel }: { readonly round: RoundDto; rea
                         {round.title}
                     </Link>
                 </Heading>
+                {round.description !== null && round.description.trim().length > 0 && (
+                    <MarkdownText compact disableLinks className="text-muted-foreground text-xs leading-relaxed">
+                        {round.description}
+                    </MarkdownText>
+                )}
             </div>
             <Button asChild size="sm" className="w-full shrink-0 justify-between font-medium sm:w-auto sm:gap-2 group/btn">
                 <Link href={`/voting/${round.id}` as Route}>

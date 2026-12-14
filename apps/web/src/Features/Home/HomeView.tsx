@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { StatTile } from "@/Components/Common/StatTile";
 import { RoundStatusBadge, ShotStatusBadge } from "@/Components/Common/StatusBadge";
 import { Button } from "@/Components/Ui/button";
@@ -216,6 +217,11 @@ function RoundPreviewTile({
                     <span className="text-muted-foreground truncate font-mono text-[10px]">{pollTypeLabels[round.pollType]}</span>
                 </div>
                 <h3 className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{round.title}</h3>
+                {round.description !== null && round.description.trim().length > 0 && (
+                    <MarkdownText compact disableLinks className="text-muted-foreground line-clamp-2 text-xs leading-snug">
+                        {round.description}
+                    </MarkdownText>
+                )}
             </div>
             <div className="text-muted-foreground border-t border-border/60 pt-2.5 text-[11px]">{roundScheduleNode(round)}</div>
         </Link>
