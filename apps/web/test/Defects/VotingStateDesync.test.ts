@@ -1,6 +1,6 @@
 import { EntryStatus, Role, type EntryDto, type UserDto } from "@platform/contracts";
 import { describe, expect, it } from "vitest";
-import { hasSubmittedEntry, isEligible } from "@/Features/Voting/UseApprovedEntries";
+import { hasSubmittedEntry, isEligible, submittedEntryCountForRound } from "@/Features/Voting/UseApprovedEntries";
 
 function mockUser(id: string, role: Role): UserDto {
     return {
@@ -79,5 +79,16 @@ describe("b19 reproducer: voting state desync and duplicate submission trap", ()
         // evaluate submission status using hasSubmittedEntry helper
         const hasAlreadySubmitted = hasSubmittedEntry(member, roundId, approvedEntries, [userPendingEntry]);
         expect(hasAlreadySubmitted).toBe(true);
+    });
+
+    it("counts unique admin submissions without blocking them and lets rejected users resubmit", () => {
+        const entry1 = mockEntry("5d208b4b-e013-4244-86a2-077de8803358", roundId, admin.id, EntryStatus.PendingReview);
+        const entry2 = mockEntry("5d208b4b-e013-4244-86a2-077de8803359", roundId, admin.id, EntryStatus.Approved);
+        expect(submittedEntryCountForRound(admin, roundId, [entry2], [entry1, entry2])).toBe(2);
+        expect(hasSubmittedEntry(admin, roundId, [entry2], [entry1, entry2])).toBe(false);
+
+        const rejected = mockEntry("5d208b4b-e013-4244-86a2-077de8803360", roundId, member.id, EntryStatus.Rejected);
+        expect(submittedEntryCountForRound(member, roundId, [], [rejected])).toBe(0);
+        expect(hasSubmittedEntry(member, roundId, [], [rejected])).toBe(false);
     });
 });

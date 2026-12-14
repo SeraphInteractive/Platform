@@ -652,6 +652,64 @@ describe("voting rounds", () => {
         expect(adminSecond.statusCode).toBe(201);
     });
 
+    it("serializes concurrent non-admin submissions and lets rejected authors resubmit when reopened", async () => {
+        const roundId = await createRound(PollType.RankedChoice);
+        await setRoundStatus(roundId, RoundStatus.Open);
+        const racer = await context.createUser(Role.Voter);
+
+        const [resA, resB] = await Promise.all([
+            context.application.inject({
+                method: "POST",
+                url: `/api/v1/rounds/${roundId}/entries`,
+                headers: racer.headers,
+                payload: { title: "Race Entry A" }
+            }),
+            context.application.inject({
+                method: "POST",
+                url: `/api/v1/rounds/${roundId}/entries`,
+                headers: racer.headers,
+                payload: { title: "Race Entry B" }
+            })
+        ]);
+        expect([resA.statusCode, resB.statusCode].sort()).toEqual([201, 409]);
+
+        const createdId = (resA.statusCode === 201 ? json<Envelope<{ id: string }>>(resA) : json<Envelope<{ id: string }>>(resB)).data.id;
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+
+        const reject = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${createdId}/status`,
+            headers: supervisor.headers,
+            payload: { status: EntryStatus.Rejected }
+        });
+        expect(reject.statusCode).toBe(200);
+
+        // admin reopens submissions so the rejected voter can pitch once more
+        const reopen = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}`,
+            headers: admin.headers,
+            payload: { status: RoundStatus.Open }
+        });
+        expect(reopen.statusCode).toBe(200);
+
+        const retry = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/rounds/${roundId}/entries`,
+            headers: racer.headers,
+            payload: { title: "Retry Entry" }
+        });
+        expect(retry.statusCode).toBe(201);
+
+        // admin can still seed all 5 ballot slots for quick dev round testing
+        for (let i = 1; i <= 5; i++) {
+            const extraId = await addEntry(roundId, admin, `Admin Seed ${i}`);
+            await context.database.update(entries).set({ status: EntryStatus.Approved }).where(eq(entries.id, extraId));
+        }
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(200);
+    });
+
     it("includes author username and Discord avatar URL across entry create, list, update, and status endpoints", async () => {
         const roundId = await createRound(PollType.RankedChoice);
         await setRoundStatus(roundId, RoundStatus.Open);

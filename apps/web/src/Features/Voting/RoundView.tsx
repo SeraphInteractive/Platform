@@ -32,7 +32,7 @@ import { EntryCard } from "./EntryCard";
 import { EntryMedia } from "./EntryMedia";
 import { Standings } from "./Standings";
 import { SubmitEntryDialog } from "./SubmitEntryDialog";
-import { hasSubmittedEntry, useApprovedEntries } from "./UseApprovedEntries";
+import { hasSubmittedEntry, submittedEntryCountForRound, useApprovedEntries } from "./UseApprovedEntries";
 
 export function EntryDetailDialog({
     entry,
@@ -294,6 +294,8 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
         setSelectedEntryId(entryId);
     };
 
+    const isAdmin = hasAtLeast(user, Role.Admin);
+    const mySubmittedCount = submittedEntryCountForRound(user, round.id, entries.data, myEntries.data);
     const hasAlreadySubmitted = hasSubmittedEntry(user, round.id, entries.data, myEntries.data);
 
     return (
@@ -332,7 +334,14 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                             <Link href="/profile">Edit on Profile</Link>
                         </Button>
                     ) : user?.isVerified ? (
-                        <SubmitEntryDialog round={round} />
+                        <div className="flex flex-wrap items-center gap-2">
+                            {isAdmin && mySubmittedCount > 0 && (
+                                <Button asChild size="sm" variant="outline">
+                                    <Link href="/profile">Your entries ({mySubmittedCount})</Link>
+                                </Button>
+                            )}
+                            <SubmitEntryDialog round={round} />
+                        </div>
                     ) : (
                         <Button asChild size="sm" variant="outline">
                             <Link href="/verify">Verify to propose</Link>
