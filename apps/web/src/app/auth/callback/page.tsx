@@ -76,12 +76,14 @@ export default function AuthCallbackPage(): ReactNode {
     if (failure === null) {
         return (
             <div className="flex min-h-[50vh] items-center justify-center py-20">
+                <h1 className="sr-only">Signing in</h1>
                 <StairwayLoader size="md" label="Signing you in..." />
             </div>
         );
     }
     return (
         <div className="mx-auto max-w-md py-16">
+            <h1 className="sr-only">Sign-in failed</h1>
             <Alert variant="destructive">
                 <AlertTitle>Sign-in failed</AlertTitle>
                 <AlertDescription className="flex flex-col items-start gap-3">

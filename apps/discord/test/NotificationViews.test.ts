@@ -744,6 +744,7 @@ describe("optional video links", () => {
                         reviewer: null,
                         reviewedAt: null,
                         videoUrl: null,
+                        captionsUrl: null,
                         blendUrl: "https://storage.example/shot.blend",
                         vaultUrl: null,
                         aiFlags: [],

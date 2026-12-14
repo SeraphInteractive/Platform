@@ -12,7 +12,8 @@ interface ErrorPageProps {
 export default function ErrorPage({ error, reset }: ErrorPageProps): ReactNode {
     return (
         <div className="flex flex-col items-center gap-4 py-20 text-center">
-            <StairwayLoader size="md" />
+            <title>Error · Project Stairway</title>
+            <StairwayLoader size="md" decorative />
             <p className="text-muted-foreground font-mono text-xs tracking-wider uppercase">500</p>
             <h1 className="text-xl font-semibold">This page hit an unexpected error</h1>
             <p className="text-muted-foreground max-w-sm text-sm">

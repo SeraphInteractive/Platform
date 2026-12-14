@@ -17,7 +17,7 @@ export const metadata: Metadata = {
         "A Minecraft-inspired animated film made by its community. Vote on the story, claim production tasks and follow the roadmap.",
     robots: { index: false, follow: false },
     icons: {
-        icon: "/branding/logo.png",
+        icon: "/branding/logo.svg",
         apple: "/branding/logo.png"
     }
 };

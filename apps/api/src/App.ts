@@ -171,6 +171,7 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             "video/mp4",
             "video/webm",
             "video/quicktime",
+            "text/vtt",
             "application/x-blender"
         ],
         { parseAs: "buffer", bodyLimit: configuration.storage.mediaMaxBytes },

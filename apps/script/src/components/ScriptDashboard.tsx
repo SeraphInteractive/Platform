@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useId, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -27,8 +27,14 @@ import {
     UserPlus,
     LogOut,
     LayoutDashboard,
-    ArrowLeft
+    ArrowLeft,
+    ArrowUp,
+    ArrowDown,
+    type LucideIcon
 } from "lucide-react";
+import { Dialog, useConfirm } from "@/components/Dialog";
+import { useMenuKeyboard } from "@/hooks/useMenuKeyboard";
+import { announce } from "@/lib/a11y";
 import { useStudioAuth } from "@/components/AccessGuard";
 import { InviteUserModal } from "@/components/InviteUserModal";
 import { ScriptApiClient } from "@/lib/ScriptApiClient";
@@ -73,6 +79,7 @@ export function ScriptDashboard() {
 
     // user profile menu & invite modal states
     const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+    const profileTriggerRef = useRef<HTMLButtonElement>(null);
     const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
     const [copiedId, setCopiedId] = useState(false);
 
@@ -103,6 +110,26 @@ export function ScriptDashboard() {
     const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
     const [renamingScript, setRenamingScript] = useState<ScriptDocument | null>(null);
     const [renameValue, setRenameValue] = useState("");
+
+    const { confirm, confirmDialog } = useConfirm();
+    const createTitleId = useId();
+    const createShelfTitleId = useId();
+    const renameShelfTitleId = useId();
+    const moveTitleId = useId();
+    const renameScriptTitleId = useId();
+    const fieldId = useId();
+
+    // the sidebar starts closed on narrow screens so the script list has room (reflow)
+    useEffect(() => {
+        if (window.matchMedia("(max-width: 767px)").matches) setIsSidebarOpen(false);
+    }, []);
+
+    const isNarrowScreen = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+
+    const selectFilter = (filterId: string) => {
+        setActiveFilterId(filterId);
+        if (isNarrowScreen()) setIsSidebarOpen(false);
+    };
 
     const refreshData = async () => {
         try {
@@ -246,17 +273,27 @@ export function ScriptDashboard() {
         }
         await refreshData();
         setMenuOpenId(null);
+        announce("Screenplay duplicated");
     };
 
-    const handleDeleteScript = async (id: string) => {
+    const handleDeleteScript = async (script: ScriptDocument) => {
         if (!isAdmin) return;
+        setMenuOpenId(null);
+        const ok = await confirm({
+            title: "Delete screenplay?",
+            message: `"${script.title}" will be deleted for everyone who has access to it. This cannot be undone.`,
+            confirmLabel: "Delete screenplay",
+            destructive: true
+        });
+        if (!ok) return;
+        const id = script.id;
         try {
             await ScriptApiClient.deleteScript(id);
         } catch {
             deleteScript(id);
         }
         await refreshData();
-        setMenuOpenId(null);
+        announce(`"${script.title}" deleted`);
     };
 
     const handleSaveRenameScript = async (e: React.FormEvent) => {
@@ -302,12 +339,25 @@ export function ScriptDashboard() {
         setRenamingShelf(null);
     };
 
-    const handleDeleteShelf = async (shelfId: string, e?: React.MouseEvent) => {
+    const handleDeleteShelf = async (shelf: Shelf, e?: React.MouseEvent) => {
         if (e) {
             e.stopPropagation();
             e.preventDefault();
         }
         if (!isAdmin) return;
+        setShelfMenuOpenId(null);
+        const count = shelfCountMap[shelf.id] || 0;
+        const ok = await confirm({
+            title: "Delete shelf?",
+            message:
+                count > 0
+                    ? `The shelf "${shelf.name}" will be deleted. Its ${count} ${count === 1 ? "screenplay moves" : "screenplays move"} to Unfiled.`
+                    : `The shelf "${shelf.name}" will be deleted.`,
+            confirmLabel: "Delete shelf",
+            destructive: true
+        });
+        if (!ok) return;
+        const shelfId = shelf.id;
         try {
             await ScriptApiClient.deleteShelf(shelfId);
         } catch {
@@ -317,7 +367,7 @@ export function ScriptDashboard() {
             setActiveFilterId("all");
         }
         await refreshData();
-        setShelfMenuOpenId(null);
+        announce(`Shelf "${shelf.name}" deleted`);
     };
 
     const handleExportScriptFdx = (script: ScriptDocument) => {
@@ -539,6 +589,201 @@ export function ScriptDashboard() {
         });
     };
 
+    // keyboard and single-pointer alternative to dragging a script within its shelf
+    const handleReorderScript = (script: ScriptDocument, list: ScriptDocument[], index: number, direction: -1 | 1) => {
+        if (!isAdmin) return;
+        const neighbor = list[index + direction];
+        setMenuOpenId(null);
+        if (!neighbor) return;
+        const shelfId = script.shelfId ?? null;
+        if (direction === -1) {
+            moveScriptBefore(script.id, neighbor.id, shelfId);
+        } else {
+            moveScriptAfter(script.id, neighbor.id, shelfId);
+        }
+        setScripts((prev) => {
+            const without = prev.filter((s) => s.id !== script.id);
+            const targetIdx = without.findIndex((s) => s.id === neighbor.id);
+            if (targetIdx === -1) return prev;
+            without.splice(direction === -1 ? targetIdx : targetIdx + 1, 0, script);
+            return without;
+        });
+        announce(`"${script.title}" moved ${direction === -1 ? "up" : "down"}, position ${index + direction + 1} of ${list.length}`);
+    };
+
+    const scriptHref = (id: string) => `/editor?id=${encodeURIComponent(id)}`;
+
+    // the title is a real link stretched over the whole card, so cards open with the keyboard and support
+    // open-in-new-tab, while the card itself stays draggable for pointer users
+    const renderScriptLink = (script: ScriptDocument, className: string) => (
+        <Link
+            href={scriptHref(script.id)}
+            draggable={false}
+            onClick={(e) => {
+                if (isDraggingRef.current) e.preventDefault();
+            }}
+            className={`outline-none after:absolute after:inset-0 after:rounded-[inherit] after:content-[''] ${className}`}
+        >
+            {script.title}
+        </Link>
+    );
+
+    const renderScriptMenu = (script: ScriptDocument, list: ScriptDocument[], index: number) => (
+        <DashboardMenu
+            label={`Actions for ${script.title}`}
+            open={menuOpenId === script.id}
+            onOpenChange={(open) => {
+                setMenuOpenId(open ? script.id : null);
+                if (open) {
+                    setShelfMenuOpenId(null);
+                    setIsProfileMenuOpen(false);
+                }
+            }}
+        >
+            <DashboardMenuItem icon={ArrowUpRight} href={scriptHref(script.id)}>
+                Open
+            </DashboardMenuItem>
+            {isAdmin && (
+                <>
+                    {index > 0 && (
+                        <DashboardMenuItem icon={ArrowUp} onSelect={() => handleReorderScript(script, list, index, -1)}>
+                            Move up
+                        </DashboardMenuItem>
+                    )}
+                    {index < list.length - 1 && (
+                        <DashboardMenuItem icon={ArrowDown} onSelect={() => handleReorderScript(script, list, index, 1)}>
+                            Move down
+                        </DashboardMenuItem>
+                    )}
+                    <DashboardMenuItem
+                        icon={MoveRight}
+                        onSelect={() => {
+                            setMovingScript(script);
+                            setMenuOpenId(null);
+                        }}
+                    >
+                        Move to Shelf...
+                    </DashboardMenuItem>
+                    <DashboardMenuItem
+                        icon={Edit2}
+                        onSelect={() => {
+                            setRenamingScript(script);
+                            setRenameValue(script.title);
+                            setMenuOpenId(null);
+                        }}
+                    >
+                        Rename
+                    </DashboardMenuItem>
+                    <DashboardMenuItem icon={Copy} onSelect={() => void handleDuplicateScript(script.id)}>
+                        Duplicate
+                    </DashboardMenuItem>
+                </>
+            )}
+            <div role="separator" className="border-t border-[#33353a] my-1" />
+            <DashboardMenuItem icon={Download} onSelect={() => handleExportScriptFdx(script)}>
+                Export (.fdx)
+            </DashboardMenuItem>
+            <DashboardMenuItem icon={Download} onSelect={() => handleExportScriptFountain(script)}>
+                Export (.fountain)
+            </DashboardMenuItem>
+            {isAdmin && (
+                <>
+                    <div role="separator" className="border-t border-[#33353a] my-1" />
+                    <DashboardMenuItem icon={Trash2} destructive onSelect={() => void handleDeleteScript(script)}>
+                        Delete
+                    </DashboardMenuItem>
+                </>
+            )}
+        </DashboardMenu>
+    );
+
+    const renderScriptItem = (script: ScriptDocument, shelfId: string | null, list: ScriptDocument[], index: number) => {
+        const isDragging = draggedScriptId === script.id;
+        const isHovered = dragOverScriptId === script.id;
+        const isTargetBefore = isHovered && dragPosition === "before";
+        const isTargetAfter = isHovered && dragPosition === "after";
+        const dragProps = {
+            draggable: isAdmin,
+            onDragStart: (e: React.DragEvent) => handleDragStart(e, script.id),
+            onDragEnd: handleDragEnd,
+            onDragOver: (e: React.DragEvent) => handleScriptDragOver(e, script.id),
+            onDrop: (e: React.DragEvent) => void handleDropOnScript(e, script.id, shelfId)
+        };
+        const focusRing = "has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#4c8aec]";
+
+        if (isGridView) {
+            return (
+                <li
+                    key={script.id}
+                    {...dragProps}
+                    className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-lg transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative ${focusRing} ${
+                        isAdmin ? "cursor-grab active:cursor-grabbing" : ""
+                    } ${
+                        isDragging
+                            ? "opacity-30 border-dashed border-[#4c8aec] scale-[0.98]"
+                            : isHovered
+                              ? "border-[#4c8aec] ring-1 ring-[#4c8aec]"
+                              : "border-[#33353a] hover:border-[#4c8aec]/50"
+                    }`}
+                >
+                    <div>
+                        <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-2 pointer-events-none" aria-hidden="true">
+                                <GripVertical className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                <FileText className="w-4 h-4 text-zinc-400 group-hover:text-[#60a5fa]" />
+                            </div>
+                            <div className="relative z-10">{renderScriptMenu(script, list, index)}</div>
+                        </div>
+                        <h3 className="text-sm font-medium text-zinc-200 group-hover:text-white line-clamp-2">
+                            {renderScriptLink(script, "")}
+                        </h3>
+                    </div>
+
+                    <div className="text-xs text-zinc-400 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
+                        <span>
+                            <span className="sr-only">Edited </span>
+                            {formatTimestamp(script.lastModified)}
+                        </span>
+                    </div>
+                </li>
+            );
+        }
+
+        return (
+            <li
+                key={script.id}
+                {...dragProps}
+                className={`group flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg select-none cursor-pointer transition-all relative ${focusRing} ${
+                    isAdmin ? "cursor-grab active:cursor-grabbing" : ""
+                } ${isDragging ? "opacity-30 border border-dashed border-[#4c8aec] bg-[#4c8aec]/10 scale-[0.99]" : "hover:bg-[#27292c]"} ${
+                    isTargetBefore
+                        ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#2f6fd6] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
+                        : ""
+                } ${
+                    isTargetAfter
+                        ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#2f6fd6] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
+                        : ""
+                }`}
+            >
+                <div className="flex items-center gap-3 min-w-0">
+                    <GripVertical className="w-3.5 h-3.5 text-zinc-400 shrink-0 transition-colors" aria-hidden="true" />
+                    <FileText className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 shrink-0" aria-hidden="true" />
+                    {renderScriptLink(script, "text-sm font-medium text-zinc-200 group-hover:text-white truncate")}
+                </div>
+
+                <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+                    <span className="text-xs font-mono text-zinc-400 flex items-center gap-1.5 pointer-events-none">
+                        <Clock className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                        <span className="sr-only">Edited </span>
+                        <span>{formatTimestamp(script.lastModified)}</span>
+                    </span>
+
+                    <div className="relative z-10">{renderScriptMenu(script, list, index)}</div>
+                </div>
+            </li>
+        );
+    };
+
     return (
         <div className="script-dashboard flex flex-col h-screen bg-[#1a1c1f] text-zinc-200 select-none overflow-hidden font-sans text-sm">
             {/* Top Application Header */}
@@ -546,11 +791,15 @@ export function ScriptDashboard() {
                 <div className="flex items-center gap-3.5">
                     <div className="flex items-center text-zinc-400">
                         <button
+                            type="button"
                             onClick={() => setIsSidebarOpen((prev) => !prev)}
+                            aria-label="Sidebar"
+                            aria-expanded={isSidebarOpen}
+                            aria-controls="dashboard-sidebar"
                             className={`p-1.5 rounded-lg transition-colors ${
                                 isSidebarOpen ? "text-white bg-[#27292c]" : "hover:text-white hover:bg-[#27292c]"
                             }`}
-                            title="Toggle Sidebar"
+                            title={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
                         >
                             <PanelLeft className="w-4 h-4" />
                         </button>
@@ -559,7 +808,7 @@ export function ScriptDashboard() {
                     <div className="h-4 w-px bg-[#33353a]" />
 
                     <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-[#4c8aec]" />
+                        <span className="w-2 h-2 rounded-full bg-[#2f6fd6]" />
                         <span className="font-semibold text-zinc-100 tracking-wide text-sm">Studio</span>
                     </div>
 
@@ -568,7 +817,6 @@ export function ScriptDashboard() {
                     <a
                         href="/studio"
                         className="flex items-center gap-1.5 px-2 py-1 text-xs text-zinc-400 hover:text-white hover:bg-[#27292c] rounded-lg transition-colors"
-                        title="Back to Platform Studio"
                     >
                         <ArrowLeft className="w-3.5 h-3.5" />
                         <span>Platform</span>
@@ -577,9 +825,14 @@ export function ScriptDashboard() {
 
                 <div className="flex items-center gap-2.5">
                     <button
-                        onClick={refreshData}
+                        type="button"
+                        onClick={() => {
+                            void refreshData();
+                            announce("Refreshing scripts");
+                        }}
+                        aria-label="Refresh scripts"
                         className="p-1.5 text-zinc-400 hover:text-zinc-200 hover:bg-[#27292c] rounded-lg transition-colors"
-                        title="Refresh"
+                        title="Refresh scripts"
                     >
                         <RotateCcw className="w-4 h-4" />
                     </button>
@@ -593,8 +846,8 @@ export function ScriptDashboard() {
                         disabled={!isAdmin}
                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shadow-xs ${
                             isAdmin
-                                ? "bg-[#4c8aec] hover:bg-[#3b7be0] text-white"
-                                : "bg-[#25272c] text-zinc-500 cursor-not-allowed border border-[#33353a]"
+                                ? "bg-[#2f6fd6] hover:bg-[#2a68d0] text-white"
+                                : "bg-[#25272c] text-zinc-600 cursor-not-allowed border border-[#33353a]"
                         }`}
                         title={isAdmin ? "Create Screenplay" : "Creating screenplays requires an administrator role."}
                     >
@@ -608,12 +861,28 @@ export function ScriptDashboard() {
             <div className="flex flex-1 overflow-hidden">
                 {/* Minimalist Left Navigation */}
                 {isSidebarOpen && (
-                    <aside className="w-60 bg-[#16171a] border-r border-[#33353a] flex flex-col justify-between shrink-0 p-3">
+                    <aside
+                        id="dashboard-sidebar"
+                        aria-label="Library"
+                        className="w-60 bg-[#16171a] border-r border-[#33353a] flex flex-col justify-between shrink-0 p-3"
+                    >
                         <div className="space-y-3">
                             {/* User Profile - seamless, unboxed */}
-                            <div className="relative">
+                            <div
+                                className="relative"
+                                onKeyDown={(e) => {
+                                    if (e.key === "Escape" && isProfileMenuOpen) {
+                                        e.preventDefault();
+                                        setIsProfileMenuOpen(false);
+                                        profileTriggerRef.current?.focus();
+                                    }
+                                }}
+                            >
                                 <button
+                                    ref={profileTriggerRef}
                                     type="button"
+                                    aria-expanded={isProfileMenuOpen}
+                                    aria-controls="dashboard-profile-panel"
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         setIsProfileMenuOpen((prev) => !prev);
@@ -632,7 +901,7 @@ export function ScriptDashboard() {
                                             <div className="text-sm font-medium text-zinc-200 group-hover:text-white truncate">
                                                 {user?.globalName || user?.username || "Studio"}
                                             </div>
-                                            <div className="text-[11px] text-zinc-500 capitalize">
+                                            <div className="text-[11px] text-zinc-400 capitalize">
                                                 {user?.role === "super_admin"
                                                     ? "Super Admin"
                                                     : user?.role === "admin"
@@ -644,7 +913,7 @@ export function ScriptDashboard() {
                                         </div>
                                     </div>
                                     <ChevronDown
-                                        className={`w-3.5 h-3.5 text-zinc-500 group-hover:text-zinc-300 transition-transform ${
+                                        className={`w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-300 transition-transform ${
                                             isProfileMenuOpen ? "rotate-180" : ""
                                         }`}
                                     />
@@ -653,12 +922,13 @@ export function ScriptDashboard() {
                                 {/* Profile Dropdown Menu */}
                                 {isProfileMenuOpen && (
                                     <div
+                                        id="dashboard-profile-panel"
                                         onClick={(e) => e.stopPropagation()}
                                         className="absolute left-0 top-full mt-1.5 w-60 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl p-1.5 z-50 text-xs animate-in fade-in slide-in-from-top-1 select-none"
                                     >
                                         <div className="px-2.5 py-2 border-b border-[#33353a]">
                                             <div className="font-semibold text-zinc-100 truncate">{user?.globalName || user?.username}</div>
-                                            <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono mt-0.5">
+                                            <div className="flex items-center justify-between text-[11px] text-zinc-400 font-mono mt-0.5">
                                                 <span className="truncate">ID: {user?.discordId || user?.id}</span>
                                                 <button
                                                     type="button"
@@ -667,10 +937,12 @@ export function ScriptDashboard() {
                                                         if (idToCopy) {
                                                             navigator.clipboard.writeText(idToCopy);
                                                             setCopiedId(true);
+                                                            announce("ID copied");
                                                             setTimeout(() => setCopiedId(false), 2000);
                                                         }
                                                     }}
-                                                    className="text-[10px] text-[#60a5fa] hover:text-[#93c5fd] ml-1 shrink-0"
+                                                    aria-label={copiedId ? "ID copied" : "Copy ID"}
+                                                    className="text-[11px] text-[#60a5fa] hover:text-[#93c5fd] ml-1 shrink-0 min-h-6 px-1.5"
                                                 >
                                                     {copiedId ? "Copied" : "Copy"}
                                                 </button>
@@ -715,8 +987,10 @@ export function ScriptDashboard() {
                             </div>
 
                             {/* Primary Navigation Links (Matching Arc Studio media_1791875444451.png) */}
-                            <nav className="space-y-1">
+                            <nav aria-label="Script filters" className="space-y-1">
                                 <button
+                                    type="button"
+                                    aria-current={activeFilterId === "all" ? "page" : undefined}
                                     onClick={() => setActiveFilterId("all")}
                                     className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                                         activeFilterId === "all"
@@ -740,8 +1014,7 @@ export function ScriptDashboard() {
                                         }
                                     }}
                                     onDrop={(e) => handleDropOnShelfContainer(e, null)}
-                                    onClick={() => setActiveFilterId("unfiled")}
-                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors group cursor-pointer ${
+                                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors group ${
                                         activeFilterId === "unfiled"
                                             ? "bg-[#27292c] text-white"
                                             : dragOverShelfId === "unfiled"
@@ -749,11 +1022,18 @@ export function ScriptDashboard() {
                                               : "text-zinc-400 hover:text-zinc-200 hover:bg-[#27292c]"
                                     }`}
                                 >
-                                    <div className="flex items-center gap-2.5 flex-1 text-left pointer-events-none">
+                                    <button
+                                        type="button"
+                                        aria-current={activeFilterId === "unfiled" ? "page" : undefined}
+                                        onClick={() => setActiveFilterId("unfiled")}
+                                        className="flex items-center gap-2.5 flex-1 text-left min-h-6"
+                                    >
                                         <FileText className="w-4 h-4 text-zinc-400" />
                                         <span>Scripts</span>
-                                    </div>
+                                    </button>
                                     <button
+                                        type="button"
+                                        aria-label="New screenplay"
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             if (!isAdmin) return;
@@ -763,7 +1043,7 @@ export function ScriptDashboard() {
                                         disabled={!isAdmin}
                                         className={`p-1 rounded transition-colors ${
                                             isAdmin
-                                                ? "text-zinc-500 hover:text-white hover:bg-[#33353a]"
+                                                ? "text-zinc-400 hover:text-white hover:bg-[#33353a]"
                                                 : "text-zinc-600 cursor-not-allowed"
                                         }`}
                                         title={isAdmin ? "New Screenplay" : "Creating screenplays requires an administrator role."}
@@ -778,8 +1058,10 @@ export function ScriptDashboard() {
                             {/* Custom Shelves List in Sidebar with Drop Targets */}
                             <div>
                                 <div className="flex items-center justify-between px-2.5 mb-2 text-xs text-zinc-400">
-                                    <span className="font-semibold uppercase tracking-wider text-zinc-500">Shelves</span>
+                                    <span className="font-semibold uppercase tracking-wider text-zinc-400">Shelves</span>
                                     <button
+                                        type="button"
+                                        aria-label="Create shelf"
                                         onClick={() => {
                                             if (!isAdmin) return;
                                             setIsCreateShelfOpen(true);
@@ -803,7 +1085,6 @@ export function ScriptDashboard() {
                                         return (
                                             <div
                                                 key={shelf.id}
-                                                onClick={() => setActiveFilterId(shelf.id)}
                                                 onDragOver={(e) => handleShelfDragOver(e, shelf.id)}
                                                 onDragLeave={(e) => {
                                                     if (!e.currentTarget.contains(e.relatedTarget as Node)) {
@@ -811,7 +1092,7 @@ export function ScriptDashboard() {
                                                     }
                                                 }}
                                                 onDrop={(e) => handleDropOnShelfContainer(e, shelf.id)}
-                                                className={`w-full group flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-all ${
+                                                className={`w-full group flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-all ${
                                                     activeFilterId === shelf.id
                                                         ? "bg-[#27292c] text-white"
                                                         : isDropHover
@@ -819,34 +1100,47 @@ export function ScriptDashboard() {
                                                           : "text-zinc-400 hover:text-zinc-200 hover:bg-[#27292c]"
                                                 }`}
                                             >
-                                                <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2 pointer-events-none">
+                                                <button
+                                                    type="button"
+                                                    aria-current={activeFilterId === shelf.id ? "page" : undefined}
+                                                    onClick={() => setActiveFilterId(shelf.id)}
+                                                    className="flex items-center gap-2.5 min-w-0 flex-1 mr-2 min-h-6 text-left"
+                                                >
                                                     <Bookmark className="w-4 h-4 text-[#60a5fa] shrink-0" />
                                                     <span className="truncate">{shelf.name}</span>
-                                                </div>
+                                                    <span className="sr-only">, {shelfCountMap[shelf.id] || 0} scripts</span>
+                                                </button>
 
                                                 <div className="flex items-center gap-1.5 shrink-0">
-                                                    <span className="text-[11px] font-mono text-zinc-400 bg-[#212326] px-1.5 py-0.5 rounded border border-[#33353a]/60 group-hover:bg-[#1a1c1f] transition-colors pointer-events-none">
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="text-[11px] font-mono text-zinc-400 bg-[#212326] px-1.5 py-0.5 rounded border border-[#33353a]/60 group-hover:bg-[#1a1c1f] transition-colors pointer-events-none"
+                                                    >
                                                         {shelfCountMap[shelf.id] || 0}
                                                     </span>
 
                                                     <div
                                                         onClick={(e) => e.stopPropagation()}
-                                                        className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity pointer-events-auto"
+                                                        className={`${isAdmin ? "flex" : "hidden"} opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 items-center gap-1 transition-opacity pointer-events-auto`}
                                                     >
                                                         <button
+                                                            type="button"
+                                                            aria-label={`Rename shelf ${shelf.name}`}
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
                                                                 setRenamingShelf(shelf);
                                                                 setRenameShelfValue(shelf.name);
                                                             }}
-                                                            className="p-0.5 text-zinc-500 hover:text-zinc-200"
+                                                            className="inline-flex size-6 items-center justify-center rounded text-zinc-400 hover:text-zinc-200"
                                                             title="Rename shelf"
                                                         >
                                                             <Edit2 className="w-3.5 h-3.5" />
                                                         </button>
                                                         <button
-                                                            onClick={(e) => handleDeleteShelf(shelf.id, e)}
-                                                            className="p-0.5 text-zinc-500 hover:text-red-400"
+                                                            type="button"
+                                                            aria-label={`Delete shelf ${shelf.name}`}
+                                                            onClick={(e) => void handleDeleteShelf(shelf, e)}
+                                                            className="inline-flex size-6 items-center justify-center rounded text-zinc-400 hover:text-red-400"
                                                             title="Delete shelf"
                                                         >
                                                             <Trash2 className="w-3.5 h-3.5" />
@@ -874,7 +1168,7 @@ export function ScriptDashboard() {
                 )}
 
                 {/* Center Main Stage */}
-                <main className="flex-1 bg-[#1a1c1f] overflow-y-auto px-8 py-6 space-y-6">
+                <main id="main" tabIndex={-1} className="flex-1 bg-[#1a1c1f] overflow-y-auto px-4 py-6 space-y-6 outline-none sm:px-8">
                     <div className="max-w-5xl w-full mx-auto space-y-6">
                         {/* Header Row: Title & Actions */}
                         <div className="flex items-center justify-between">
@@ -893,6 +1187,9 @@ export function ScriptDashboard() {
 
                                 <div className="flex items-center gap-1 text-zinc-400 bg-[#212326] p-0.5 rounded-lg border border-[#33353a]">
                                     <button
+                                        type="button"
+                                        aria-label="List view"
+                                        aria-pressed={!isGridView}
                                         onClick={() => setIsGridView(false)}
                                         className={`p-1.5 rounded-md transition-colors ${
                                             !isGridView ? "text-white bg-[#27292c]" : "hover:text-zinc-200"
@@ -902,6 +1199,9 @@ export function ScriptDashboard() {
                                         <List className="w-3.5 h-3.5" />
                                     </button>
                                     <button
+                                        type="button"
+                                        aria-label="Grid view"
+                                        aria-pressed={isGridView}
                                         onClick={() => setIsGridView(true)}
                                         className={`p-1.5 rounded-md transition-colors ${
                                             isGridView ? "text-white bg-[#27292c]" : "hover:text-zinc-200"
@@ -915,17 +1215,26 @@ export function ScriptDashboard() {
                         </div>
 
                         {/* Arc Studio Full-Width Pill Search */}
-                        <div className="w-full flex items-center gap-3.5 px-4.5 py-2.5 bg-[#212326] border border-[#33353a] rounded-full focus-within:border-[#4c8aec] focus-within:ring-1 focus-within:ring-[#4c8aec]/30 transition-all">
+                        <div
+                            role="search"
+                            className="w-full flex items-center gap-3.5 px-4.5 py-2.5 bg-[#212326] border border-[#33353a] rounded-full focus-within:border-[#4c8aec] focus-within:ring-2 focus-within:ring-[#4c8aec] transition-all"
+                        >
                             <Search className="w-4 h-4 text-zinc-400 shrink-0" />
                             <input
-                                type="text"
+                                type="search"
+                                aria-label="Search scripts"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search scripts..."
-                                className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none"
+                                className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec]"
                             />
                             {searchQuery && (
-                                <button onClick={() => setSearchQuery("")} className="p-0.5 text-zinc-400 hover:text-zinc-200 rounded-full">
+                                <button
+                                    type="button"
+                                    aria-label="Clear search"
+                                    onClick={() => setSearchQuery("")}
+                                    className="inline-flex size-6 items-center justify-center text-zinc-400 hover:text-zinc-200 rounded-full"
+                                >
                                     <X className="w-3.5 h-3.5" />
                                 </button>
                             )}
@@ -940,7 +1249,7 @@ export function ScriptDashboard() {
                                     <h3 className="text-base font-semibold text-zinc-200">
                                         {isAdmin ? "No screenplays yet" : "No screenplays available"}
                                     </h3>
-                                    <p className="text-xs text-zinc-500 max-w-sm">
+                                    <p className="text-xs text-zinc-400 max-w-sm">
                                         {isAdmin
                                             ? "Create your first screenplay or shelf to get started with Screenplay Studio."
                                             : "You do not have access to any screenplays yet. Once an administrator invites you, they will appear here."}
@@ -953,7 +1262,7 @@ export function ScriptDashboard() {
                                                 setTargetShelfIdForCreate("");
                                                 setIsCreateOpen(true);
                                             }}
-                                            className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shadow-xs"
+                                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shadow-xs"
                                         >
                                             <Plus className="w-3.5 h-3.5" />
                                             <span>Create Screenplay</span>
@@ -974,18 +1283,17 @@ export function ScriptDashboard() {
                                 {!searchQuery.trim() && recentlyEditedScripts.length > 0 && (
                                     <section className="space-y-3">
                                         <h2 className="text-sm font-semibold text-zinc-200">Recently edited</h2>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+                                        <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
                                             {recentlyEditedScripts.map((script) => {
                                                 const isDragging = draggedScriptId === script.id;
 
                                                 return (
-                                                    <div
+                                                    <li
                                                         key={`recent-${script.id}`}
                                                         draggable={isAdmin}
                                                         onDragStart={(e) => handleDragStart(e, script.id)}
                                                         onDragEnd={handleDragEnd}
-                                                        onClick={() => handleOpenScript(script.id)}
-                                                        className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-xl transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative shadow-xs ${
+                                                        className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-xl transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative shadow-xs has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#4c8aec] ${
                                                             isAdmin ? "cursor-grab active:cursor-grabbing" : ""
                                                         } ${
                                                             isDragging
@@ -995,24 +1303,28 @@ export function ScriptDashboard() {
                                                     >
                                                         <div>
                                                             <div className="flex items-center justify-between mb-2 pointer-events-none">
-                                                                <FileText className="w-4 h-4 text-[#60a5fa]" />
+                                                                <FileText className="w-4 h-4 text-[#60a5fa]" aria-hidden="true" />
                                                                 {script.shelfId && shelfMap.has(script.shelfId) && (
                                                                     <span className="text-[10px] text-zinc-400 bg-[#27292c] px-2 py-0.5 rounded-full border border-[#33353a] truncate max-w-[100px]">
+                                                                        <span className="sr-only">Shelf: </span>
                                                                         {shelfMap.get(script.shelfId)}
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <h3 className="text-sm font-medium text-zinc-100 group-hover:text-white line-clamp-2 pointer-events-none">
-                                                                {script.title}
+                                                            <h3 className="text-sm font-medium text-zinc-100 group-hover:text-white line-clamp-2">
+                                                                {renderScriptLink(script, "")}
                                                             </h3>
                                                         </div>
-                                                        <div className="text-xs text-zinc-500 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
-                                                            <span>{formatTimestamp(script.lastModified)}</span>
+                                                        <div className="text-xs text-zinc-400 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
+                                                            <span>
+                                                                <span className="sr-only">Edited </span>
+                                                                {formatTimestamp(script.lastModified)}
+                                                            </span>
                                                         </div>
-                                                    </div>
+                                                    </li>
                                                 );
                                             })}
-                                        </div>
+                                        </ul>
                                     </section>
                                 )}
 
@@ -1039,67 +1351,66 @@ export function ScriptDashboard() {
                                                 }`}
                                             >
                                                 {/* Shelf Header */}
-                                                <div className="flex items-center justify-between pb-2.5 border-b border-[#33353a]">
-                                                    <div className="flex items-center gap-3">
-                                                        <Bookmark className="w-4 h-4 text-[#60a5fa]" />
-                                                        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-100">
+                                                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#33353a]">
+                                                    <div className="flex items-center gap-3 min-w-0">
+                                                        <Bookmark className="w-4 h-4 text-[#60a5fa] shrink-0" aria-hidden="true" />
+                                                        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-100 truncate">
                                                             {shelf.name}
                                                         </h2>
                                                         {shelfScripts.length > 0 && (
                                                             <span className="text-xs font-mono text-zinc-400 px-2.5 py-0.5 rounded-full bg-[#27292c] border border-[#33353a]">
                                                                 {shelfScripts.length}
+                                                                <span className="sr-only"> screenplays</span>
                                                             </span>
                                                         )}
                                                     </div>
 
                                                     <div className="flex items-center gap-2.5">
-                                                        <button
-                                                            onClick={() => openCreateForShelf(shelf.id)}
-                                                            className="text-xs text-[#60a5fa] hover:text-white px-2.5 py-1 rounded-lg hover:bg-[#27292c] transition-colors flex items-center gap-1.5 font-medium"
-                                                            title="Add script to this shelf"
-                                                        >
-                                                            <Plus className="w-3.5 h-3.5" />
-                                                            <span>Add Script</span>
-                                                        </button>
-
-                                                        <div className="relative">
+                                                        {isAdmin && (
                                                             <button
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setShelfMenuOpenId(shelfMenuOpenId === shelf.id ? null : shelf.id);
-                                                                }}
-                                                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg transition-colors"
+                                                                type="button"
+                                                                onClick={() => openCreateForShelf(shelf.id)}
+                                                                aria-label={`Add script to ${shelf.name}`}
+                                                                className="text-xs text-[#60a5fa] hover:text-white min-h-6 px-2.5 py-1 rounded-lg hover:bg-[#27292c] transition-colors flex items-center gap-1.5 font-medium"
+                                                                title="Add script to this shelf"
                                                             >
-                                                                <MoreHorizontal className="w-4 h-4" />
+                                                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                <span className="max-sm:sr-only">Add Script</span>
                                                             </button>
+                                                        )}
 
-                                                            {shelfMenuOpenId === shelf.id && (
-                                                                <div
-                                                                    onClick={(e) => e.stopPropagation()}
-                                                                    className="absolute right-0 top-full mt-1 w-36 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl py-1 z-50 text-xs"
+                                                        {isAdmin && (
+                                                            <DashboardMenu
+                                                                label={`Actions for shelf ${shelf.name}`}
+                                                                open={shelfMenuOpenId === shelf.id}
+                                                                onOpenChange={(open) => {
+                                                                    setShelfMenuOpenId(open ? shelf.id : null);
+                                                                    if (open) {
+                                                                        setMenuOpenId(null);
+                                                                        setIsProfileMenuOpen(false);
+                                                                    }
+                                                                }}
+                                                                menuClassName="w-36"
+                                                            >
+                                                                <DashboardMenuItem
+                                                                    icon={Edit2}
+                                                                    onSelect={() => {
+                                                                        setRenamingShelf(shelf);
+                                                                        setRenameShelfValue(shelf.name);
+                                                                        setShelfMenuOpenId(null);
+                                                                    }}
                                                                 >
-                                                                    <button
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            setRenamingShelf(shelf);
-                                                                            setRenameShelfValue(shelf.name);
-                                                                            setShelfMenuOpenId(null);
-                                                                        }}
-                                                                        className="w-full flex items-center gap-2 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                    >
-                                                                        <Edit2 className="w-3.5 h-3.5 text-zinc-400" />
-                                                                        <span>Rename</span>
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={(e) => handleDeleteShelf(shelf.id, e)}
-                                                                        className="w-full flex items-center gap-2 text-left px-3.5 py-2 hover:bg-[#27292c] text-rose-400"
-                                                                    >
-                                                                        <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                                                        <span>Delete</span>
-                                                                    </button>
-                                                                </div>
-                                                            )}
-                                                        </div>
+                                                                    Rename
+                                                                </DashboardMenuItem>
+                                                                <DashboardMenuItem
+                                                                    icon={Trash2}
+                                                                    destructive
+                                                                    onSelect={() => void handleDeleteShelf(shelf)}
+                                                                >
+                                                                    Delete
+                                                                </DashboardMenuItem>
+                                                            </DashboardMenu>
+                                                        )}
                                                     </div>
                                                 </div>
 
@@ -1111,287 +1422,30 @@ export function ScriptDashboard() {
                                                         className={`h-11 rounded-lg border border-dashed flex items-center justify-center transition-colors ${
                                                             isShelfOver
                                                                 ? "border-[#4c8aec] bg-[#4c8aec]/10 text-[#60a5fa]"
-                                                                : "border-[#33353a] text-zinc-500"
+                                                                : "border-[#33353a] text-zinc-400"
                                                         }`}
                                                     >
                                                         <span className="text-xs pointer-events-none">
-                                                            {isShelfOver ? "Drop to add to shelf" : "Drop screenplays here"}
+                                                            {isShelfOver
+                                                                ? "Drop to add to shelf"
+                                                                : isAdmin
+                                                                  ? "Drop screenplays here, or use Move to Shelf in a screenplay's actions menu"
+                                                                  : "No screenplays on this shelf"}
                                                         </span>
                                                     </div>
-                                                ) : isGridView ? (
-                                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                                                        {shelfScripts.map((script) => {
-                                                            const isDragging = draggedScriptId === script.id;
-                                                            const isHovered = dragOverScriptId === script.id;
-
-                                                            return (
-                                                                <div
-                                                                    key={script.id}
-                                                                    draggable={isAdmin}
-                                                                    onDragStart={(e) => handleDragStart(e, script.id)}
-                                                                    onDragEnd={handleDragEnd}
-                                                                    onDragOver={(e) => handleScriptDragOver(e, script.id)}
-                                                                    onDrop={(e) => handleDropOnScript(e, script.id, shelf.id)}
-                                                                    onClick={() => handleOpenScript(script.id)}
-                                                                    className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-lg transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative ${
-                                                                        isAdmin ? "cursor-grab active:cursor-grabbing" : ""
-                                                                    } ${
-                                                                        isDragging
-                                                                            ? "opacity-30 border-dashed border-[#4c8aec] scale-[0.98]"
-                                                                            : isHovered
-                                                                              ? "border-[#4c8aec] ring-1 ring-[#4c8aec]"
-                                                                              : "border-[#33353a] hover:border-[#4c8aec]/50"
-                                                                    }`}
-                                                                >
-                                                                    <div>
-                                                                        <div className="flex items-center justify-between mb-2">
-                                                                            <div className="flex items-center gap-2 pointer-events-none">
-                                                                                <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
-                                                                                <FileText className="w-4 h-4 text-zinc-400 group-hover:text-[#60a5fa]" />
-                                                                            </div>
-                                                                            <div onClick={(e) => e.stopPropagation()}>
-                                                                                <button
-                                                                                    onClick={() =>
-                                                                                        setMenuOpenId(
-                                                                                            menuOpenId === script.id ? null : script.id
-                                                                                        )
-                                                                                    }
-                                                                                    className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg"
-                                                                                >
-                                                                                    <MoreHorizontal className="w-4 h-4" />
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-                                                                        <h3 className="text-sm font-medium text-zinc-200 group-hover:text-white line-clamp-2 pointer-events-none">
-                                                                            {script.title}
-                                                                        </h3>
-                                                                    </div>
-
-                                                                    <div className="text-xs text-zinc-500 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
-                                                                        <span>{formatTimestamp(script.lastModified)}</span>
-                                                                    </div>
-
-                                                                    {/* Menu */}
-                                                                    {menuOpenId === script.id && (
-                                                                        <div
-                                                                            onClick={(e) => e.stopPropagation()}
-                                                                            className="absolute right-3 top-9 w-44 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl py-1 z-50 text-xs text-left"
-                                                                        >
-                                                                            <Link
-                                                                                href={`/editor?id=${encodeURIComponent(script.id)}`}
-                                                                                className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                            >
-                                                                                <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                <span>Open</span>
-                                                                            </Link>
-                                                                            {isAdmin && (
-                                                                                <>
-                                                                                    <button
-                                                                                        onClick={() => {
-                                                                                            setMovingScript(script);
-                                                                                            setMenuOpenId(null);
-                                                                                        }}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <MoveRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Move to Shelf...</span>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        onClick={() => {
-                                                                                            setRenamingScript(script);
-                                                                                            setRenameValue(script.title);
-                                                                                            setMenuOpenId(null);
-                                                                                        }}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Edit2 className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Rename</span>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        onClick={() => handleDuplicateScript(script.id)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Copy className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Duplicate</span>
-                                                                                    </button>
-                                                                                </>
-                                                                            )}
-                                                                            <div className="border-t border-[#33353a] my-1" />
-                                                                            <button
-                                                                                onClick={() => handleExportScriptFdx(script)}
-                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                            >
-                                                                                <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                <span>Export (.fdx)</span>
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => handleExportScriptFountain(script)}
-                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                            >
-                                                                                <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                <span>Export (.fountain)</span>
-                                                                            </button>
-                                                                            {isAdmin && (
-                                                                                <>
-                                                                                    <div className="border-t border-[#33353a] my-1" />
-                                                                                    <button
-                                                                                        onClick={() => handleDeleteScript(script.id)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-rose-400"
-                                                                                    >
-                                                                                        <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                                                                        <span>Delete</span>
-                                                                                    </button>
-                                                                                </>
-                                                                            )}
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
                                                 ) : (
-                                                    /* Sleek Single-Line Rows */
-                                                    <div className="space-y-1">
-                                                        {shelfScripts.map((script) => {
-                                                            const isDragging = draggedScriptId === script.id;
-                                                            const isHovered = dragOverScriptId === script.id;
-                                                            const isTargetBefore = isHovered && dragPosition === "before";
-                                                            const isTargetAfter = isHovered && dragPosition === "after";
-
-                                                            return (
-                                                                <div
-                                                                    key={script.id}
-                                                                    draggable={isAdmin}
-                                                                    onDragStart={(e) => handleDragStart(e, script.id)}
-                                                                    onDragEnd={handleDragEnd}
-                                                                    onDragOver={(e) => handleScriptDragOver(e, script.id)}
-                                                                    onDrop={(e) => handleDropOnScript(e, script.id, shelf.id)}
-                                                                    onClick={() => handleOpenScript(script.id)}
-                                                                    className={`group flex items-center justify-between px-3.5 py-2 rounded-lg select-none cursor-pointer transition-all relative ${
-                                                                        isAdmin ? "cursor-grab active:cursor-grabbing" : ""
-                                                                    } ${
-                                                                        isDragging
-                                                                            ? "opacity-30 border border-dashed border-[#4c8aec] bg-[#4c8aec]/10 scale-[0.99]"
-                                                                            : "hover:bg-[#27292c]"
-                                                                    } ${
-                                                                        isTargetBefore
-                                                                            ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#4c8aec] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
-                                                                            : ""
-                                                                    } ${
-                                                                        isTargetAfter
-                                                                            ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#4c8aec] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
-                                                                            : ""
-                                                                    }`}
-                                                                >
-                                                                    <div className="flex items-center gap-3 min-w-0 pointer-events-none">
-                                                                        <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-colors" />
-                                                                        <FileText className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 shrink-0" />
-                                                                        <span className="text-sm font-medium text-zinc-200 group-hover:text-white truncate">
-                                                                            {script.title}
-                                                                        </span>
-                                                                    </div>
-
-                                                                    <div className="flex items-center gap-4 shrink-0">
-                                                                        <span className="text-xs font-mono text-zinc-500 flex items-center gap-1.5 pointer-events-none">
-                                                                            <Clock className="w-3.5 h-3.5 text-zinc-600" />
-                                                                            <span>{formatTimestamp(script.lastModified)}</span>
-                                                                        </span>
-
-                                                                        <div onClick={(e) => e.stopPropagation()} className="relative">
-                                                                            <button
-                                                                                onClick={() =>
-                                                                                    setMenuOpenId(
-                                                                                        menuOpenId === script.id ? null : script.id
-                                                                                    )
-                                                                                }
-                                                                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg transition-colors"
-                                                                            >
-                                                                                <MoreHorizontal className="w-4 h-4" />
-                                                                            </button>
-
-                                                                            {menuOpenId === script.id && (
-                                                                                <div
-                                                                                    onClick={(e) => e.stopPropagation()}
-                                                                                    className="absolute right-0 top-full mt-1 w-44 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl py-1 z-50 text-xs"
-                                                                                >
-                                                                                    <Link
-                                                                                        href={`/editor?id=${encodeURIComponent(script.id)}`}
-                                                                                        className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Open</span>
-                                                                                    </Link>
-                                                                                    {isAdmin && (
-                                                                                        <>
-                                                                                            <button
-                                                                                                onClick={() => {
-                                                                                                    setMovingScript(script);
-                                                                                                    setMenuOpenId(null);
-                                                                                                }}
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                            >
-                                                                                                <MoveRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                                <span>Move to Shelf...</span>
-                                                                                            </button>
-                                                                                            <button
-                                                                                                onClick={() => {
-                                                                                                    setRenamingScript(script);
-                                                                                                    setRenameValue(script.title);
-                                                                                                    setMenuOpenId(null);
-                                                                                                }}
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                            >
-                                                                                                <Edit2 className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                                <span>Rename</span>
-                                                                                            </button>
-                                                                                            <button
-                                                                                                onClick={() =>
-                                                                                                    handleDuplicateScript(script.id)
-                                                                                                }
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                            >
-                                                                                                <Copy className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                                <span>Duplicate</span>
-                                                                                            </button>
-                                                                                        </>
-                                                                                    )}
-                                                                                    <div className="border-t border-[#33353a] my-1" />
-                                                                                    <button
-                                                                                        onClick={() => handleExportScriptFdx(script)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Export (.fdx)</span>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        onClick={() => handleExportScriptFountain(script)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Export (.fountain)</span>
-                                                                                    </button>
-                                                                                    {isAdmin && (
-                                                                                        <>
-                                                                                            <div className="border-t border-[#33353a] my-1" />
-                                                                                            <button
-                                                                                                onClick={() =>
-                                                                                                    handleDeleteScript(script.id)
-                                                                                                }
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-rose-400"
-                                                                                            >
-                                                                                                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                                                                                <span>Delete</span>
-                                                                                            </button>
-                                                                                        </>
-                                                                                    )}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
+                                                    <ul
+                                                        aria-label={`${shelf.name} screenplays`}
+                                                        className={
+                                                            isGridView
+                                                                ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5"
+                                                                : "space-y-1"
+                                                        }
+                                                    >
+                                                        {shelfScripts.map((script, index) =>
+                                                            renderScriptItem(script, shelf.id, shelfScripts, index)
+                                                        )}
+                                                    </ul>
                                                 )}
                                             </section>
                                         );
@@ -1416,13 +1470,14 @@ export function ScriptDashboard() {
                                             >
                                                 <div className="flex items-center justify-between pb-2.5 border-b border-[#33353a]">
                                                     <div className="flex items-center gap-3">
-                                                        <FileText className="w-4 h-4 text-zinc-400" />
+                                                        <FileText className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                                                         <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-200">
                                                             Unfiled
                                                         </h2>
                                                         {unfiledScripts.length > 0 && (
                                                             <span className="text-xs font-mono text-zinc-400 px-2.5 py-0.5 rounded-full bg-[#27292c] border border-[#33353a]">
                                                                 {unfiledScripts.length}
+                                                                <span className="sr-only"> screenplays</span>
                                                             </span>
                                                         )}
                                                     </div>
@@ -1436,7 +1491,7 @@ export function ScriptDashboard() {
                                                         className={`h-11 rounded-lg border border-dashed flex items-center justify-center transition-colors ${
                                                             dragOverShelfId === "unfiled"
                                                                 ? "border-[#4c8aec] bg-[#4c8aec]/10 text-[#60a5fa]"
-                                                                : "border-[#33353a] text-zinc-500"
+                                                                : "border-[#33353a] text-zinc-400"
                                                         }`}
                                                     >
                                                         <span className="text-xs pointer-events-none">
@@ -1445,294 +1500,33 @@ export function ScriptDashboard() {
                                                                 : "Drop screenplays here to unfile"}
                                                         </span>
                                                     </div>
-                                                ) : isGridView ? (
-                                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                                                        {unfiledScripts.map((script) => {
-                                                            const isDragging = draggedScriptId === script.id;
-                                                            const isHovered = dragOverScriptId === script.id;
-
-                                                            return (
-                                                                <div
-                                                                    key={script.id}
-                                                                    draggable={isAdmin}
-                                                                    onDragStart={(e) => handleDragStart(e, script.id)}
-                                                                    onDragEnd={handleDragEnd}
-                                                                    onDragOver={(e) => handleScriptDragOver(e, script.id)}
-                                                                    onDrop={(e) => handleDropOnScript(e, script.id, null)}
-                                                                    onClick={() => handleOpenScript(script.id)}
-                                                                    className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-lg transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative ${
-                                                                        isAdmin ? "cursor-grab active:cursor-grabbing" : ""
-                                                                    } ${
-                                                                        isDragging
-                                                                            ? "opacity-30 border-dashed border-[#4c8aec] scale-[0.98]"
-                                                                            : isHovered
-                                                                              ? "border-[#4c8aec] ring-1 ring-[#4c8aec]"
-                                                                              : "border-[#33353a] hover:border-[#4c8aec]/50"
-                                                                    }`}
-                                                                >
-                                                                    <div>
-                                                                        <div className="flex items-center justify-between mb-2">
-                                                                            <div className="flex items-center gap-2 pointer-events-none">
-                                                                                <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
-                                                                                <FileText className="w-4 h-4 text-zinc-400 group-hover:text-[#60a5fa]" />
-                                                                            </div>
-                                                                            <div onClick={(e) => e.stopPropagation()}>
-                                                                                <button
-                                                                                    onClick={() =>
-                                                                                        setMenuOpenId(
-                                                                                            menuOpenId === script.id ? null : script.id
-                                                                                        )
-                                                                                    }
-                                                                                    className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg"
-                                                                                >
-                                                                                    <MoreHorizontal className="w-4 h-4" />
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-                                                                        <h3 className="text-sm font-medium text-zinc-200 group-hover:text-white line-clamp-2 pointer-events-none">
-                                                                            {script.title}
-                                                                        </h3>
-                                                                    </div>
-
-                                                                    <div className="text-xs text-zinc-500 pt-2 border-t border-[#33353a] flex items-center justify-between pointer-events-none">
-                                                                        <span>{formatTimestamp(script.lastModified)}</span>
-                                                                    </div>
-
-                                                                    {/* Menu */}
-                                                                    {menuOpenId === script.id && (
-                                                                        <div
-                                                                            onClick={(e) => e.stopPropagation()}
-                                                                            className="absolute right-3 top-9 w-44 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl py-1 z-50 text-xs text-left"
-                                                                        >
-                                                                            <Link
-                                                                                href={`/editor?id=${encodeURIComponent(script.id)}`}
-                                                                                className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                            >
-                                                                                <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                <span>Open</span>
-                                                                            </Link>
-                                                                            {isAdmin && (
-                                                                                <>
-                                                                                    <button
-                                                                                        onClick={() => {
-                                                                                            setMovingScript(script);
-                                                                                            setMenuOpenId(null);
-                                                                                        }}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <MoveRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Move to Shelf...</span>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        onClick={() => {
-                                                                                            setRenamingScript(script);
-                                                                                            setRenameValue(script.title);
-                                                                                            setMenuOpenId(null);
-                                                                                        }}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Edit2 className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Rename</span>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        onClick={() => handleDuplicateScript(script.id)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Copy className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Duplicate</span>
-                                                                                    </button>
-                                                                                </>
-                                                                            )}
-                                                                            <div className="border-t border-[#33353a] my-1" />
-                                                                            <button
-                                                                                onClick={() => handleExportScriptFdx(script)}
-                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                            >
-                                                                                <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                <span>Export (.fdx)</span>
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => handleExportScriptFountain(script)}
-                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                            >
-                                                                                <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                <span>Export (.fountain)</span>
-                                                                            </button>
-                                                                            {isAdmin && (
-                                                                                <>
-                                                                                    <div className="border-t border-[#33353a] my-1" />
-                                                                                    <button
-                                                                                        onClick={() => handleDeleteScript(script.id)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-rose-400"
-                                                                                    >
-                                                                                        <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                                                                        <span>Delete</span>
-                                                                                    </button>
-                                                                                </>
-                                                                            )}
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
                                                 ) : (
-                                                    /* Sleek Single-Line Rows */
-                                                    <div className="space-y-1">
-                                                        {unfiledScripts.map((script) => {
-                                                            const isDragging = draggedScriptId === script.id;
-                                                            const isHovered = dragOverScriptId === script.id;
-                                                            const isTargetBefore = isHovered && dragPosition === "before";
-                                                            const isTargetAfter = isHovered && dragPosition === "after";
-
-                                                            return (
-                                                                <div
-                                                                    key={script.id}
-                                                                    draggable={isAdmin}
-                                                                    onDragStart={(e) => handleDragStart(e, script.id)}
-                                                                    onDragEnd={handleDragEnd}
-                                                                    onDragOver={(e) => handleScriptDragOver(e, script.id)}
-                                                                    onDrop={(e) => handleDropOnScript(e, script.id, null)}
-                                                                    onClick={() => handleOpenScript(script.id)}
-                                                                    className={`group flex items-center justify-between px-3.5 py-2 rounded-lg select-none cursor-pointer transition-all relative ${
-                                                                        isAdmin ? "cursor-grab active:cursor-grabbing" : ""
-                                                                    } ${
-                                                                        isDragging
-                                                                            ? "opacity-30 border border-dashed border-[#4c8aec] bg-[#4c8aec]/10 scale-[0.99]"
-                                                                            : "hover:bg-[#27292c]"
-                                                                    } ${
-                                                                        isTargetBefore
-                                                                            ? "before:absolute before:top-0 before:left-2 before:right-2 before:h-0.5 before:bg-[#4c8aec] before:rounded-full before:shadow-[0_0_8px_#4c8aec]"
-                                                                            : ""
-                                                                    } ${
-                                                                        isTargetAfter
-                                                                            ? "after:absolute after:bottom-0 after:left-2 after:right-2 after:h-0.5 after:bg-[#4c8aec] after:rounded-full after:shadow-[0_0_8px_#4c8aec]"
-                                                                            : ""
-                                                                    }`}
-                                                                >
-                                                                    <div className="flex items-center gap-3 min-w-0 pointer-events-none">
-                                                                        <GripVertical className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-colors" />
-                                                                        <FileText className="w-4 h-4 text-zinc-400 group-hover:text-zinc-200 shrink-0" />
-                                                                        <span className="text-sm font-medium text-zinc-200 group-hover:text-white truncate">
-                                                                            {script.title}
-                                                                        </span>
-                                                                    </div>
-
-                                                                    <div className="flex items-center gap-4 shrink-0">
-                                                                        <span className="text-xs font-mono text-zinc-500 flex items-center gap-1.5 pointer-events-none">
-                                                                            <Clock className="w-3.5 h-3.5 text-zinc-600" />
-                                                                            <span>{formatTimestamp(script.lastModified)}</span>
-                                                                        </span>
-
-                                                                        <div onClick={(e) => e.stopPropagation()} className="relative">
-                                                                            <button
-                                                                                onClick={() =>
-                                                                                    setMenuOpenId(
-                                                                                        menuOpenId === script.id ? null : script.id
-                                                                                    )
-                                                                                }
-                                                                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded-lg transition-colors"
-                                                                            >
-                                                                                <MoreHorizontal className="w-4 h-4" />
-                                                                            </button>
-
-                                                                            {menuOpenId === script.id && (
-                                                                                <div
-                                                                                    onClick={(e) => e.stopPropagation()}
-                                                                                    className="absolute right-0 top-full mt-1 w-44 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl py-1 z-50 text-xs"
-                                                                                >
-                                                                                    <Link
-                                                                                        href={`/editor?id=${encodeURIComponent(script.id)}`}
-                                                                                        className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Open</span>
-                                                                                    </Link>
-                                                                                    {isAdmin && (
-                                                                                        <>
-                                                                                            <button
-                                                                                                onClick={() => {
-                                                                                                    setMovingScript(script);
-                                                                                                    setMenuOpenId(null);
-                                                                                                }}
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                            >
-                                                                                                <MoveRight className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                                <span>Move to Shelf...</span>
-                                                                                            </button>
-                                                                                            <button
-                                                                                                onClick={() => {
-                                                                                                    setRenamingScript(script);
-                                                                                                    setRenameValue(script.title);
-                                                                                                    setMenuOpenId(null);
-                                                                                                }}
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                            >
-                                                                                                <Edit2 className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                                <span>Rename</span>
-                                                                                            </button>
-                                                                                            <button
-                                                                                                onClick={() =>
-                                                                                                    handleDuplicateScript(script.id)
-                                                                                                }
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                            >
-                                                                                                <Copy className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                                <span>Duplicate</span>
-                                                                                            </button>
-                                                                                        </>
-                                                                                    )}
-                                                                                    <div className="border-t border-[#33353a] my-1" />
-                                                                                    <button
-                                                                                        onClick={() => handleExportScriptFdx(script)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Export (.fdx)</span>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        onClick={() => handleExportScriptFountain(script)}
-                                                                                        className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-zinc-200"
-                                                                                    >
-                                                                                        <Download className="w-3.5 h-3.5 text-zinc-400" />
-                                                                                        <span>Export (.fountain)</span>
-                                                                                    </button>
-                                                                                    {isAdmin && (
-                                                                                        <>
-                                                                                            <div className="border-t border-[#33353a] my-1" />
-                                                                                            <button
-                                                                                                onClick={() =>
-                                                                                                    handleDeleteScript(script.id)
-                                                                                                }
-                                                                                                className="w-full flex items-center gap-2.5 text-left px-3.5 py-2 hover:bg-[#27292c] text-rose-400"
-                                                                                            >
-                                                                                                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                                                                                <span>Delete</span>
-                                                                                            </button>
-                                                                                        </>
-                                                                                    )}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
+                                                    <ul
+                                                        aria-label={"Unfiled screenplays"}
+                                                        className={
+                                                            isGridView
+                                                                ? "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5"
+                                                                : "space-y-1"
+                                                        }
+                                                    >
+                                                        {unfiledScripts.map((script, index) =>
+                                                            renderScriptItem(script, null, unfiledScripts, index)
+                                                        )}
+                                                    </ul>
                                                 )}
                                             </section>
                                         )}
 
                                     {/* Empty unfiled state when filtering */}
                                     {activeFilterId === "unfiled" && unfiledScripts.length === 0 && !draggedScriptId && (
-                                        <div className="py-16 text-center text-xs text-zinc-500 border border-dashed border-[#33353a] rounded-xl bg-[#212326]/40">
+                                        <div className="py-16 text-center text-xs text-zinc-400 border border-dashed border-[#33353a] rounded-xl bg-[#212326]/40">
                                             No unfiled screenplays found.
                                         </div>
                                     )}
 
                                     {/* Search empty fallback */}
                                     {searchQuery.trim() && searchFilteredScripts.length === 0 && (
-                                        <div className="py-12 text-center text-xs text-zinc-500">
+                                        <div className="py-12 text-center text-xs text-zinc-400">
                                             No screenplays matching &quot;{searchQuery}&quot; found.
                                         </div>
                                     )}
@@ -1755,256 +1549,326 @@ export function ScriptDashboard() {
             </div>
 
             {/* Modal: Create Screenplay */}
-            {isCreateOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">New Screenplay</h3>
-                            <button onClick={() => setIsCreateOpen(false)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleCreateScript} className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">Title</label>
-                                <input
-                                    type="text"
-                                    value={newTitle}
-                                    onChange={(e) => setNewTitle(e.target.value)}
-                                    placeholder="e.g. Project Stairway - Episode 2"
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">Shelf</label>
-                                <select
-                                    value={targetShelfIdForCreate}
-                                    onChange={(e) => setTargetShelfIdForCreate(e.target.value)}
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-[#4c8aec]"
-                                >
-                                    <option value="">Unfiled (No shelf)</option>
-                                    {shelves.map((s) => (
-                                        <option key={s.id} value={s.id}>
-                                            {s.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsCreateOpen(false)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Create
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={isCreateOpen}
+                onClose={() => setIsCreateOpen(false)}
+                labelledBy="dashboard-create-script-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-create-script-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        New Screenplay
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setIsCreateOpen(false)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleCreateScript} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-new-title" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Title
+                        </label>
+                        <input
+                            id="dashboard-new-title"
+                            required
+                            type="text"
+                            value={newTitle}
+                            onChange={(e) => setNewTitle(e.target.value)}
+                            placeholder="e.g. Project Stairway - Episode 2"
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div>
+                        <label htmlFor="dashboard-new-shelf" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Shelf
+                        </label>
+                        <select
+                            id="dashboard-new-shelf"
+                            value={targetShelfIdForCreate}
+                            onChange={(e) => setTargetShelfIdForCreate(e.target.value)}
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        >
+                            <option value="">Unfiled (No shelf)</option>
+                            {shelves.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                    {s.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setIsCreateOpen(false)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Create
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
 
             {/* Modal: Create Shelf */}
-            {isCreateShelfOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Create Shelf</h3>
-                            <button
-                                onClick={() => setIsCreateShelfOpen(false)}
-                                className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleCreateShelf} className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">Shelf Name</label>
-                                <input
-                                    type="text"
-                                    value={newShelfName}
-                                    onChange={(e) => setNewShelfName(e.target.value)}
-                                    placeholder="e.g. Season 1, Feature Drafts"
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsCreateShelfOpen(false)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Create Shelf
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={isCreateShelfOpen}
+                onClose={() => setIsCreateShelfOpen(false)}
+                labelledBy="dashboard-create-shelf-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-create-shelf-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        Create Shelf
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setIsCreateShelfOpen(false)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleCreateShelf} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-new-shelf-name" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Shelf Name
+                        </label>
+                        <input
+                            id="dashboard-new-shelf-name"
+                            required
+                            type="text"
+                            value={newShelfName}
+                            onChange={(e) => setNewShelfName(e.target.value)}
+                            placeholder="e.g. Season 1, Feature Drafts"
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setIsCreateShelfOpen(false)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Create Shelf
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
 
             {/* Modal: Rename Shelf */}
-            {renamingShelf && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Shelf</h3>
-                            <button onClick={() => setRenamingShelf(null)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSaveRenameShelf} className="space-y-4">
-                            <div>
-                                <input
-                                    type="text"
-                                    value={renameShelfValue}
-                                    onChange={(e) => setRenameShelfValue(e.target.value)}
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setRenamingShelf(null)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Save
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={Boolean(renamingShelf)}
+                onClose={() => setRenamingShelf(null)}
+                labelledBy="dashboard-rename-shelf-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-96 bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-rename-shelf-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        Rename Shelf
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setRenamingShelf(null)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleSaveRenameShelf} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-rename-shelf" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Shelf Name
+                        </label>
+                        <input
+                            id="dashboard-rename-shelf"
+                            required
+                            type="text"
+                            value={renameShelfValue}
+                            onChange={(e) => setRenameShelfValue(e.target.value)}
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setRenamingShelf(null)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Save
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
 
             {/* Modal: Move Script to Shelf */}
             {movingScript && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Move to Shelf</h3>
-                                <p className="text-xs text-zinc-400 truncate max-w-[300px] mt-0.5">{movingScript.title}</p>
-                            </div>
-                            <button onClick={() => setMovingScript(null)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
-                                <X className="w-4 h-4" />
-                            </button>
+                <Dialog
+                    open
+                    onClose={() => setMovingScript(null)}
+                    labelledBy="dashboard-move-script-title"
+                    overlayClassName="bg-black/70 backdrop-blur-xs"
+                    className="sm:w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+                >
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <h2 id="dashboard-move-script-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                                Move to Shelf
+                            </h2>
+                            <p className="text-xs text-zinc-400 break-words mt-0.5">{movingScript.title}</p>
                         </div>
+                        <button
+                            type="button"
+                            aria-label="Close"
+                            onClick={() => setMovingScript(null)}
+                            className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
 
-                        <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                    <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                        <button
+                            type="button"
+                            aria-current={!movingScript.shelfId ? "true" : undefined}
+                            onClick={() => handleMoveToShelf(null)}
+                            className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs transition-colors ${
+                                !movingScript.shelfId
+                                    ? "bg-[#4c8aec]/20 text-[#60a5fa] border border-[#4c8aec]/40"
+                                    : "hover:bg-[#27292c] text-zinc-300"
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <FileText className="w-4 h-4 text-zinc-400" />
+                                <span>Unfiled (Remove from shelf)</span>
+                            </div>
+                            {!movingScript.shelfId && <span className="text-[11px] font-bold">Active</span>}
+                        </button>
+
+                        {shelves.map((shelf) => (
                             <button
-                                onClick={() => handleMoveToShelf(null)}
+                                key={shelf.id}
+                                type="button"
+                                aria-current={movingScript.shelfId === shelf.id ? "true" : undefined}
+                                onClick={() => handleMoveToShelf(shelf.id)}
                                 className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs transition-colors ${
-                                    !movingScript.shelfId
+                                    movingScript.shelfId === shelf.id
                                         ? "bg-[#4c8aec]/20 text-[#60a5fa] border border-[#4c8aec]/40"
                                         : "hover:bg-[#27292c] text-zinc-300"
                                 }`}
                             >
                                 <div className="flex items-center gap-2.5">
-                                    <FileText className="w-4 h-4 text-zinc-400" />
-                                    <span>Unfiled (Remove from shelf)</span>
+                                    <Bookmark className="w-4 h-4 text-[#60a5fa]" />
+                                    <span>{shelf.name}</span>
                                 </div>
-                                {!movingScript.shelfId && <span className="text-[11px] font-bold">Active</span>}
+                                {movingScript.shelfId === shelf.id && <span className="text-[11px] font-bold">Active</span>}
                             </button>
-
-                            {shelves.map((shelf) => (
-                                <button
-                                    key={shelf.id}
-                                    onClick={() => handleMoveToShelf(shelf.id)}
-                                    className={`w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs transition-colors ${
-                                        movingScript.shelfId === shelf.id
-                                            ? "bg-[#4c8aec]/20 text-[#60a5fa] border border-[#4c8aec]/40"
-                                            : "hover:bg-[#27292c] text-zinc-300"
-                                    }`}
-                                >
-                                    <div className="flex items-center gap-2.5">
-                                        <Bookmark className="w-4 h-4 text-[#60a5fa]" />
-                                        <span>{shelf.name}</span>
-                                    </div>
-                                    {movingScript.shelfId === shelf.id && <span className="text-[11px] font-bold">Active</span>}
-                                </button>
-                            ))}
-                        </div>
-
-                        <div className="flex items-center justify-end pt-3 border-t border-[#33353a]">
-                            <button
-                                onClick={() => setMovingScript(null)}
-                                className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                            >
-                                Close
-                            </button>
-                        </div>
+                        ))}
                     </div>
-                </div>
+
+                    <div className="flex items-center justify-end pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setMovingScript(null)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Close
+                        </button>
+                    </div>
+                </Dialog>
             )}
 
             {/* Modal: Rename Screenplay */}
-            {renamingScript && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                    <div className="w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in">
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-200">Rename Screenplay</h3>
-                            <button onClick={() => setRenamingScript(null)} className="text-zinc-500 hover:text-zinc-300 rounded-lg p-1">
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSaveRenameScript} className="space-y-4">
-                            <div>
-                                <input
-                                    type="text"
-                                    value={renameValue}
-                                    onChange={(e) => setRenameValue(e.target.value)}
-                                    autoFocus
-                                    className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus:border-[#4c8aec]"
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
-                                <button
-                                    type="button"
-                                    onClick={() => setRenamingScript(null)}
-                                    className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-4 py-2 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    Save
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+            <Dialog
+                open={Boolean(renamingScript)}
+                onClose={() => setRenamingScript(null)}
+                labelledBy="dashboard-rename-script-title"
+                overlayClassName="bg-black/70 backdrop-blur-xs"
+                className="sm:w-[420px] bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl p-6 space-y-5 animate-in fade-in"
+            >
+                <div className="flex items-center justify-between">
+                    <h2 id="dashboard-rename-script-title" className="text-sm font-bold uppercase tracking-wider text-zinc-200">
+                        Rename Screenplay
+                    </h2>
+                    <button
+                        type="button"
+                        aria-label="Close"
+                        onClick={() => setRenamingScript(null)}
+                        className="text-zinc-400 hover:text-zinc-300 rounded-lg p-1"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
                 </div>
-            )}
+
+                <form onSubmit={handleSaveRenameScript} className="space-y-4">
+                    <div>
+                        <label htmlFor="dashboard-rename-script" className="block text-xs font-semibold text-zinc-400 uppercase mb-1.5">
+                            Title
+                        </label>
+                        <input
+                            id="dashboard-rename-script"
+                            required
+                            type="text"
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            autoFocus
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#33353a]">
+                        <button
+                            type="button"
+                            onClick={() => setRenamingScript(null)}
+                            className="px-3.5 py-2 text-xs text-zinc-400 hover:text-zinc-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-4 py-2 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            Save
+                        </button>
+                    </div>
+                </form>
+            </Dialog>
             {/* Invite Registered User Modal */}
             <InviteUserModal
                 isOpen={isInviteModalOpen}
@@ -2012,5 +1876,88 @@ export function ScriptDashboard() {
                 availableScripts={scripts.map((s) => ({ id: s.id, title: s.title }))}
             />
         </div>
+    );
+}
+
+interface DashboardMenuProps {
+    readonly label: string;
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+    readonly menuClassName?: string;
+    readonly children: ReactNode;
+}
+
+// "more actions" button with a keyboard operable dropdown menu (arrow keys, home/end, type-ahead, escape returns focus)
+function DashboardMenu({ label, open, onOpenChange, menuClassName = "w-44", children }: DashboardMenuProps) {
+    const menuId = useId();
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    useMenuKeyboard(menuRef, open, { onClose: () => onOpenChange(false), triggerRef });
+
+    return (
+        <div onClick={(e) => e.stopPropagation()} className="relative">
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-label={label}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-controls={open ? menuId : undefined}
+                onClick={() => onOpenChange(!open)}
+                onKeyDown={(e) => {
+                    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        onOpenChange(true);
+                    }
+                }}
+                className="inline-flex size-7 items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-[#27292c] rounded-lg transition-colors"
+            >
+                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+            </button>
+            {open && (
+                <div
+                    ref={menuRef}
+                    id={menuId}
+                    role="menu"
+                    aria-label={label}
+                    tabIndex={-1}
+                    className={`absolute right-0 top-full mt-1 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl py-1 z-50 text-xs text-left ${menuClassName}`}
+                >
+                    {children}
+                </div>
+            )}
+        </div>
+    );
+}
+
+interface DashboardMenuItemProps {
+    readonly icon: LucideIcon;
+    readonly href?: string;
+    readonly destructive?: boolean;
+    readonly onSelect?: () => void;
+    readonly children: ReactNode;
+}
+
+function DashboardMenuItem({ icon: Icon, href, destructive = false, onSelect, children }: DashboardMenuItemProps) {
+    const className = `w-full flex items-center gap-2 text-left px-3.5 py-2 min-h-8 hover:bg-[#27292c] focus-visible:bg-[#27292c] ${
+        destructive ? "text-rose-400" : "text-zinc-200"
+    }`;
+    const content = (
+        <>
+            <Icon className={`w-3.5 h-3.5 ${destructive ? "text-rose-400" : "text-zinc-400"}`} aria-hidden="true" />
+            <span>{children}</span>
+        </>
+    );
+    if (href !== undefined) {
+        return (
+            <Link href={href} role="menuitem" tabIndex={-1} className={className}>
+                {content}
+            </Link>
+        );
+    }
+    return (
+        <button type="button" role="menuitem" tabIndex={-1} onClick={onSelect} className={className}>
+            {content}
+        </button>
     );
 }

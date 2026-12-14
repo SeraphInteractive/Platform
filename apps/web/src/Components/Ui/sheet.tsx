@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/Lib/Utils";
 import { XIcon } from "lucide-react";
 import { Dialog as SheetPrimitive } from "radix-ui";
+import { useReturnFocus } from "@/Hooks/UseReturnFocus";
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
     return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -36,6 +37,8 @@ function SheetOverlay({ className, ...props }: React.ComponentProps<typeof Sheet
 
 function SheetContent({
     className,
+    onOpenAutoFocus,
+    onCloseAutoFocus,
     children,
     side = "right",
     showCloseButton = true,
@@ -44,6 +47,7 @@ function SheetContent({
     side?: "top" | "right" | "bottom" | "left";
     showCloseButton?: boolean;
 }) {
+    const focusHandlers = useReturnFocus({ onOpenAutoFocus, onCloseAutoFocus });
     return (
         <SheetPortal>
             <SheetOverlay />
@@ -62,10 +66,11 @@ function SheetContent({
                     className
                 )}
                 {...props}
+                {...focusHandlers}
             >
                 {children}
                 {showCloseButton && (
-                    <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
+                    <SheetPrimitive.Close className="absolute top-3 right-3 rounded-xs p-1 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
                         <XIcon className="size-4" />
                         <span className="sr-only">Close</span>
                     </SheetPrimitive.Close>

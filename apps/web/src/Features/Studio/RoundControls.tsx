@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    captionsContentType,
     fieldRules,
     MediaContentType,
     PollType,
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { platformApi, type BinaryChoiceInput, type CreateRoundInput, type UpdateRoundInput } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { uploadToStorage } from "@/Api/Uploads";
+import { CaptionsPicker } from "@/Components/Common/CaptionsPicker";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { FilePicker } from "@/Components/Common/FilePicker";
 import { RichTextInputField, TextInputField } from "@/Components/Common/FormField";
@@ -41,6 +43,8 @@ function fileProblem(file: File | null): string | null {
         : null;
 }
 
+const videoUrlPattern = /\.(?:mp4|webm|mov)(?:$|[?#])/iu;
+
 interface ChoiceDraft {
     readonly id?: string;
     readonly title: string;
@@ -48,6 +52,95 @@ interface ChoiceDraft {
     readonly file: File | null;
     readonly existingMediaUrl?: string | null;
     readonly mediaKey?: string | null;
+    readonly captions: File | null;
+    readonly captionsProblem: string | null;
+    readonly existingCaptionsUrl?: string | null;
+    readonly removeCaptions: boolean;
+}
+
+const emptyChoice: ChoiceDraft = { title: "", description: "", file: null, captions: null, captionsProblem: null, removeCaptions: false };
+
+// the option keeps or gains a video after saving, so captions apply to it
+function choiceHasVideo(choice: ChoiceDraft): boolean {
+    if (choice.file !== null) {
+        return choice.file.type.startsWith("video/");
+    }
+    return typeof choice.existingMediaUrl === "string" && videoUrlPattern.test(choice.existingMediaUrl);
+}
+
+function choiceCaptionsProblem(choice: ChoiceDraft): string | null {
+    return choiceHasVideo(choice) ? choice.captionsProblem : null;
+}
+
+// uploads picked captions and returns the captionsKey to send: undefined keeps the current value
+async function uploadChoiceCaptions(choice: ChoiceDraft): Promise<string | null | undefined> {
+    if (!choiceHasVideo(choice)) {
+        return undefined;
+    }
+    if (choice.captions !== null) {
+        const captions = new Blob([choice.captions], { type: captionsContentType });
+        const upload = await platformApi.requestCaptionsUpload(captions.size);
+        await uploadToStorage(upload, captions);
+        return upload.key;
+    }
+    return choice.removeCaptions ? null : undefined;
+}
+
+interface ChoiceCaptionsFieldProps {
+    readonly id: string;
+    readonly choice: ChoiceDraft;
+    readonly disabled: boolean;
+    readonly onChange: (update: (previous: ChoiceDraft) => ChoiceDraft) => void;
+}
+
+function ChoiceCaptionsField({ id, choice, disabled, onChange }: ChoiceCaptionsFieldProps): ReactNode {
+    if (!choiceHasVideo(choice)) {
+        return null;
+    }
+    // a new video drops the current captions on save unless new ones are picked
+    const hasCurrent = typeof choice.existingCaptionsUrl === "string" && choice.file === null && choice.captions === null;
+    return (
+        <CaptionsPicker
+            id={id}
+            file={choice.captions}
+            problem={choice.captionsProblem}
+            disabled={disabled}
+            onChange={(captions, captionsProblem) => {
+                onChange((previous) => ({
+                    ...previous,
+                    captions,
+                    captionsProblem,
+                    removeCaptions: captions !== null ? false : previous.removeCaptions
+                }));
+            }}
+        >
+            {hasCurrent && (
+                <div className="flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">
+                        {choice.removeCaptions
+                            ? "Current captions will be removed on save."
+                            : "Current captions attached. Pick a file below to replace them."}
+                    </span>
+                    <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        disabled={disabled}
+                        onClick={() => {
+                            onChange((previous) => ({ ...previous, removeCaptions: !previous.removeCaptions }));
+                        }}
+                    >
+                        {choice.removeCaptions ? "Undo" : "Remove"}
+                    </Button>
+                </div>
+            )}
+            {typeof choice.existingCaptionsUrl === "string" && choice.file !== null && choice.captions === null && (
+                <p className="text-muted-foreground text-xs">
+                    Replacing the media removes the current captions. Pick captions for the new video.
+                </p>
+            )}
+        </CaptionsPicker>
+    );
 }
 
 interface RoundFormDialogProps {
@@ -66,8 +159,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
     const [pollType, setPollType] = useState<PollType>(round?.pollType ?? PollType.RankedChoice);
     const [opensAt, setOpensAt] = useState(toLocalInputValue(round?.opensAt ?? null));
     const [closesAt, setClosesAt] = useState(toLocalInputValue(round?.closesAt ?? null));
-    const [choiceA, setChoiceA] = useState<ChoiceDraft>({ title: "", description: "", file: null });
-    const [choiceB, setChoiceB] = useState<ChoiceDraft>({ title: "", description: "", file: null });
+    const [choiceA, setChoiceA] = useState<ChoiceDraft>(emptyChoice);
+    const [choiceB, setChoiceB] = useState<ChoiceDraft>(emptyChoice);
 
     const existingEntries = useQuery({
         queryKey: queryKeys.entriesAll(round?.id ?? ""),
@@ -91,8 +184,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             setOpensAt(toLocalInputValue(round?.opensAt ?? null));
             setClosesAt(toLocalInputValue(round?.closesAt ?? null));
             if (round === undefined) {
-                setChoiceA({ title: "", description: "", file: null });
-                setChoiceB({ title: "", description: "", file: null });
+                setChoiceA(emptyChoice);
+                setChoiceB(emptyChoice);
             }
         }
 
@@ -100,21 +193,25 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             const [first, second] = existingEntries.data.data;
             if (first) {
                 setChoiceA((prev) => ({
+                    ...prev,
                     id: first.id,
                     title: prev.id ? prev.title : first.title,
                     description: prev.id ? prev.description : (first.description ?? ""),
                     file: prev.file,
                     existingMediaUrl: first.mediaUrl,
+                    existingCaptionsUrl: first.captionsUrl,
                     mediaKey: prev.mediaKey
                 }));
             }
             if (second) {
                 setChoiceB((prev) => ({
+                    ...prev,
                     id: second.id,
                     title: prev.id ? prev.title : second.title,
                     description: prev.id ? prev.description : (second.description ?? ""),
                     file: prev.file,
                     existingMediaUrl: second.mediaUrl,
+                    existingCaptionsUrl: second.captionsUrl,
                     mediaKey: prev.mediaKey
                 }));
             }
@@ -133,9 +230,11 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             ? ((problemOf(fieldRules.entryTitle, choiceA.title) ? `Option A: ${problemOf(fieldRules.entryTitle, choiceA.title)}` : null) ??
               problemOf(fieldRules.entryDescription, choiceA.description) ??
               fileProblem(choiceA.file) ??
+              choiceCaptionsProblem(choiceA) ??
               (problemOf(fieldRules.entryTitle, choiceB.title) ? `Option B: ${problemOf(fieldRules.entryTitle, choiceB.title)}` : null) ??
               problemOf(fieldRules.entryDescription, choiceB.description) ??
-              fileProblem(choiceB.file))
+              fileProblem(choiceB.file) ??
+              choiceCaptionsProblem(choiceB))
             : null;
 
     const problem = problemOf(fieldRules.roundTitle, title) ?? scheduleProblem ?? binaryProblem;
@@ -156,6 +255,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                     await uploadToStorage(uploadB, choiceB.file);
                     mediaKeyB = uploadB.key;
                 }
+                const captionsKeyA = await uploadChoiceCaptions(choiceA);
+                const captionsKeyB = await uploadChoiceCaptions(choiceB);
                 const descA = choiceA.description.trim();
                 const descB = choiceB.description.trim();
                 binaryEntries = [
@@ -163,13 +264,15 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                         ...(choiceA.id ? { id: choiceA.id } : {}),
                         title: choiceA.title.trim(),
                         description: descA.length === 0 ? null : descA,
-                        ...(mediaKeyA !== undefined ? { mediaKey: mediaKeyA } : {})
+                        ...(mediaKeyA !== undefined ? { mediaKey: mediaKeyA } : {}),
+                        ...(captionsKeyA !== undefined ? { captionsKey: captionsKeyA } : {})
                     },
                     {
                         ...(choiceB.id ? { id: choiceB.id } : {}),
                         title: choiceB.title.trim(),
                         description: descB.length === 0 ? null : descB,
-                        ...(mediaKeyB !== undefined ? { mediaKey: mediaKeyB } : {})
+                        ...(mediaKeyB !== undefined ? { mediaKey: mediaKeyB } : {}),
+                        ...(captionsKeyB !== undefined ? { captionsKey: captionsKeyB } : {})
                     }
                 ];
             }
@@ -329,6 +432,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                                 <RichTextInputField
                                     id={`${formId}-optA-desc`}
                                     label="Description (optional)"
+                                    hint="For a video, describe what happens in it for people who can't see or hear it."
                                     value={choiceA.description}
                                     rule={fieldRules.entryDescription}
                                     limit={textLimits.entryDescription}
@@ -351,6 +455,12 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                                         onChange={(file) => setChoiceA((prev) => ({ ...prev, file }))}
                                     />
                                 </div>
+                                <ChoiceCaptionsField
+                                    id={`${formId}-optA-captions`}
+                                    choice={choiceA}
+                                    disabled={!canEditBinaryEntries || save.isPending}
+                                    onChange={setChoiceA}
+                                />
                             </div>
 
                             <div className="space-y-3 rounded-lg border p-3.5 bg-muted/10">
@@ -370,6 +480,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                                 <RichTextInputField
                                     id={`${formId}-optB-desc`}
                                     label="Description (optional)"
+                                    hint="For a video, describe what happens in it for people who can't see or hear it."
                                     value={choiceB.description}
                                     rule={fieldRules.entryDescription}
                                     limit={textLimits.entryDescription}
@@ -392,6 +503,12 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                                         onChange={(file) => setChoiceB((prev) => ({ ...prev, file }))}
                                     />
                                 </div>
+                                <ChoiceCaptionsField
+                                    id={`${formId}-optB-captions`}
+                                    choice={choiceB}
+                                    disabled={!canEditBinaryEntries || save.isPending}
+                                    onChange={setChoiceB}
+                                />
                             </div>
                         </div>
                     )}
@@ -459,7 +576,7 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
                 }
             }}
         >
-            <SelectTrigger size="sm" className="h-7 w-32 text-xs font-medium">
+            <SelectTrigger size="sm" className="h-7 w-32 text-xs font-medium" aria-label={`Status of ${round.title}`}>
                 <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -601,6 +718,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
                         <Button size={size} variant="outline" disabled={busy}>
                             <Pencil />
                             Edit
+                            <span className="sr-only"> {round.title}</span>
                         </Button>
                     }
                 />
@@ -717,6 +835,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
                     }}
                 >
                     Delete
+                    <span className="sr-only"> {round.title}</span>
                 </ConfirmButton>
             )}
         </div>

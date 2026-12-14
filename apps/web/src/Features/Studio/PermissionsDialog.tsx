@@ -18,7 +18,7 @@ import { Tone, ToneBadge } from "@/Components/Common/StatusBadge";
 import { Button } from "@/Components/Ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { cn } from "@/Lib/Utils";
 
@@ -123,18 +123,20 @@ function deptStateOf(draft: OverrideDraft, slug: string): DeptState {
 }
 
 function TriStateToggle<T extends string>({
+    label,
     value,
     options,
     disabled,
     onChange
 }: {
+    readonly label: string;
     readonly value: T;
     readonly options: readonly { readonly value: T; readonly label: string; readonly tone?: "allow" | "deny" }[];
     readonly disabled?: boolean;
     readonly onChange: (next: T) => void;
 }): ReactNode {
     return (
-        <div className="inline-flex rounded-md border bg-muted/40 p-0.5">
+        <div role="group" aria-label={label} className="inline-flex rounded-md border bg-muted/40 p-0.5">
             {options.map((option) => {
                 const active = value === option.value;
                 return (
@@ -142,14 +144,15 @@ function TriStateToggle<T extends string>({
                         key={option.value}
                         type="button"
                         disabled={disabled}
+                        aria-pressed={active}
                         onClick={() => onChange(option.value)}
                         className={cn(
-                            "rounded px-2 py-0.5 text-xs transition-colors",
+                            "min-h-6 rounded px-2 py-0.5 text-xs transition-colors",
                             active
                                 ? option.tone === "allow"
-                                    ? "bg-emerald-600 text-white"
+                                    ? "bg-emerald-700 text-white"
                                     : option.tone === "deny"
-                                      ? "bg-destructive text-destructive-foreground"
+                                      ? "bg-destructive text-white"
                                       : "bg-background text-foreground shadow-xs"
                                 : "text-muted-foreground hover:text-foreground"
                         )}
@@ -322,8 +325,8 @@ export function PermissionsDialog({ target, onDone }: { readonly target: Moderat
                         ) : (
                             <>
                                 <div className="space-y-2">
-                                    <Label>Capabilities</Label>
-                                    <div className="divide-y rounded-md border">
+                                    <GroupLabel id={`${formId}-capabilities`}>Capabilities</GroupLabel>
+                                    <div role="group" aria-labelledby={`${formId}-capabilities`} className="divide-y rounded-md border">
                                         {capabilityItems.map((item) => {
                                             const overrideVal = draft.capabilities[item.key];
                                             const mode = overrideVal === null ? "inherit" : overrideVal ? "allow" : "deny";
@@ -337,6 +340,7 @@ export function PermissionsDialog({ target, onDone }: { readonly target: Moderat
                                                         </span>
                                                     </div>
                                                     <TriStateToggle
+                                                        label={item.label}
                                                         value={mode}
                                                         disabled={busy}
                                                         options={[
@@ -353,8 +357,8 @@ export function PermissionsDialog({ target, onDone }: { readonly target: Moderat
                                 </div>
 
                                 <div className="space-y-2">
-                                    <Label>Departments</Label>
-                                    <div className="divide-y rounded-md border">
+                                    <GroupLabel id={`${formId}-departments`}>Departments</GroupLabel>
+                                    <div role="group" aria-labelledby={`${formId}-departments`} className="divide-y rounded-md border">
                                         {departmentDefinitions.map((dept) => {
                                             const inherited = effective.data.inheritedDepartments.includes(dept.slug);
                                             const state = deptStateOf(draft, dept.slug);
@@ -367,6 +371,7 @@ export function PermissionsDialog({ target, onDone }: { readonly target: Moderat
                                                         )}
                                                     </div>
                                                     <TriStateToggle
+                                                        label={dept.name}
                                                         value={state}
                                                         disabled={busy}
                                                         options={[

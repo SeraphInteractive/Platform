@@ -226,7 +226,12 @@ function ContributorTierDialog({ open, onOpenChange, target, busy, onSave }: Con
                         Choose whether this contributor receives standard task access or senior priority privileges.
                     </DialogDescription>
                 </DialogHeader>
-                <RadioGroup value={selectedTier} onValueChange={(val) => setSelectedTier(val as Role)} className="gap-3 py-2">
+                <RadioGroup
+                    aria-label="Contributor tier"
+                    value={selectedTier}
+                    onValueChange={(val) => setSelectedTier(val as Role)}
+                    className="gap-3 py-2"
+                >
                     <label
                         htmlFor={`tier-base-${target.id}`}
                         className={cn(
@@ -506,6 +511,7 @@ function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
                                         </DialogDescription>
                                     </DialogHeader>
                                     <RadioGroup
+                                        aria-label="Contributor tier"
                                         value={pendingContributorTier}
                                         onValueChange={(val) => setPendingContributorTier(val as Role)}
                                         className="gap-3 py-2"
@@ -680,7 +686,9 @@ function PeopleTable({ actor }: { readonly actor: UserDto }): ReactNode {
             <Toolbar
                 trailing={
                     users.data === undefined ? undefined : (
-                        <span className="text-muted-foreground text-xs">{users.data.meta.total} people</span>
+                        <span role="status" className="text-muted-foreground text-xs">
+                            {users.data.meta.total} people
+                        </span>
                     )
                 }
             >

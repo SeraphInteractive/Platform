@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { DiscordButton } from "./DiscordButton";
 import {
     APPLY_STATIONS,
@@ -182,9 +182,18 @@ function PipelineStep({
     readonly alignClass: string;
 }): ReactNode {
     const tooltipId = useId();
+    // WCAG 1.4.13: the tooltip can be hovered, stays while hovered or focused, and Esc hides it without moving focus.
+    const [dismissed, setDismissed] = useState(false);
 
     return (
         <div
+            onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                    setDismissed(true);
+                }
+            }}
+            onMouseLeave={() => setDismissed(false)}
+            onBlur={() => setDismissed(false)}
             style={{ transitionDelay: active ? `${delayMs}ms` : "0ms" }}
             className={`group relative motion-safe:transition-[opacity,transform] motion-safe:duration-400 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 active ? "opacity-100 motion-safe:translate-y-0" : "motion-safe:translate-y-4 motion-safe:opacity-0"
@@ -208,9 +217,11 @@ function PipelineStep({
                 <div
                     id={tooltipId}
                     role="tooltip"
-                    className={`pointer-events-none absolute bottom-full z-40 mb-2.5 hidden w-52 rounded-lg border border-white/15 bg-[#11141b]/92 px-3 py-2 text-left shadow-xl backdrop-blur-md group-focus-within:block group-hover:block ${alignClass}`}
+                    className={`absolute bottom-full z-40 hidden w-52 pb-2.5 ${dismissed ? "" : "group-focus-within:block group-hover:block"} ${alignClass}`}
                 >
-                    <p className="text-xs leading-relaxed text-zinc-100">{station.info}</p>
+                    <p className="rounded-lg border border-white/15 bg-[#11141b]/92 px-3 py-2 text-left text-xs leading-relaxed text-zinc-100 shadow-xl backdrop-blur-md">
+                        {station.info}
+                    </p>
                 </div>
             )}
         </div>

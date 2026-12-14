@@ -85,6 +85,7 @@ function EditEntryDialog({ roundId, entry }: { readonly roundId: string; readonl
                 <Button size="xs" variant="ghost">
                     <Pencil className="size-3.5" />
                     Edit
+                    <span className="sr-only"> {entry.title}</span>
                 </Button>
             </DialogTrigger>
             <DialogContent>
@@ -211,7 +212,12 @@ export function ExamineEntryDialog({
                 <div className="space-y-4 py-1">
                     {entry.mediaUrl !== null && (
                         <div className="overflow-hidden rounded-lg border bg-muted/20">
-                            <EntryMedia url={entry.mediaUrl} title={entry.title} className="max-h-96 border-0 object-contain" />
+                            <EntryMedia
+                                url={entry.mediaUrl}
+                                captionsUrl={entry.captionsUrl}
+                                title={entry.title}
+                                className="max-h-96 border-0 object-contain"
+                            />
                         </div>
                     )}
                     {entry.description !== null && entry.description.trim().length > 0 && (
@@ -245,6 +251,7 @@ export function ExamineEntryDialog({
                                 }}
                             >
                                 Delete
+                                <span className="sr-only"> {entry.title}</span>
                             </ConfirmButton>
                         )}
                         {isAdmin && entry.isQuarantined && (
@@ -273,6 +280,7 @@ export function ExamineEntryDialog({
                                 }}
                             >
                                 Reject
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                         {canReview && entry.status !== EntryStatus.Approved && (
@@ -284,6 +292,7 @@ export function ExamineEntryDialog({
                                 }}
                             >
                                 Approve
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                     </div>
@@ -378,7 +387,7 @@ function EntryCard({
 
                 {entry.mediaUrl !== null && (
                     <div className="overflow-hidden rounded-lg border bg-muted/20">
-                        <EntryMedia url={entry.mediaUrl} title={entry.title} className="border-0" />
+                        <EntryMedia url={entry.mediaUrl} captionsUrl={entry.captionsUrl} title={entry.title} className="border-0" />
                     </div>
                 )}
 
@@ -421,6 +430,7 @@ function EntryCard({
                             }}
                         >
                             Delete
+                            <span className="sr-only"> {entry.title}</span>
                         </ConfirmButton>
                     )}
                 </div>
@@ -436,6 +446,7 @@ function EntryCard({
                                 }}
                             >
                                 Reject
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                         {canReview && entry.status !== EntryStatus.Approved && (
@@ -447,6 +458,7 @@ function EntryCard({
                                 }}
                             >
                                 Approve
+                                <span className="sr-only"> {entry.title}</span>
                             </Button>
                         )}
                     </div>
@@ -660,6 +672,7 @@ export function EntryModeration({
                 <EmptyState title={`No ${entryStatusLabels[status].toLowerCase()} entries`} />
             ) : (
                 <>
+                    <h2 className="sr-only">{entryStatusLabels[status]} entries</h2>
                     <ul className="grid gap-4 md:grid-cols-2">
                         {entries.data.data.map((entry) => (
                             <li key={entry.id}>

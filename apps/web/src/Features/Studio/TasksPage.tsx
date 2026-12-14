@@ -44,11 +44,12 @@ import {
     DropdownMenuTrigger
 } from "@/Components/Ui/dropdown-menu";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { Progress } from "@/Components/Ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
 import { useSession } from "@/Hooks/UseSession";
+import { focusAfterRender } from "@/Lib/Focus";
 import { difficultyLabels, shotStatusLabels, shotTypeLabels } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
 
@@ -534,19 +535,27 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                     )}
                     <div className="space-y-1.5 sm:col-span-4">
                         <div className="flex items-center justify-between">
-                            <Label>Reference images</Label>
+                            <GroupLabel id={`${formId}-images`}>Reference images</GroupLabel>
                             <span className="text-muted-foreground text-xs">{images.length}/4</span>
                         </div>
-                        <div className="grid grid-cols-4 gap-2">
-                            {images.map((img) => (
+                        <div role="group" aria-labelledby={`${formId}-images`} className="grid grid-cols-4 gap-2">
+                            {images.map((img, index) => (
                                 <div key={img.id} className="group relative aspect-video overflow-hidden rounded border bg-muted/40">
-                                    <img src={img.previewUrl} alt="" className="size-full object-cover" />
+                                    <img src={img.previewUrl} alt={`Reference ${index + 1}`} className="size-full object-cover" />
                                     <button
                                         type="button"
+                                        data-focus={`${img.id}-remove`}
                                         disabled={save.isPending}
-                                        onClick={() => removeImage(img.id)}
-                                        className="bg-background/80 hover:bg-destructive hover:text-destructive-foreground absolute top-1 right-1 rounded p-0.5 text-muted-foreground transition-colors"
-                                        aria-label="Remove image"
+                                        onClick={() => {
+                                            removeImage(img.id);
+                                            const neighbour = images[index + 1] ?? images[index - 1];
+                                            focusAfterRender(
+                                                neighbour === undefined ? null : `${neighbour.id}-remove`,
+                                                "add-reference-image"
+                                            );
+                                        }}
+                                        className="bg-background/80 hover:bg-destructive absolute top-1 right-1 grid size-6 place-items-center rounded text-muted-foreground transition-colors hover:text-white"
+                                        aria-label={`Remove reference image ${index + 1}`}
                                     >
                                         <X className="size-3.5" />
                                     </button>
@@ -555,6 +564,7 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                             {images.length < 4 && (
                                 <button
                                     type="button"
+                                    data-focus="add-reference-image"
                                     disabled={save.isPending}
                                     onClick={() => fileInputRef.current?.click()}
                                     className="hover:border-foreground/40 hover:bg-muted/30 flex aspect-video flex-col items-center justify-center gap-1 rounded border border-dashed text-xs text-muted-foreground transition-colors"
@@ -570,6 +580,8 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                             multiple
                             accept="image/png,image/jpeg,image/webp,image/gif"
                             className="sr-only"
+                            tabIndex={-1}
+                            aria-hidden="true"
                             onChange={handleFileSelect}
                         />
                     </div>
@@ -610,7 +622,7 @@ function TaskFormDialog({ shot, trigger }: { readonly shot?: ShotDto; readonly t
                                 <span className="truncate">{uploadLabel}</span>
                                 <span>{Math.round(uploadProgress * 100)}%</span>
                             </div>
-                            <Progress value={uploadProgress * 100} />
+                            <Progress value={uploadProgress * 100} aria-label="Upload progress" />
                         </div>
                     )}
                 </form>
@@ -658,6 +670,7 @@ function TaskRowActions({
                 trigger={
                     <Button size="xs" variant="ghost">
                         Edit
+                        <span className="sr-only"> {shot.shotCode}</span>
                     </Button>
                 }
             />
@@ -810,7 +823,9 @@ function TasksTable(): ReactNode {
             <Toolbar
                 trailing={
                     shots.data === undefined ? undefined : (
-                        <span className="text-muted-foreground text-xs">{shots.data.meta.total} tasks</span>
+                        <span role="status" className="text-muted-foreground text-xs">
+                            {shots.data.meta.total} tasks
+                        </span>
                     )
                 }
             >

@@ -6,7 +6,8 @@ import { matchesDeliverableKind } from "../Uploads/MagicBytes.js";
 
 const deliverableExtensions: Readonly<Record<DeliverableKind, readonly string[]>> = {
     [DeliverableKind.Video]: [".mp4", ".webm", ".mov"],
-    [DeliverableKind.Blend]: [".blend"]
+    [DeliverableKind.Blend]: [".blend"],
+    [DeliverableKind.Captions]: [".vtt"]
 };
 
 const tierDurationDays: Readonly<Record<DifficultyTier, number>> = {

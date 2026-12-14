@@ -27,19 +27,23 @@ interface Sent {
     readonly resendAvailableAt: number;
 }
 
-function EmailStep({ onSent }: { readonly onSent: (sent: Sent) => void }): ReactNode {
+function EmailStep({ initialEmail, onSent }: { readonly initialEmail: string; readonly onSent: (sent: Sent) => void }): ReactNode {
     const id = useId();
     const { turnstileSiteKey } = useSiteConfig();
-    const [email, setEmail] = useState("");
+    // WCAG 3.3.7: coming back to resend keeps the address the user already typed
+    const [email, setEmail] = useState(initialEmail);
+    const [problem, setProblem] = useState<string | null>(null);
     const [token, setToken] = useState<string | null>(turnstileSiteKey === null ? developmentToken : null);
     const [widget, setWidget] = useState(0);
 
     const send = useMutation({
         mutationFn: () => platformApi.startEmailVerification(email.trim(), token ?? ""),
         onSuccess: (started) => {
+            setProblem(null);
             onSent({ email: email.trim(), resendAvailableAt: new Date(started.resendAvailableAt).getTime() });
         },
         onError: (error) => {
+            setProblem(describeError(error));
             toast.error(describeError(error));
             if (turnstileSiteKey !== null) {
                 setToken(null);
@@ -66,12 +70,21 @@ function EmailStep({ onSent }: { readonly onSent: (sent: Sent) => void }): React
                     autoComplete="email"
                     required
                     maxLength={254}
+                    aria-invalid={problem !== null || undefined}
+                    aria-describedby={problem === null ? `${id}-hint` : `${id}-hint ${id}-problem`}
                     value={email}
                     onChange={(event) => {
                         setEmail(event.target.value);
                     }}
                 />
-                <p className="text-muted-foreground text-xs">We send a code to this address. We don&apos;t keep the address itself.</p>
+                <p id={`${id}-hint`} className="text-muted-foreground text-xs">
+                    We send a code to this address. We don&apos;t keep the address itself.
+                </p>
+                {problem !== null && (
+                    <p id={`${id}-problem`} role="alert" className="text-destructive text-sm">
+                        {problem}
+                    </p>
+                )}
             </div>
             {turnstileSiteKey !== null && <Turnstile key={widget} siteKey={turnstileSiteKey} action={captchaAction} onToken={setToken} />}
             <Button type="submit" disabled={token === null || email.trim().length === 0 || send.isPending}>
@@ -86,6 +99,7 @@ function CodeStep({ sent, onBack }: { readonly sent: Sent; readonly onBack: () =
     const now = useNow();
     const queryClient = useQueryClient();
     const [code, setCode] = useState("");
+    const [problem, setProblem] = useState<string | null>(null);
     const confirm = useMutation({
         mutationFn: () => platformApi.confirmEmailVerification(code),
         onSuccess: (user) => {
@@ -94,6 +108,7 @@ function CodeStep({ sent, onBack }: { readonly sent: Sent; readonly onBack: () =
         },
         onError: (error) => {
             setCode("");
+            setProblem(describeError(error));
             toast.error(describeError(error));
         }
     });
@@ -115,14 +130,23 @@ function CodeStep({ sent, onBack }: { readonly sent: Sent; readonly onBack: () =
                     id={id}
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    // this step replaces the email form the user just submitted, so focus moves to its only field
+                    // eslint-disable-next-line jsx-a11y/no-autofocus
                     autoFocus
                     maxLength={emailCodeLength}
                     className="w-40 font-mono text-lg tracking-[0.4em]"
+                    aria-invalid={problem !== null || undefined}
+                    aria-describedby={problem === null ? undefined : `${id}-problem`}
                     value={code}
                     onChange={(event) => {
                         setCode(event.target.value.replace(/\D/gu, "").slice(0, emailCodeLength));
                     }}
                 />
+                {problem !== null && (
+                    <p id={`${id}-problem`} role="alert" className="text-destructive text-sm">
+                        {problem}
+                    </p>
+                )}
                 <p className="text-muted-foreground text-xs">It expires in 15 minutes. Check your spam folder if it hasn&apos;t arrived.</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -154,6 +178,7 @@ function Verified({ user }: { readonly user: UserDto }): ReactNode {
 export function VerifyView(): ReactNode {
     const { user, isLoading } = useSession();
     const [sent, setSent] = useState<Sent | null>(null);
+    const [lastEmail, setLastEmail] = useState("");
 
     if (isLoading) {
         return <LoadingRows rows={3} />;
@@ -167,7 +192,13 @@ export function VerifyView(): ReactNode {
             {user.isVerified ? (
                 <Verified user={user} />
             ) : sent === null ? (
-                <EmailStep onSent={setSent} />
+                <EmailStep
+                    initialEmail={lastEmail}
+                    onSent={(next) => {
+                        setLastEmail(next.email);
+                        setSent(next);
+                    }}
+                />
             ) : (
                 <CodeStep
                     sent={sent}

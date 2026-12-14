@@ -74,6 +74,7 @@ export function AutoModDialog(): ReactNode {
 
                 <form onSubmit={onSubmit} className="flex items-center gap-2">
                     <Input
+                        aria-label="Pattern"
                         placeholder={isRegex ? "e.g. \\bscamlink\\b" : "e.g. scamlink"}
                         value={pattern}
                         onChange={(e) => setPattern(e.target.value)}
@@ -86,8 +87,9 @@ export function AutoModDialog(): ReactNode {
                         size="sm"
                         onClick={() => setIsRegex(!isRegex)}
                         title="Toggle regular expression mode"
+                        aria-pressed={isRegex}
                     >
-                        {isRegex ? "Regex" : "Word"}
+                        Regex
                     </Button>
                     <Button type="submit" size="sm" disabled={pattern.trim().length === 0 || addRule.isPending}>
                         <Plus className="size-4" />
@@ -98,14 +100,26 @@ export function AutoModDialog(): ReactNode {
                 <div className="relative">
                     <Search className="text-muted-foreground absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
                     <Input
+                        type="search"
+                        aria-label="Search rules"
                         placeholder="Search rules..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         className="h-8 pl-8 text-xs"
                     />
+                    <span role="status" className="sr-only">
+                        {search.trim().length > 0 && !rulesQuery.isPending
+                            ? `${filteredRules.length} ${filteredRules.length === 1 ? "rule" : "rules"} found`
+                            : ""}
+                    </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto min-h-[160px] max-h-[320px] rounded-md border divide-y">
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Rules"
+                    className="flex-1 overflow-y-auto min-h-[160px] max-h-[320px] rounded-md border divide-y"
+                >
                     {rulesQuery.isPending ? (
                         <div className="p-4 text-center text-xs text-muted-foreground">Loading rules...</div>
                     ) : filteredRules.length === 0 ? (

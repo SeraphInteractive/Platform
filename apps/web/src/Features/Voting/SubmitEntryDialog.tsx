@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    captionsContentType,
     EntryStatus,
     fieldRules,
     MediaContentType,
@@ -18,6 +19,7 @@ import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { uploadToStorage } from "@/Api/Uploads";
+import { CaptionsPicker } from "@/Components/Common/CaptionsPicker";
 import { FilePicker } from "@/Components/Common/FilePicker";
 import { RichTextInputField, TextInputField } from "@/Components/Common/FormField";
 import { MarkdownText } from "@/Components/Common/MarkdownText";
@@ -32,12 +34,36 @@ import { EntryCard } from "./EntryCard";
 import { EntryMedia } from "./EntryMedia";
 
 const acceptedMediaTypes: readonly string[] = Object.values(MediaContentType);
+const videoUrlPattern = /\.(?:mp4|webm|mov)(?:$|[?#])/iu;
 
 interface EntryDraft {
     readonly title: string;
     readonly description: string;
     readonly file: File | null;
     readonly removeMedia: boolean;
+    readonly captions: File | null;
+    readonly captionsProblem: string | null;
+    readonly removeCaptions: boolean;
+}
+
+function emptyDraft(entry: EntryDto | undefined): EntryDraft {
+    return {
+        title: entry?.title ?? "",
+        description: entry?.description ?? "",
+        file: null,
+        removeMedia: false,
+        captions: null,
+        captionsProblem: null,
+        removeCaptions: false
+    };
+}
+
+// the video the entry will have after saving: a newly picked one, or the current one if it is kept
+function hasVideoAfterSave(draft: EntryDraft, entry: EntryDto | undefined): boolean {
+    if (draft.file !== null) {
+        return draft.file.type.startsWith("video/");
+    }
+    return !draft.removeMedia && entry?.mediaUrl !== null && entry?.mediaUrl !== undefined && videoUrlPattern.test(entry.mediaUrl);
 }
 
 function fileProblem(file: File | null): string | null {
@@ -50,7 +76,8 @@ function validate(draft: EntryDraft): string | null {
     return (
         problemOf(fieldRules.entryTitle, draft.title) ??
         problemOf(fieldRules.entryDescription, draft.description) ??
-        fileProblem(draft.file)
+        fileProblem(draft.file) ??
+        draft.captionsProblem
     );
 }
 
@@ -66,35 +93,12 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
     const { user } = useSession();
     const queryClient = useQueryClient();
     const [open, setOpen] = useState(false);
-    const [draft, setDraft] = useState<EntryDraft>({
-        title: entry?.title ?? "",
-        description: entry?.description ?? "",
-        file: null,
-        removeMedia: false
-    });
+    const [draft, setDraft] = useState<EntryDraft>(() => emptyDraft(entry));
     const [formKey, setFormKey] = useState(0);
     const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-    const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (draft.file === null) {
-            setLocalPreviewUrl(null);
-            return;
-        }
-        const objectUrl = URL.createObjectURL(draft.file);
-        setLocalPreviewUrl(objectUrl);
-        return () => {
-            URL.revokeObjectURL(objectUrl);
-        };
-    }, [draft.file]);
 
     const resetForm = (): void => {
-        setDraft({
-            title: entry?.title ?? "",
-            description: entry?.description ?? "",
-            file: null,
-            removeMedia: false
-        });
+        setDraft(emptyDraft(entry));
         setUploadProgress(null);
         setFormKey((k) => k + 1);
     };
@@ -108,21 +112,36 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                 await uploadToStorage(upload, input.file, setUploadProgress);
                 uploadedKey = upload.key;
             }
+            const withVideo = hasVideoAfterSave(input, entry);
+            let uploadedCaptionsKey: string | undefined = undefined;
+            if (withVideo && input.captions !== null) {
+                const captions =
+                    input.captions.type === captionsContentType
+                        ? input.captions
+                        : new Blob([input.captions], { type: captionsContentType });
+                const upload = await platformApi.requestCaptionsUpload(captions.size);
+                setUploadProgress(0);
+                await uploadToStorage(upload, captions, setUploadProgress);
+                uploadedCaptionsKey = upload.key;
+            }
             const trimmedDescription = input.description.trim();
             const description = trimmedDescription.length === 0 ? null : trimmedDescription;
 
             if (mode === "edit" && entry !== undefined) {
                 const mediaKey = uploadedKey !== undefined ? uploadedKey : input.removeMedia ? null : undefined;
+                const captionsKey = uploadedCaptionsKey !== undefined ? uploadedCaptionsKey : input.removeCaptions ? null : undefined;
                 return platformApi.updateEntry(roundId, entry.id, {
                     title: input.title.trim(),
                     description,
-                    ...(mediaKey === undefined ? {} : { mediaKey })
+                    ...(mediaKey === undefined ? {} : { mediaKey }),
+                    ...(captionsKey === undefined ? {} : { captionsKey })
                 });
             }
             return platformApi.createEntry(roundId, {
                 title: input.title.trim(),
                 description,
-                mediaKey: uploadedKey ?? null
+                mediaKey: uploadedKey ?? null,
+                captionsKey: uploadedCaptionsKey ?? null
             });
         },
         onSuccess: () => {
@@ -165,7 +184,16 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
         }
     };
 
-    const previewMediaUrl = localPreviewUrl ?? (!draft.removeMedia && entry?.mediaUrl !== undefined ? entry.mediaUrl : null);
+    // a picked file is previewed directly; otherwise the current media, unless it is being removed
+    const previewFile = draft.file;
+    const previewMediaUrl = previewFile === null && !draft.removeMedia && entry?.mediaUrl !== undefined ? entry.mediaUrl : null;
+    const hasPreviewMedia = previewFile !== null || previewMediaUrl !== null;
+    const withVideo = hasVideoAfterSave(draft, entry);
+    // a new video drops the current captions on save unless new ones are picked
+    const keepsCurrentCaptions = mode === "edit" && draft.file === null && !draft.removeMedia && !draft.removeCaptions;
+    const currentCaptionsUrl = entry?.captionsUrl ?? null;
+    const previewCaptionsFile = withVideo && draft.captionsProblem === null ? draft.captions : null;
+    const previewCaptionsUrl = withVideo && previewCaptionsFile === null && keepsCurrentCaptions ? currentCaptionsUrl : null;
     const previewMediaKindHint: "image" | "video" | null =
         draft.file !== null ? (draft.file.type.startsWith("video/") ? "video" : "image") : null;
     const previewTitle = draft.title.trim().length > 0 ? draft.title.trim() : "Untitled proposal";
@@ -215,6 +243,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                         <RichTextInputField
                             id={`${formId}-description`}
                             label="Description (optional)"
+                            hint="For a video, describe what happens in it for people who can't see or hear it."
                             value={draft.description}
                             rule={fieldRules.entryDescription}
                             limit={textLimits.entryDescription}
@@ -240,7 +269,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                         }}
                                     >
                                         <Trash2 className="size-3.5" />
-                                        Remove
+                                        Remove<span className="sr-only"> current media</span>
                                     </Button>
                                 </div>
                             )}
@@ -271,8 +300,65 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                 }}
                             />
                             {fileProblem(draft.file) !== null && <p className="text-destructive text-xs">{fileProblem(draft.file)}</p>}
-                            {uploadProgress !== null && <Progress value={uploadProgress * 100} aria-label="Upload progress" />}
                         </div>
+                        {withVideo && (
+                            <CaptionsPicker
+                                id={`${formId}-captions`}
+                                file={draft.captions}
+                                problem={draft.captionsProblem}
+                                disabled={submit.isPending}
+                                onChange={(captions, captionsProblem) => {
+                                    setDraft((current) => ({
+                                        ...current,
+                                        captions,
+                                        captionsProblem,
+                                        removeCaptions: captions !== null ? false : current.removeCaptions
+                                    }));
+                                }}
+                            >
+                                {currentCaptionsUrl !== null && keepsCurrentCaptions && draft.captions === null && (
+                                    <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2 text-xs">
+                                        <span className="text-muted-foreground truncate">
+                                            Current captions attached. Pick a file below to replace them.
+                                        </span>
+                                        <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="ghost"
+                                            disabled={submit.isPending}
+                                            onClick={() => {
+                                                setDraft((current) => ({ ...current, removeCaptions: true }));
+                                            }}
+                                        >
+                                            <Trash2 className="size-3.5" />
+                                            Remove<span className="sr-only"> current captions</span>
+                                        </Button>
+                                    </div>
+                                )}
+                                {currentCaptionsUrl !== null && draft.removeCaptions && draft.captions === null && (
+                                    <div className="flex items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2 text-xs">
+                                        <span className="text-muted-foreground">Current captions will be removed on save.</span>
+                                        <Button
+                                            type="button"
+                                            size="xs"
+                                            variant="ghost"
+                                            disabled={submit.isPending}
+                                            onClick={() => {
+                                                setDraft((current) => ({ ...current, removeCaptions: false }));
+                                            }}
+                                        >
+                                            Undo
+                                        </Button>
+                                    </div>
+                                )}
+                                {currentCaptionsUrl !== null && mode === "edit" && draft.file !== null && draft.captions === null && (
+                                    <p className="text-muted-foreground text-xs">
+                                        Replacing the video removes its current captions. Pick captions for the new video.
+                                    </p>
+                                )}
+                            </CaptionsPicker>
+                        )}
+                        {uploadProgress !== null && <Progress value={uploadProgress * 100} aria-label="Upload progress" />}
                     </form>
 
                     <div className="space-y-2.5">
@@ -292,6 +378,7 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                                     description={previewDescription}
                                     status={entry?.status ?? EntryStatus.PendingReview}
                                     mediaUrl={previewMediaUrl}
+                                    mediaFile={previewFile}
                                     mediaKindHint={previewMediaKindHint}
                                     author={previewAuthor}
                                     createdAt={entry?.createdAt}
@@ -300,19 +387,22 @@ function EntryFormDialog({ mode, roundId, entry, trigger }: EntryFormDialogProps
                             </TabsContent>
                             <TabsContent value="detail" className="mt-0">
                                 <div className="bg-card space-y-3 rounded-xl border p-3.5 text-sm">
-                                    {previewMediaUrl !== null && (
+                                    {hasPreviewMedia && (
                                         <div className="overflow-hidden rounded-lg border bg-black/30">
                                             <EntryMedia
                                                 url={previewMediaUrl}
+                                                file={previewFile}
                                                 mediaKindHint={previewMediaKindHint}
                                                 title={previewTitle}
                                                 controls
+                                                captionsUrl={previewCaptionsUrl}
+                                                captionsFile={previewCaptionsFile}
                                                 className="max-h-48 object-contain"
                                             />
                                         </div>
                                     )}
                                     <div className="space-y-1">
-                                        <h4 className="font-semibold leading-snug break-words">{previewTitle}</h4>
+                                        <h3 className="font-semibold leading-snug break-words">{previewTitle}</h3>
                                         {previewAuthor !== null && <UserChip user={previewAuthor} prefix="@" size="xs" />}
                                     </div>
                                     {previewDescription !== null ? (

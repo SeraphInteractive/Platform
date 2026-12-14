@@ -79,6 +79,8 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
     const video = safeHttpUrl(item.videoUrl);
     const blend = safeHttpUrl(item.blendUrl);
     const vault = safeHttpUrl(item.vaultUrl ?? null);
+    // captions are served by the platform API on this origin, so only accept that path shape
+    const captions = item.captionsUrl !== null && item.captionsUrl.startsWith("/api/v1/") ? item.captionsUrl : null;
     const isOwn = reviewerId !== null && item.contributor?.id === reviewerId;
     const hasContributorNotes = item.notes !== null && item.notes.trim().length > 0;
 
@@ -123,7 +125,11 @@ function ReviewCard({ item, reviewerId }: { readonly item: ReviewQueueItemDto; r
                 <div className="min-w-0 space-y-3">
                     {video !== null ? (
                         <div className="overflow-hidden rounded-lg border bg-black/20">
-                            <video src={video} controls preload="metadata" playsInline className="aspect-video w-full" />
+                            {/* captions are optional for submissions, so the track is conditional and the rule cannot see it */}
+                            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+                            <video src={video} controls preload="metadata" playsInline className="aspect-video w-full">
+                                {captions !== null && <track kind="captions" src={captions} srcLang="en" label="English" default />}
+                            </video>
                         </div>
                     ) : (
                         <div className="bg-muted/30 text-muted-foreground flex aspect-video flex-col items-center justify-center gap-1 rounded-lg border px-4 text-center text-xs">
@@ -309,7 +315,7 @@ function ReviewLedgerDetailDialog({ item }: { readonly item: ReviewQueueItemDto 
             <DialogTrigger asChild>
                 <Button variant="outline" size="sm">
                     <Eye className="size-3.5" />
-                    Details
+                    Details<span className="sr-only"> for {item.shot.shotCode}</span>
                 </Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-xl">
@@ -363,7 +369,7 @@ function ReviewLedgerDetailDialog({ item }: { readonly item: ReviewQueueItemDto 
                     )}
 
                     {item.aiFlags.length > 0 && (
-                        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+                        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-warning">
                             <p className="mb-1 flex items-center gap-1.5 font-medium">
                                 <AlertTriangle className="size-3.5" />
                                 Metadata / AI flags ({item.aiFlags.length})
@@ -438,7 +444,7 @@ function ReviewLedger(): ReactNode {
                     <p className="text-muted-foreground text-sm">Full review history and supervisor feedback across task submissions</p>
                 </div>
                 {data !== undefined && (
-                    <span className="text-muted-foreground text-xs tabular-nums">
+                    <span role="status" className="text-muted-foreground text-xs tabular-nums">
                         {data.meta.total} {data.meta.total === 1 ? "record" : "records"}
                     </span>
                 )}
@@ -522,7 +528,8 @@ function ReviewLedger(): ReactNode {
                                                     <span className="text-muted-foreground">{shotTypeLabels[item.shot.shotType]}</span>
                                                     {item.aiFlags.length > 0 && (
                                                         <AlertTriangle
-                                                            className="size-3.5 text-amber-400"
+                                                            className="text-warning size-3.5"
+                                                            role="img"
                                                             aria-label={`${item.aiFlags.length} flagged metadata warning(s)`}
                                                         />
                                                     )}

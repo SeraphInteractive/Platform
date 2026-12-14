@@ -206,6 +206,7 @@ function ClientForm({
             }}
         >
             <Input
+                aria-label="Client name"
                 placeholder="Client name"
                 value={name}
                 maxLength={120}
@@ -245,6 +246,7 @@ function ClientForm({
                 </fieldset>
             )}
             <textarea
+                aria-label="Redirect URIs, one per line"
                 className="border-input bg-background w-full rounded-md border p-2 font-mono text-xs"
                 rows={3}
                 placeholder={"Redirect URIs, one per line (https or http://127.0.0.1:port)"}
@@ -400,6 +402,7 @@ function KeysPanel({
                 }}
             >
                 <Input
+                    aria-label="Key label"
                     placeholder="Key label"
                     value={label}
                     maxLength={80}
@@ -449,6 +452,7 @@ function ClientsPanel({ capabilities, canManage }: { readonly capabilities: Capa
                 }
                 actions={
                     <Button
+                        aria-expanded={creating}
                         onClick={() => {
                             setCreating(!creating);
                         }}
@@ -497,6 +501,7 @@ function ClientsPanel({ capabilities, canManage }: { readonly capabilities: Capa
                                     <Button
                                         size="sm"
                                         variant="outline"
+                                        aria-expanded={editingId === client.id}
                                         onClick={() => {
                                             setEditingId(editingId === client.id ? null : client.id);
                                         }}

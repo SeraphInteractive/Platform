@@ -38,6 +38,7 @@ function mockEntry(id: string, title: string): EntryDto {
         status: EntryStatus.Approved,
         isQuarantined: false,
         mediaUrl: "https://example.com/media.png",
+        captionsUrl: null,
         aiFlags: [],
         submittedBy: "5d208b4b-e013-4244-86a2-077de8803350",
         author: null,

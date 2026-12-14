@@ -4,6 +4,8 @@ import { RaidFlag, RaidSeverity } from "@platform/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Scale, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefreshEnabled } from "@/Hooks/UseAutoRefresh";
 import { platformApi } from "@/Api/PlatformApi";
 import { ApiError } from "@/Api/ApiClient";
 import { queryKeys } from "@/Api/QueryKeys";
@@ -117,7 +119,8 @@ export interface RoundIntegrityProps {
 
 export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, onTabChange }: RoundIntegrityProps): ReactNode {
     const queryClient = useQueryClient();
-    const roundEvents = useRoundEvents(roundId, live);
+    const autoRefresh = useAutoRefreshEnabled();
+    const roundEvents = useRoundEvents(roundId, live && autoRefresh);
     const lastRefresh = useRef(0);
     const latestEvent = roundEvents.events[0];
     const [internalTab, setInternalTab] = useState<IntegrityTab>(defaultTab);
@@ -136,7 +139,7 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
     const telemetry = useQuery({
         queryKey: queryKeys.telemetry(roundId),
         queryFn: () => platformApi.telemetry(roundId),
-        refetchInterval: 60_000
+        refetchInterval: autoRefresh ? 60_000 : false
     });
     const leaderboard = useQuery({
         queryKey: queryKeys.leaderboard(roundId),
@@ -159,16 +162,19 @@ export function RoundIntegrity({ roundId, live, defaultTab = "raid", activeTab, 
                 }}
                 className="space-y-6"
             >
-                <TabsList>
-                    <TabsTrigger value="raid" className="flex items-center gap-1.5">
-                        <ShieldAlert className="size-3.5" />
-                        <span>Raid Detection</span>
-                    </TabsTrigger>
-                    <TabsTrigger value="invariance" className="flex items-center gap-1.5">
-                        <Scale className="size-3.5" />
-                        <span>Invariance</span>
-                    </TabsTrigger>
-                </TabsList>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <TabsList>
+                        <TabsTrigger value="raid" className="flex items-center gap-1.5">
+                            <ShieldAlert className="size-3.5" />
+                            <span>Raid Detection</span>
+                        </TabsTrigger>
+                        <TabsTrigger value="invariance" className="flex items-center gap-1.5">
+                            <Scale className="size-3.5" />
+                            <span>Invariance</span>
+                        </TabsTrigger>
+                    </TabsList>
+                    {live && <AutoRefreshToggle />}
+                </div>
 
                 <TabsContent value="raid" className="space-y-6">
                     {live && <LiveFeed events={roundEvents.events} state={roundEvents.state} titleOf={titleOf} />}

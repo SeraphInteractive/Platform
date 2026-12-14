@@ -12,13 +12,13 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BadgeCheck } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import { ApiError, describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
+import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { TextInputField } from "@/Components/Common/FormField";
 import { PageHeader } from "@/Components/Common/PageHeader";
-import { EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
+import { ActionError, EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
 import { Button } from "@/Components/Ui/button";
 import { Checkbox } from "@/Components/Ui/checkbox";
 import { DocumentSections } from "@/Features/Documents/DocumentView";
@@ -53,10 +53,7 @@ function Review({ token, review }: { readonly token: string; readonly review: Gu
     const [legalName, setLegalName] = useState("");
     const [accepted, setAccepted] = useState(false);
     const decide = useMutation({
-        mutationFn: (decision: GuardianDecision) => platformApi.guardianDecide(token, { decision, legalName, accepted }),
-        onError: (error) => {
-            toast.error(describeError(error));
-        }
+        mutationFn: (decision: GuardianDecision) => platformApi.guardianDecide(token, { decision, legalName, accepted })
     });
 
     if (decide.data !== undefined) {
@@ -76,7 +73,8 @@ function Review({ token, review }: { readonly token: string; readonly review: Gu
                     {formatDateTime(review.expiresAt)}.
                 </p>
             </div>
-            <div className="max-h-[28rem] overflow-y-auto border p-4">
+            {/* focusable so keyboard users can scroll it (WCAG 2.1.1) */}
+            <div tabIndex={0} role="region" aria-label={review.document.title} className="max-h-[28rem] overflow-y-auto border p-4">
                 <DocumentSections document={review.document} />
             </div>
             <form
@@ -113,17 +111,22 @@ function Review({ token, review }: { readonly token: string; readonly review: Gu
                     <Button type="submit" disabled={!hasName || !accepted || decide.isPending}>
                         Give consent
                     </Button>
-                    <Button
-                        type="button"
-                        variant="outline"
+                    {/* WCAG 3.3.4: declining is a legal decision, so it is confirmed first */}
+                    <ConfirmButton
+                        title="Decline the agreement?"
+                        description={`${review.contributor.legalName} will not be able to contribute under this agreement. You cannot undo this from this link.`}
+                        confirmLabel="Decline"
+                        destructive
+                        size="default"
                         disabled={!hasName || decide.isPending}
-                        onClick={() => {
+                        onConfirm={() => {
                             decide.mutate(GuardianDecision.Reject);
                         }}
                     >
                         Decline
-                    </Button>
+                    </ConfirmButton>
                 </div>
+                <ActionError error={decide.error} />
             </form>
         </div>
     );

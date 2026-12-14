@@ -98,7 +98,7 @@ export const ScriptImage = Node.create<ScriptImageOptions>({
             // floating action toolbar on hover or selection
             const toolbar = document.createElement("div");
             toolbar.className =
-                "no-print absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150";
+                "no-print absolute top-2.5 right-2.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity duration-150";
 
             const captionBtn = document.createElement("button");
             captionBtn.type = "button";

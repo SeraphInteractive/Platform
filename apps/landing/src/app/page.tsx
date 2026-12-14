@@ -50,7 +50,7 @@ export default function LandingPage(): ReactNode {
     */
 
     return (
-        <main id="main" tabIndex={-1} className="relative isolate z-10 h-dvh w-full overflow-hidden outline-none">
+        <main id="main" tabIndex={-1} className="relative isolate z-10 h-[max(100dvh,30rem)] w-full overflow-hidden outline-none">
             {/* 0: home */}
             <StageSlide index={0} id="home" labelledBy="home-heading" className="flex flex-col items-center">
                 {/* optical center in the upper sky mist above the stairway horizon */}
@@ -71,9 +71,9 @@ export default function LandingPage(): ReactNode {
                     </div>
                 </div>
 
-                {/* borderless slate ink fades softly into the bright cloud mist */}
+                {/* solid slate ink with a light halo, so contrast holds over any part of the sky (WCAG 1.4.3) */}
                 <div className="flex w-full justify-center px-4 pt-2.5 sm:px-8 sm:pt-3">
-                    <p className="whitespace-nowrap bg-linear-to-b from-[#0e2138]/82 to-[#2a4c70]/68 bg-clip-text text-center text-[clamp(7.2px,2.15vw,13px)] font-semibold tracking-[0.12em] text-transparent uppercase drop-shadow-[0_0_12px_rgba(235,244,252,0.75)] sm:tracking-[0.28em]">
+                    <p className="text-balance text-center text-[clamp(11px,2.15vw,13px)] font-semibold tracking-[0.12em] text-[#0e2138] uppercase drop-shadow-[0_0_12px_rgba(235,244,252,0.75)] sm:tracking-[0.28em]">
                         A Community Centered Independent Motion Picture
                     </p>
                 </div>

@@ -142,7 +142,7 @@ function Dashboard(): ReactNode {
                                 <span className="text-foreground font-medium">{pipeline.data.stepTitle}</span>
                                 <span className="text-muted-foreground font-mono">{Math.round(pipeline.data.progressPercent)}%</span>
                             </div>
-                            <Progress value={pipeline.data.progressPercent} className="h-1.5" />
+                            <Progress value={pipeline.data.progressPercent} className="h-1.5" aria-label="Pipeline progress" />
                             <p className="text-muted-foreground text-[11px]">
                                 Phase {pipeline.data.phaseNumber}: {pipeline.data.phaseTitle}
                             </p>

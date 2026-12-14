@@ -349,9 +349,13 @@ export function DiscordButton({ label = "Discord", variant = "primary", classNam
                                                         />
                                                     </span>
                                                     <span className="truncate font-medium">{member.username}</span>
+                                                    {/* the status dot is colour only (WCAG 1.4.1), so name the status too */}
+                                                    <span className="sr-only">
+                                                        , {member.status === "dnd" ? "do not disturb" : member.status}
+                                                    </span>
                                                 </div>
                                                 {member.game?.name && (
-                                                    <span className="max-w-24 shrink-0 truncate text-[10px] text-white/45">
+                                                    <span className="max-w-24 shrink-0 truncate text-[10px] text-white/65">
                                                         {member.game.name}
                                                     </span>
                                                 )}

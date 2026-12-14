@@ -23,7 +23,8 @@ import { ScreenplayToolbar, type ViewLayoutMode } from "@/components/ScreenplayT
 import { SceneNavigator, type SceneItem } from "@/components/SceneNavigator";
 import { BeatBoard } from "@/components/BeatBoard";
 import { OutlineView } from "@/components/OutlineView";
-import { AutocompleteMenu } from "@/components/AutocompleteMenu";
+import { AutocompleteMenu, AUTOCOMPLETE_LIST_ID, autocompleteOptionId } from "@/components/AutocompleteMenu";
+import { announce } from "@/lib/a11y";
 import { CommandPalette } from "@/components/CommandPalette";
 import { FindReplaceBar } from "@/components/FindReplaceBar";
 import { ArcShortcutDock } from "@/components/ArcShortcutDock";
@@ -113,6 +114,11 @@ function ScreenplayEditorContent() {
     const [insertImageOpen, setInsertImageOpen] = useState(false);
     const [isInviteOpen, setIsInviteOpen] = useState(false);
     const [scriptTitle, setScriptTitle] = useState("Untitled Screenplay");
+
+    // WCAG 2.4.2: name the tab after the open screenplay
+    useEffect(() => {
+        document.title = `${scriptTitle} · Studio · Project Stairway`;
+    }, [scriptTitle]);
     const [titlePageData, setTitlePageData] = useState<TitlePageData>(DEFAULT_TITLE_PAGE);
 
     const handleTogglePageTheme = useCallback(() => {
@@ -322,6 +328,10 @@ function ScreenplayEditorContent() {
         editorProps: {
             attributes: {
                 class: "screenplay-container focus:outline-none",
+                role: "textbox",
+                "aria-multiline": "true",
+                "aria-label": "Screenplay",
+                "aria-describedby": "screenplay-editor-help",
                 spellcheck: "true",
                 "data-gramm": "true",
                 "data-gramm_editor": "true",
@@ -664,6 +674,34 @@ function ScreenplayEditorContent() {
         suggestionsStateRef.current.isOpen = false;
         setShowSuggestions(false);
     }, []);
+
+    // expose the autocomplete list to assistive technology: the editor points at the highlighted option
+    // and the number of suggestions is announced when the list opens
+    const suggestionCount = showSuggestions ? suggestions.length : 0;
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) return;
+        const dom = editor.view.dom;
+        if (suggestionCount > 0) {
+            dom.setAttribute("aria-controls", AUTOCOMPLETE_LIST_ID);
+            dom.setAttribute("aria-activedescendant", autocompleteOptionId(suggestionIndex));
+        } else {
+            dom.removeAttribute("aria-controls");
+            dom.removeAttribute("aria-activedescendant");
+        }
+    }, [editor, suggestionCount, suggestionIndex]);
+
+    useEffect(() => {
+        if (suggestionCount > 0) {
+            announce(
+                `${suggestionCount} ${suggestionCount === 1 ? "suggestion" : "suggestions"}. Up and down arrows to choose, Tab to accept, Escape to dismiss.`
+            );
+        }
+    }, [suggestionCount]);
+
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) return;
+        editor.view.dom.setAttribute("aria-readonly", String(isReadOnly));
+    }, [editor, isReadOnly]);
 
     const handleCloseSuggestions = useCallback(() => {
         suggestionsStateRef.current.isOpen = false;
@@ -1021,8 +1059,26 @@ function ScreenplayEditorContent() {
         [editor]
     );
 
+    // keyboard way to open the block formatting menu (change element, move block) at the cursor
+    const openFormattingMenuAtCursor = useCallback(() => {
+        if (!editor || isReadOnly) return;
+        let coords = { x: 120, y: 120 };
+        try {
+            const rect = editor.view.coordsAtPos(editor.state.selection.from);
+            coords = { x: rect.left, y: rect.bottom + 6 };
+        } catch {}
+        setContextMenuPos(coords);
+        setIsContextMenuOpen(true);
+    }, [editor, isReadOnly]);
+
     useEffect(() => {
         const handleGlobalKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "/") {
+                e.preventDefault();
+                openFormattingMenuAtCursor();
+                return;
+            }
+
             if (e.altKey && e.key === "Backspace") {
                 e.preventDefault();
                 handleStashCut();
@@ -1064,7 +1120,15 @@ function ScreenplayEditorContent() {
 
         window.addEventListener("keydown", handleGlobalKey);
         return () => window.removeEventListener("keydown", handleGlobalKey);
-    }, [findReplaceOpen, commandPaletteOpen, insertImageOpen, isFocusMode, handleStashCut, handleTogglePageTheme]);
+    }, [
+        findReplaceOpen,
+        commandPaletteOpen,
+        insertImageOpen,
+        isFocusMode,
+        handleStashCut,
+        handleTogglePageTheme,
+        openFormattingMenuAtCursor
+    ]);
 
     // sync element formatting to css variables
     useEffect(() => {
@@ -1702,7 +1766,7 @@ function ScreenplayEditorContent() {
 
     if (!mounted) {
         return (
-            <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-500 font-mono text-xs select-none">
+            <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
                 Initializing Studio...
             </div>
         );
@@ -1735,6 +1799,10 @@ function ScreenplayEditorContent() {
 
     return (
         <div className="flex flex-col h-screen overflow-hidden bg-[#1a1c1f] script-editor-page">
+            <p id="screenplay-editor-help" className="sr-only">
+                Tab and Shift+Tab change the screenplay element. To leave the editor with the keyboard, press Escape then Tab, or press
+                Control+M to make Tab move focus. Control+Slash opens the block menu; Alt+Shift+Up or Down moves the current block.
+            </p>
             {/* Arc Studio Pure Minimalist Header */}
             <ScreenplayToolbar
                 editor={editor}
@@ -1784,7 +1852,7 @@ function ScreenplayEditorContent() {
 
                 {/* Center Main Stage */}
                 {layoutMode === "outline" && !isFocusMode ? (
-                    <main className="flex-1 overflow-hidden">
+                    <main id="main" tabIndex={-1} className="flex-1 overflow-hidden outline-none">
                         <OutlineView
                             scriptId={scriptId || undefined}
                             onInsertBeatToScript={handleInsertBeat}
@@ -1797,7 +1865,7 @@ function ScreenplayEditorContent() {
                         />
                     </main>
                 ) : layoutMode === "beatboard" && !isFocusMode ? (
-                    <main className="flex-1 overflow-hidden">
+                    <main id="main" tabIndex={-1} className="flex-1 overflow-hidden outline-none">
                         <BeatBoard
                             scriptId={scriptId || undefined}
                             onInsertBeatToScript={handleInsertBeat}
@@ -1809,6 +1877,8 @@ function ScreenplayEditorContent() {
                         {/* Left half: Screenplay Canvas */}
                         <div className="flex-1 flex flex-col relative overflow-hidden bg-[#1a1c1f] border-r border-[#33353a]">
                             <main
+                                id="main"
+                                tabIndex={-1}
                                 onContextMenu={(e) => {
                                     // allow native context menu inside editor so spellcheck, extensions, and Grammarly show suggestions
                                     const isInsideEditor = (e.target as HTMLElement)?.closest(".ProseMirror");
@@ -1827,7 +1897,7 @@ function ScreenplayEditorContent() {
                                 className="flex-1 overflow-y-auto relative"
                             >
                                 {isPageView ? (
-                                    <div className="flex flex-col items-center pt-8 pb-[65vh] px-4 space-y-8 select-text">
+                                    <div className="flex flex-col items-center min-w-fit pt-8 pb-[65vh] px-4 space-y-8 select-text">
                                         <div className={`screenplay-page-sheet ${pageTheme === "light" ? "screenplay-page-light" : ""}`}>
                                             <TitlePage
                                                 data={titlePageData}
@@ -1935,7 +2005,7 @@ function ScreenplayEditorContent() {
                                         >
                                             <span
                                                 className={`px-3 text-[10px] font-mono uppercase tracking-widest ${
-                                                    pageTheme === "light" ? "bg-white text-zinc-500" : "bg-[#1a1c1f] text-zinc-500"
+                                                    pageTheme === "light" ? "bg-white text-zinc-600" : "bg-[#1a1c1f] text-zinc-400"
                                                 }`}
                                             >
                                                 Screenplay Start - Page 1
@@ -2056,6 +2126,8 @@ function ScreenplayEditorContent() {
                     /* Script Full Mode */
                     <div className="flex-1 flex flex-col relative overflow-hidden bg-[#1a1c1f]">
                         <main
+                            id="main"
+                            tabIndex={-1}
                             onContextMenu={(e) => {
                                 // allow native context menu inside editor so spellcheck, extensions, and Grammarly show suggestions
                                 const isInsideEditor = (e.target as HTMLElement)?.closest(".ProseMirror");
@@ -2074,11 +2146,12 @@ function ScreenplayEditorContent() {
                             className="flex-1 overflow-y-auto relative"
                         >
                             {activePreviewId && (
-                                <div className="no-print sticky top-0 z-20 flex items-center justify-between px-4 py-2 bg-[#16171a] border-b border-[#33353a] text-zinc-300 text-xs backdrop-blur-md font-mono">
-                                    <span>Viewing historical snapshot preview (Read-only)</span>
+                                <div className="no-print sticky top-0 z-20 flex flex-wrap gap-2 items-center justify-between px-4 py-2 bg-[#16171a] border-b border-[#33353a] text-zinc-300 text-xs backdrop-blur-md font-mono">
+                                    <span role="status">Viewing historical snapshot preview (Read-only)</span>
                                     <button
+                                        type="button"
                                         onClick={() => handlePreviewVersion(null)}
-                                        className="px-2.5 py-0.5 bg-[#27292c] hover:bg-[#25262a] border border-[#33353a] text-zinc-200 rounded text-[11px]"
+                                        className="min-h-6 px-2.5 py-0.5 bg-[#27292c] hover:bg-[#25262a] border border-[#33353a] text-zinc-200 rounded text-[11px]"
                                     >
                                         Exit Preview
                                     </button>
@@ -2086,7 +2159,7 @@ function ScreenplayEditorContent() {
                             )}
 
                             {isPageView ? (
-                                <div className="flex flex-col items-center pt-8 pb-[65vh] px-4 space-y-8 select-text">
+                                <div className="flex flex-col items-center min-w-fit pt-8 pb-[65vh] px-4 space-y-8 select-text">
                                     <div className={`screenplay-page-sheet ${pageTheme === "light" ? "screenplay-page-light" : ""}`}>
                                         <TitlePage
                                             data={titlePageData}
@@ -2194,7 +2267,7 @@ function ScreenplayEditorContent() {
                                     >
                                         <span
                                             className={`px-3 text-[10px] font-mono uppercase tracking-widest ${
-                                                pageTheme === "light" ? "bg-white text-zinc-500" : "bg-[#1a1c1f] text-zinc-500"
+                                                pageTheme === "light" ? "bg-white text-zinc-600" : "bg-[#1a1c1f] text-zinc-400"
                                             }`}
                                         >
                                             Screenplay Start - Page 1
@@ -2387,13 +2460,14 @@ function ScreenplayEditorContent() {
                     onToggleFocusMode={() => setIsFocusMode((f) => !f)}
                     pageTheme={pageTheme}
                     onTogglePageTheme={handleTogglePageTheme}
+                    onOpenFormattingMenu={isReadOnly ? undefined : () => window.setTimeout(openFormattingMenuAtCursor, 0)}
                 />
 
                 {/* Arc Studio Bottom-Right Status Telemetry Capsule */}
                 {!isFocusMode && layoutMode !== "beatboard" && layoutMode !== "outline" && (
                     <div className="no-print fixed bottom-12 md:bottom-6 right-4 md:right-6 z-30 flex items-center gap-2 px-2.5 md:px-3 py-1 md:py-1.5 bg-[#16171a]/95 hover:bg-[#212326] border border-[#33353a] rounded-full text-[11px] md:text-xs font-mono text-zinc-400 shadow-xl backdrop-blur-md select-none transition-colors">
                         <span className="hidden sm:inline">{wordCount} words</span>
-                        <span className="hidden sm:inline text-zinc-600">|</span>
+                        <span className="hidden sm:inline text-zinc-400">|</span>
                         <span className="text-zinc-200 font-semibold">
                             Page {currentPage} / {totalPages}
                         </span>
@@ -2420,7 +2494,7 @@ export default function ScreenplayEditorPage() {
     return (
         <Suspense
             fallback={
-                <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-500 font-mono text-xs select-none">
+                <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
                     Loading Screenplay Editor...
                 </div>
             }

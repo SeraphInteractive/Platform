@@ -28,6 +28,7 @@ function mockEntry(id: string, roundId: string, submittedBy: string, status: Ent
         submittedBy,
         isQuarantined: false,
         mediaUrl: null,
+        captionsUrl: null,
         aiFlags: [],
         author: null,
         createdAt: "2026-10-21T00:00:00.000Z",

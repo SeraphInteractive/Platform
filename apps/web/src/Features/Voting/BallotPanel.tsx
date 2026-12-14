@@ -16,6 +16,7 @@ import { Alert, AlertDescription } from "@/Components/Ui/alert";
 import { Button } from "@/Components/Ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/Components/Ui/card";
 import { loginHref, useSession } from "@/Hooks/UseSession";
+import { focusAfterRender } from "@/Lib/Focus";
 import { formatDateTime } from "@/Lib/Format";
 import { movePick, samePicks, togglePick } from "@/Lib/Ranking";
 import { cn } from "@/Lib/Utils";
@@ -73,7 +74,9 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
             {round.pollType === PollType.RankedChoice && (
                 <Card>
                     <CardHeader>
-                        <CardTitle className="text-sm">Your ranking</CardTitle>
+                        <CardTitle level={2} className="text-sm">
+                            Your ranking
+                        </CardTitle>
                         <CardDescription>Pick exactly {required} entries, best first. Use arrows to reorder.</CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -92,10 +95,12 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                                 <Button
                                                     size="icon-xs"
                                                     variant="ghost"
-                                                    aria-label="Move up"
+                                                    aria-label={`Move ${entry?.title ?? "entry"} up`}
+                                                    data-focus={`${pick}-up`}
                                                     disabled={index === 0}
                                                     onClick={() => {
                                                         setPicks((current) => movePick(current, index, -1));
+                                                        focusAfterRender(`${pick}-up`, `${pick}-down`);
                                                     }}
                                                 >
                                                     <ArrowUp />
@@ -103,10 +108,12 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                                 <Button
                                                     size="icon-xs"
                                                     variant="ghost"
-                                                    aria-label="Move down"
+                                                    aria-label={`Move ${entry?.title ?? "entry"} down`}
+                                                    data-focus={`${pick}-down`}
                                                     disabled={index === picks.length - 1}
                                                     onClick={() => {
                                                         setPicks((current) => movePick(current, index, 1));
+                                                        focusAfterRender(`${pick}-down`, `${pick}-up`);
                                                     }}
                                                 >
                                                     <ArrowDown />
@@ -114,10 +121,13 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                                 <Button
                                                     size="icon-xs"
                                                     variant="ghost"
-                                                    aria-label="Remove"
+                                                    aria-label={`Remove ${entry?.title ?? "entry"} from ranking`}
                                                     onClick={() => {
                                                         toggle(pick);
+                                                        const next = picks[index + 1] ?? picks[index - 1];
+                                                        focusAfterRender(next === undefined ? null : `${next}-remove`, `${pick}-toggle`);
                                                     }}
+                                                    data-focus={`${pick}-remove`}
                                                 >
                                                     <X />
                                                 </Button>
@@ -138,7 +148,10 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                         <li key={entry.id} className="min-w-0">
                             <Card className={cn("h-full min-w-0 overflow-hidden transition-all", isPicked && "border-foreground")}>
                                 <CardHeader className="min-w-0 overflow-hidden break-words [overflow-wrap:anywhere]">
-                                    <CardTitle className="text-sm min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
+                                    <CardTitle
+                                        level={2}
+                                        className="text-sm min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]"
+                                    >
                                         {entry.title}
                                     </CardTitle>
                                     {entry.description !== null && (
@@ -148,12 +161,13 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                     )}
                                 </CardHeader>
                                 <CardContent className="space-y-3 min-w-0 break-words [overflow-wrap:anywhere] [word-break:break-word]">
-                                    <EntryMedia url={entry.mediaUrl} title={entry.title} />
+                                    <EntryMedia url={entry.mediaUrl} captionsUrl={entry.captionsUrl} title={entry.title} />
                                     <Button
                                         size="sm"
                                         className="w-full"
                                         variant={isPicked ? "default" : "outline"}
                                         aria-pressed={isPicked}
+                                        data-focus={`${entry.id}-toggle`}
                                         disabled={!isPicked && required > 1 && picks.length >= required}
                                         onClick={() => {
                                             toggle(entry.id);
@@ -169,6 +183,7 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                                         ) : (
                                             "Add to ranking"
                                         )}
+                                        <span className="sr-only">: {entry.title}</span>
                                     </Button>
                                 </CardContent>
                             </Card>
@@ -177,7 +192,7 @@ function BallotEditor({ round, entries, savedPicks }: BallotEditorProps): ReactN
                 })}
             </ul>
             <div className="bg-background/95 sticky bottom-0 flex items-center justify-between gap-3 border-t py-3">
-                <span className="text-muted-foreground text-xs">
+                <span role="status" className="text-muted-foreground text-xs">
                     {picks.length}/{required} selected{savedPicks !== null && " · you have already voted"}
                 </span>
                 <Button
@@ -218,7 +233,7 @@ function BinaryOptionCard({ optionLabel, entry, groupName, canVote, isPicked, on
                 {entry.mediaUrl !== null ? (
                     <EntryMedia url={entry.mediaUrl} title={entry.title} controls={false} className="size-full border-0 object-cover" />
                 ) : (
-                    <div className="text-muted-foreground/45 flex size-full items-center justify-center text-xs font-semibold tracking-widest uppercase">
+                    <div className="text-muted-foreground flex size-full items-center justify-center text-xs font-semibold tracking-widest uppercase">
                         {optionLabel}
                     </div>
                 )}
@@ -245,7 +260,7 @@ function BinaryOptionCard({ optionLabel, entry, groupName, canVote, isPicked, on
                     </span>
                 </div>
 
-                <h3 className="text-base leading-snug font-semibold break-words [overflow-wrap:anywhere]">{entry.title}</h3>
+                <h2 className="text-base leading-snug font-semibold break-words [overflow-wrap:anywhere]">{entry.title}</h2>
 
                 {entry.description !== null && (
                     <MarkdownText className="text-muted-foreground text-sm leading-relaxed">{entry.description}</MarkdownText>

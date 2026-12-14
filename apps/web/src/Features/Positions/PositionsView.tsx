@@ -41,7 +41,7 @@ function ListSection({ title, items }: { readonly title: string; readonly items:
     }
     return (
         <section className="space-y-1.5">
-            <h3 className="text-sm font-semibold">{title}</h3>
+            <h4 className="text-sm font-semibold">{title}</h4>
             <ul className="list-disc space-y-0.5 pl-5 text-sm">
                 {items.map((item) => (
                     <li key={item}>
@@ -59,7 +59,7 @@ function TextSection({ title, body }: { readonly title: string; readonly body: s
     }
     return (
         <section className="space-y-1.5">
-            <h3 className="text-sm font-semibold">{title}</h3>
+            <h4 className="text-sm font-semibold">{title}</h4>
             <MarkdownText className="text-sm">{body}</MarkdownText>
         </section>
     );
@@ -78,7 +78,9 @@ function PositionCard({ position }: { readonly position: PublicPositionDto }): R
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
-                            <CardTitle className="text-base font-semibold">{position.name}</CardTitle>
+                            <CardTitle level={3} className="text-base font-semibold">
+                                {position.name}
+                            </CardTitle>
                             <Badge variant="outline" className="border-border/60 text-muted-foreground text-[10px] font-normal">
                                 {position.categoryName}
                             </Badge>
@@ -150,6 +152,7 @@ export function PositionsView(): ReactNode {
                 <div className="space-y-6">
                     {open.length > 0 && (
                         <div className="space-y-4">
+                            <h2 className="sr-only">Taking applications</h2>
                             {open.map((position) => (
                                 <PositionCard key={position.id} position={position} />
                             ))}

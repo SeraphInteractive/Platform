@@ -69,7 +69,7 @@ function ActiveClaimBanner(): ReactNode {
 
 export function LoadingCards({ count = 4 }: { readonly count?: number }): ReactNode {
     return (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2" aria-busy="true" aria-label="Loading tasks">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2" role="status" aria-busy="true" aria-label="Loading tasks">
             {Array.from({ length: count }, (_, index) => (
                 <div key={index} className="bg-card flex flex-col overflow-hidden rounded-xl border">
                     <Skeleton className="aspect-video w-full rounded-none" />
@@ -96,7 +96,7 @@ function ShotThumbnail({ src, sceneNumber }: { readonly src?: string; readonly s
 
     if (!validUrl || imgFailed) {
         return (
-            <div className="bg-muted/30 text-muted-foreground/40 flex size-full flex-col items-center justify-center gap-2">
+            <div className="bg-muted/30 text-muted-foreground flex size-full flex-col items-center justify-center gap-2">
                 <Film className="size-12 stroke-[1.25]" aria-hidden="true" />
                 <span className="font-mono text-xs font-medium tracking-wide">
                     {sceneNumber === null ? "Asset" : `Scene ${sceneNumber}`}
@@ -157,12 +157,12 @@ function ShotCard({ shot }: { readonly shot: ShotDto }): ReactNode {
                     </span>
                 </div>
 
-                <h3 className="line-clamp-2 text-lg font-semibold leading-snug group-hover:text-primary transition-colors sm:text-xl">
+                <h2 className="line-clamp-2 text-lg font-semibold leading-snug group-hover:text-primary transition-colors sm:text-xl">
                     {shot.title}
-                </h3>
+                </h2>
 
                 {shot.description !== null && (
-                    <MarkdownText compact disableLinks className="line-clamp-3 text-xs sm:text-sm text-muted-foreground/80 leading-relaxed">
+                    <MarkdownText compact disableLinks className="line-clamp-3 text-xs sm:text-sm text-muted-foreground leading-relaxed">
                         {shot.description}
                     </MarkdownText>
                 )}
@@ -312,7 +312,9 @@ export function GrabboxView(): ReactNode {
             <Toolbar
                 trailing={
                     shots.data === undefined ? undefined : (
-                        <span className="text-muted-foreground text-xs">{shots.data.meta.total} tasks</span>
+                        <span role="status" className="text-muted-foreground text-xs">
+                            {shots.data.meta.total} tasks
+                        </span>
                     )
                 }
             >

@@ -14,10 +14,11 @@ interface FilePickerProps {
     readonly required?: boolean;
     readonly disabled?: boolean;
     readonly invalid?: boolean;
+    readonly describedBy?: string;
     readonly onChange: (file: File | null) => void;
 }
 
-export function FilePicker({ id, file, accept, required, disabled, invalid = false, onChange }: FilePickerProps): ReactNode {
+export function FilePicker({ id, file, accept, required, disabled, invalid = false, describedBy, onChange }: FilePickerProps): ReactNode {
     const inputRef = useRef<HTMLInputElement>(null);
 
     const clear = (): void => {
@@ -37,6 +38,7 @@ export function FilePicker({ id, file, accept, required, disabled, invalid = fal
                 required={required}
                 disabled={disabled}
                 aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
                 className={file === null ? undefined : "sr-only"}
                 onChange={(event) => {
                     onChange(event.target.files?.[0] ?? null);

@@ -473,8 +473,9 @@ export function GlobalActivityLog(): ReactNode {
                         onClick={() => void initial.refetch()}
                         disabled={initial.isFetching}
                         title="Refresh"
+                        aria-label="Refresh activity"
                     >
-                        <RefreshCw className={cn("size-3", initial.isFetching && "animate-spin")} />
+                        <RefreshCw className={cn("size-3", initial.isFetching && "animate-spin motion-reduce:animate-none")} />
                     </Button>
                 </div>
             </div>
@@ -484,9 +485,10 @@ export function GlobalActivityLog(): ReactNode {
                     <button
                         key={tab.id}
                         type="button"
+                        aria-pressed={category === tab.id}
                         onClick={() => setCategory(tab.id)}
                         className={cn(
-                            "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                            "min-h-6 rounded px-2.5 py-1 text-xs font-medium transition-colors",
                             category === tab.id
                                 ? "bg-primary text-primary-foreground"
                                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -506,7 +508,12 @@ export function GlobalActivityLog(): ReactNode {
                     No activity entries found for this category.
                 </div>
             ) : (
-                <div className="divide-y rounded-md border bg-card max-h-[460px] overflow-y-auto">
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Activity entries"
+                    className="divide-y rounded-md border bg-card max-h-[460px] overflow-y-auto"
+                >
                     {filtered.map((entry) => {
                         const presentation = describeNotification(entry.notification);
                         return (
@@ -522,8 +529,9 @@ export function GlobalActivityLog(): ReactNode {
                                             {presentation.href && (
                                                 <Link
                                                     href={presentation.href}
-                                                    className="inline-flex items-center text-primary hover:underline"
+                                                    className="text-primary -m-1 inline-grid size-6 place-items-center rounded hover:underline"
                                                     title="View target"
+                                                    aria-label={`Open ${presentation.title}`}
                                                 >
                                                     <ArrowUpRight className="size-3" />
                                                 </Link>

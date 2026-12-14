@@ -65,7 +65,7 @@ export default function AuthCallbackPage() {
                 <p className="mt-4 text-xs text-red-400 font-mono max-w-sm">{error}</p>
                 <button
                     onClick={() => router.push("/auth/login")}
-                    className="mt-4 px-4 py-1.5 bg-[#4c8aec] hover:bg-[#3b7be0] text-white rounded text-xs font-medium transition-colors"
+                    className="mt-4 px-4 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded text-xs font-medium transition-colors"
                 >
                     Try Again
                 </button>

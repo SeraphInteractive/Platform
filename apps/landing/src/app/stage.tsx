@@ -118,6 +118,10 @@ export function StageProvider({ children }: { readonly children: ReactNode }): R
     }, [commitIndex]);
 
     useEffect(() => {
+        // with a single slide there is nowhere to step to, so leave native scrolling and keys alone (WCAG 1.4.10, 2.1.1)
+        if (LAST_INDEX === 0) {
+            return;
+        }
         let wheelSum = 0;
         let lastEventTime = 0;
         let lastAbsDy = 0;

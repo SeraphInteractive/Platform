@@ -50,6 +50,7 @@ function Identity({ user }: { readonly user: UserDto }): ReactNode {
                     {user.isVerified && (
                         <span title="Email verified" className="inline-flex items-center">
                             <BadgeCheck className="text-success size-4 shrink-0" />
+                            <span className="sr-only">Email verified</span>
                         </span>
                     )}
                 </div>
@@ -126,13 +127,13 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                                 </>
                             ) : hasWarnings ? (
                                 <>
-                                    <AlertTriangle className="size-4 text-amber-500" />
-                                    <span className="font-semibold text-xs text-amber-500">Notice active</span>
+                                    <AlertTriangle className="text-warning size-4" />
+                                    <span className="text-warning text-xs font-semibold">Notice active</span>
                                 </>
                             ) : (
                                 <>
-                                    <ShieldCheck className="size-4 text-emerald-500" />
-                                    <span className="font-semibold text-xs text-emerald-500">Good standing</span>
+                                    <ShieldCheck className="text-success size-4" />
+                                    <span className="text-success text-xs font-semibold">Good standing</span>
                                 </>
                             )}
                         </div>
@@ -170,7 +171,7 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
 
                 {timeouts.length > 0 && (
                     <div className="space-y-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent timeouts</h4>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent timeouts</h3>
                         <div className="divide-y rounded-md border bg-card text-xs">
                             {timeouts.map((t) => (
                                 <div key={t.id} className="flex items-center justify-between p-3">
@@ -193,7 +194,7 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
 
                 {infractions.length > 0 ? (
                     <div className="space-y-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Infraction history</h4>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Infraction history</h3>
                         <div className="divide-y rounded-md border bg-card text-xs">
                             {infractions.map((item) => (
                                 <div key={item.id} className="space-y-1 p-3">
@@ -216,7 +217,7 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                     </div>
                 ) : (
                     <div className="flex items-center gap-2 rounded-md border border-dashed px-4 py-4 text-xs text-muted-foreground">
-                        <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                        <CheckCircle2 className="text-success size-4 shrink-0" />
                         <span>No infractions or strikes recorded. Account is compliant with community guidelines.</span>
                     </div>
                 )}
@@ -301,7 +302,7 @@ function TasksSection({ user }: { readonly user: UserDto }): ReactNode {
 
                 {pastShots.length > 0 && (
                     <div className="space-y-2 pt-2">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past & submitted tasks</h4>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past & submitted tasks</h3>
                         <ul className="divide-y rounded-lg border bg-card overflow-hidden">
                             {pastShots.map((shot) => (
                                 <ShotRow key={shot.id} shot={shot} />
@@ -436,7 +437,9 @@ function ActiveAndUpcomingRoundsSection(): ReactNode {
                                     <CountdownTimer targetDate={round.opensAt} prefix="Opens in" />
                                 )}
                             </div>
-                            <CardTitle className="line-clamp-1 text-base font-semibold mt-2">{round.title}</CardTitle>
+                            <CardTitle level={3} className="line-clamp-1 text-base font-semibold mt-2">
+                                {round.title}
+                            </CardTitle>
                             <CardDescription className="text-xs">{pollTypeLabels[round.pollType]}</CardDescription>
                         </CardHeader>
                         <CardContent className="pt-0">
@@ -476,10 +479,10 @@ export function ProfileView(): ReactNode {
 
                 {!user.isVerified && (
                     <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
-                        <Mail className="size-4 text-amber-500" />
+                        <Mail className="text-warning size-4" />
                         <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                             <div>
-                                <AlertTitle className="text-amber-600 dark:text-amber-400">Email verification required</AlertTitle>
+                                <AlertTitle className="text-warning">Email verification required</AlertTitle>
                                 <AlertDescription className="text-xs text-muted-foreground">
                                     Verify your email once to cast ballots in voting rounds and pitch your own scene ideas.
                                 </AlertDescription>

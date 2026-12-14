@@ -15,9 +15,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
 import { describeError } from "@/Api/ApiClient";
+import { BreadcrumbLabel } from "@/Components/Layout/Breadcrumbs";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
@@ -79,6 +82,7 @@ function RatingBar({ rating }: { readonly rating: FeedbackSurveyDetailDto["ratin
 }
 
 function OutcomeForm({ survey }: { readonly survey: FeedbackSurveyDetailDto }): ReactNode {
+    const outcomeHeadingId = useId();
     const queryClient = useQueryClient();
     const [outcome, setOutcome] = useState<FeedbackOutcome>(FeedbackOutcome.NoAction);
     const [acknowledgement, setAcknowledgement] = useState(defaultAcknowledgement);
@@ -107,12 +111,15 @@ function OutcomeForm({ survey }: { readonly survey: FeedbackSurveyDetailDto }): 
     return (
         <section className="bg-card space-y-4 rounded-md border p-4">
             <div>
-                <h2 className="text-sm font-semibold">Decide what happens next</h2>
+                <h2 id={outcomeHeadingId} className="text-sm font-semibold">
+                    Decide what happens next
+                </h2>
                 <p className="text-muted-foreground text-xs">
                     Only the message you write is sent. Scores and answers are never shared with the supervisor.
                 </p>
             </div>
             <RadioGroup
+                aria-labelledby={outcomeHeadingId}
                 value={outcome}
                 onValueChange={(value) => setOutcome(value as FeedbackOutcome)}
                 className="grid gap-2 sm:grid-cols-3"
@@ -192,10 +199,11 @@ function OutcomeForm({ survey }: { readonly survey: FeedbackSurveyDetailDto }): 
 
 function Results({ surveyId }: { readonly surveyId: string }): ReactNode {
     const queryClient = useQueryClient();
+    const refetchInterval = useAutoRefresh(30_000);
     const resultsQuery = useQuery({
         queryKey: queryKeys.feedbackResults(surveyId),
         queryFn: () => platformApi.feedbackResults(surveyId),
-        refetchInterval: 30_000
+        refetchInterval
     });
     const close = useMutation({
         mutationFn: () => platformApi.closeFeedbackSurvey(surveyId),
@@ -225,7 +233,8 @@ function Results({ surveyId }: { readonly surveyId: string }): ReactNode {
                         {survey.responseCount === 1 ? "response" : "responses"}
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    {isOpen && <AutoRefreshToggle />}
                     <SurveyBadge survey={survey} />
                     {isOpen && (
                         <ConfirmButton
@@ -325,6 +334,7 @@ function SubjectContent({ subjectId }: { readonly subjectId: string }): ReactNod
     const active = selected ?? surveys[0]?.id ?? null;
     return (
         <div>
+            <BreadcrumbLabel segment={subjectId} label={subject.supervisor.username} />
             <Link
                 href={"/studio/feedback" as Route}
                 className="text-muted-foreground hover:text-foreground mb-3 inline-flex items-center gap-1 text-xs"
@@ -354,6 +364,7 @@ function SubjectContent({ subjectId }: { readonly subjectId: string }): ReactNod
                             <button
                                 key={survey.id}
                                 type="button"
+                                aria-current={survey.id === active ? "true" : undefined}
                                 onClick={() => setSelected(survey.id)}
                                 className={cn(
                                     "hover:bg-muted/50 flex w-full flex-col items-start gap-1 px-3 py-2.5 text-left",

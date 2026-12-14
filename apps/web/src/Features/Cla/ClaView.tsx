@@ -15,6 +15,7 @@ import {
     Role,
     textLimits,
     type ClaAgreementDto,
+    type ClaReceiptDto,
     type ClaSignInputDto,
     type DocumentDto,
     type MyClaDto,
@@ -25,13 +26,13 @@ import { BadgeCheck, Clock } from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ApiError, describeError } from "@/Api/ApiClient";
+import { ApiError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { TextInputField } from "@/Components/Common/FormField";
 import { PageHeader } from "@/Components/Common/PageHeader";
-import { EmptyState, ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
+import { ActionError, EmptyState, ErrorState, LoadingRows, SignInPrompt } from "@/Components/Common/States";
 import { Alert, AlertDescription, AlertTitle } from "@/Components/Ui/alert";
 import { Button } from "@/Components/Ui/button";
 import { Checkbox } from "@/Components/Ui/checkbox";
@@ -61,19 +62,22 @@ function SelectField({
     value,
     placeholder,
     options,
+    autoComplete,
     onValueChange
 }: {
     readonly id: string;
     readonly label: string;
     readonly value: string;
     readonly placeholder: string;
+    /** Identifies the field's purpose for autofill (WCAG 1.3.5). Radix puts it on its hidden native select. */
+    readonly autoComplete?: string;
     readonly options: readonly { readonly value: string; readonly label: string }[];
     readonly onValueChange: (value: string) => void;
 }): ReactNode {
     return (
         <div className="space-y-1.5">
             <Label htmlFor={id}>{label}</Label>
-            <Select value={value} onValueChange={onValueChange}>
+            <Select value={value} onValueChange={onValueChange} autoComplete={autoComplete} name={autoComplete}>
                 <SelectTrigger id={id} className="w-full">
                     <SelectValue placeholder={placeholder} />
                 </SelectTrigger>
@@ -162,16 +166,30 @@ function GuardianFields({
     );
 }
 
-function SignForm({ document, onSigned }: { readonly document: DocumentDto; readonly onSigned: () => void }): ReactNode {
+function SignForm({
+    document,
+    previous,
+    onSigned
+}: {
+    readonly document: DocumentDto;
+    /** The pending agreement being replaced, so a new guardian does not mean typing everything again (WCAG 3.3.7). */
+    readonly previous?: ClaReceiptDto;
+    readonly onSigned: () => void;
+}): ReactNode {
     const id = useId();
     const queryClient = useQueryClient();
-    const [legalName, setLegalName] = useState("");
-    const [email, setEmail] = useState("");
-    const [dateOfBirth, setDateOfBirth] = useState("");
-    const [country, setCountry] = useState("");
-    const [region, setRegion] = useState("");
+    const [legalName, setLegalName] = useState(previous?.contributor.legalName ?? "");
+    const [email, setEmail] = useState(previous?.contributor.email ?? "");
+    const [dateOfBirth, setDateOfBirth] = useState(previous?.contributor.dateOfBirth ?? "");
+    const [country, setCountry] = useState(previous?.contributor.country ?? "");
+    const [region, setRegion] = useState(previous?.contributor.region ?? "");
     const [accepted, setAccepted] = useState(false);
-    const [guardian, setGuardian] = useState<GuardianDraft>({ legalName: "", relationship: "", email: "", phone: "" });
+    const [guardian, setGuardian] = useState<GuardianDraft>({
+        legalName: previous?.guardian?.legalName ?? "",
+        relationship: previous?.guardian?.relationship ?? "",
+        email: previous?.guardian?.email ?? "",
+        phone: previous?.guardian?.phone ?? ""
+    });
 
     const regions = country === "" ? null : regionsOf(country);
     const ageOfMajority = country === "" ? null : ageOfMajorityFor(country, regions === null ? null : region === "" ? null : region);
@@ -225,13 +243,13 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                 void queryClient.invalidateQueries({ queryKey: queryKeys.document(DocumentSlug.Cla) });
                 void queryClient.invalidateQueries({ queryKey: queryKeys.myCla });
             }
-            toast.error(describeError(error));
         }
     });
 
     return (
         <div className="space-y-8">
-            <div className="max-h-[28rem] overflow-y-auto border p-4">
+            {/* focusable so keyboard users can scroll it (WCAG 2.1.1) */}
+            <div tabIndex={0} role="region" aria-label={document.title} className="max-h-[28rem] overflow-y-auto border p-4">
                 <DocumentSections document={document} />
             </div>
             <form
@@ -273,17 +291,24 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                         id={`${id}-dob`}
                         type="date"
                         autoComplete="bday"
+                        aria-invalid={isTooYoung || undefined}
+                        aria-describedby={isTooYoung ? `${id}-dob-problem` : undefined}
                         className="w-48"
                         value={dateOfBirth}
                         onChange={(event) => {
                             setDateOfBirth(event.target.value);
                         }}
                     />
-                    {isTooYoung && <p className="text-destructive text-xs">You must be at least {minimumClaAge} to sign.</p>}
+                    {isTooYoung && (
+                        <p id={`${id}-dob-problem`} role="alert" className="text-destructive text-xs">
+                            You must be at least {minimumClaAge} to sign.
+                        </p>
+                    )}
                 </div>
                 <SelectField
                     id={`${id}-country`}
                     label="Country of residence"
+                    autoComplete="country"
                     value={country}
                     placeholder="Choose a country"
                     options={countryOptions.map((option) => ({ value: option.code, label: option.name }))}
@@ -296,6 +321,7 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                     <SelectField
                         id={`${id}-region`}
                         label="State, province or territory"
+                        autoComplete="address-level1"
                         value={region}
                         placeholder="Choose"
                         options={regions.map((option) => ({ value: option.code, label: option.name }))}
@@ -316,6 +342,7 @@ function SignForm({ document, onSigned }: { readonly document: DocumentDto; read
                 <Button type="submit" disabled={!isComplete || sign.isPending}>
                     {sign.isPending ? "Signing…" : "Sign agreement"}
                 </Button>
+                <ActionError error={sign.error} />
             </form>
         </div>
     );
@@ -334,9 +361,6 @@ function Pending({
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.myCla });
             toast.success("We sent your guardian a new link.");
-        },
-        onError: (error) => {
-            toast.error(describeError(error));
         }
     });
     return (
@@ -364,6 +388,7 @@ function Pending({
                     Change guardian
                 </Button>
             </div>
+            <ActionError error={resend.error} />
         </div>
     );
 }
@@ -372,19 +397,13 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
     const queryClient = useQueryClient();
     const receipt = useMutation({
         mutationFn: () => platformApi.claReceipt(),
-        onSuccess: downloadReceipt,
-        onError: (error) => {
-            toast.error(describeError(error));
-        }
+        onSuccess: downloadReceipt
     });
     const revoke = useMutation({
         mutationFn: () => platformApi.revokeCla(null),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.myCla });
             toast.success("Your agreement was revoked.");
-        },
-        onError: (error) => {
-            toast.error(describeError(error));
         }
     });
     return (
@@ -421,6 +440,7 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
                     Revoke
                 </ConfirmButton>
             </div>
+            <ActionError error={receipt.error ?? revoke.error} />
         </div>
     );
 }
@@ -428,6 +448,13 @@ function Signed({ agreement }: { readonly agreement: ClaAgreementDto }): ReactNo
 function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly user: UserDto }): ReactNode {
     const [isChangingGuardian, setChangingGuardian] = useState(false);
     const document = useQuery({ queryKey: queryKeys.document(DocumentSlug.Cla), queryFn: () => platformApi.document(DocumentSlug.Cla) });
+    const previous = useQuery({
+        queryKey: ["cla-previous-signature"],
+        queryFn: () => platformApi.claReceipt(),
+        enabled: isChangingGuardian,
+        retry: false,
+        gcTime: 0
+    });
     const current = overview.current;
 
     if (current?.status === ClaStatus.Active) {
@@ -455,7 +482,7 @@ function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly u
             </EmptyState>
         );
     }
-    if (document.isPending) {
+    if (document.isPending || (isChangingGuardian && previous.isPending)) {
         return <LoadingRows rows={4} />;
     }
     if (document.error !== null) {
@@ -473,6 +500,7 @@ function Agreement({ overview, user }: { readonly overview: MyClaDto; readonly u
             {isChangingGuardian && <p className="text-muted-foreground text-sm">Signing again cancels the request you sent earlier.</p>}
             <SignForm
                 document={document.data}
+                previous={isChangingGuardian ? previous.data : undefined}
                 onSigned={() => {
                     setChangingGuardian(false);
                 }}

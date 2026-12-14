@@ -154,6 +154,7 @@ export const entries = pgTable(
         submittedBy: uuid("submitted_by").references(() => users.id, { onDelete: "set null" }),
         status: entryStatusEnum("status").notNull().default(EntryStatus.PendingReview),
         mediaKey: varchar("media_key", { length: 255 }),
+        captionsKey: varchar("captions_key", { length: 255 }),
         isQuarantined: boolean("is_quarantined").notNull().default(false),
         aiFlags: jsonb("ai_flags").$type<string[]>().notNull().default([]),
         ...timestamps
@@ -335,6 +336,7 @@ export const submissions = pgTable(
         version: integer("version").notNull(),
         videoKey: varchar("video_key", { length: 512 }),
         blendKey: varchar("blend_key", { length: 512 }),
+        captionsKey: varchar("captions_key", { length: 512 }),
         notes: varchar("notes", { length: 2000 }),
         status: submissionStatusEnum("status").notNull().default(SubmissionStatus.PendingReview),
         supervisorNotes: varchar("supervisor_notes", { length: 2000 }),

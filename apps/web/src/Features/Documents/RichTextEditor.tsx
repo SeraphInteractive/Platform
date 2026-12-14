@@ -25,7 +25,7 @@ import {
     Undo2,
     Unlink
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { LinkTool, safeLink, Tool } from "@/Components/Editor/EditorTools";
 import { Separator } from "@/Components/Ui/separator";
 import { cn } from "@/Lib/Utils";
@@ -54,7 +54,11 @@ function Toolbar({ editor }: { readonly editor: Editor }): ReactNode {
     const chain = (): ChainedCommands => editor.chain().focus();
 
     return (
-        <div className="bg-muted/40 sticky top-12 z-10 flex flex-wrap items-center gap-0.5 border-b p-1 backdrop-blur">
+        <div
+            role="toolbar"
+            aria-label="Formatting"
+            className="bg-muted/40 sticky top-12 z-10 flex flex-wrap items-center gap-0.5 border-b p-1 backdrop-blur"
+        >
             <Tool label="Paragraph" icon={Pilcrow} active={state.paragraph} onClick={() => chain().setParagraph().run()} />
             <Tool label="Heading" icon={Heading3} active={state.h3} onClick={() => chain().toggleHeading({ level: 3 }).run()} />
             <Tool label="Subheading" icon={Heading4} active={state.h4} onClick={() => chain().toggleHeading({ level: 4 }).run()} />
@@ -106,6 +110,16 @@ interface RichTextEditorProps {
     readonly onChange: (html: string) => void;
 }
 
+function attributesFor(label: string, invalid: boolean): Record<string, string> {
+    return {
+        class: "doc-prose min-h-40 scroll-mt-28 px-4 py-3 focus:outline-none",
+        "aria-label": label,
+        "aria-multiline": "true",
+        role: "textbox",
+        ...(invalid ? { "aria-invalid": "true" } : {})
+    };
+}
+
 export function RichTextEditor({ value, label, invalid = false, onChange }: RichTextEditorProps): ReactNode {
     const editor = useEditor({
         immediatelyRender: false,
@@ -124,15 +138,21 @@ export function RichTextEditor({ value, label, invalid = false, onChange }: Rich
         ],
         content: value,
         editorProps: {
-            attributes: { class: "doc-prose min-h-40 px-4 py-3 focus:outline-none", "aria-label": label, role: "textbox" }
+            attributes: attributesFor(label, invalid)
         },
         onUpdate: ({ editor: current }) => {
             onChange(current.isEmpty ? "" : current.getHTML());
         }
     });
 
+    useEffect(() => {
+        if (editor !== null && !editor.isDestroyed) {
+            editor.setOptions({ editorProps: { attributes: attributesFor(label, invalid) } });
+        }
+    }, [editor, label, invalid]);
+
     return (
-        <div className={cn("bg-background focus-within:ring-ring/40 border focus-within:ring-2", invalid && "border-destructive")}>
+        <div className={cn("bg-background focus-within:ring-ring border focus-within:ring-2", invalid && "border-destructive")}>
             {editor === null ? <div className="bg-muted/40 h-9 border-b" /> : <Toolbar editor={editor} />}
             <EditorContent editor={editor} />
         </div>

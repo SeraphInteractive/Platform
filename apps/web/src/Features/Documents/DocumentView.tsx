@@ -85,7 +85,7 @@ function Contents({ document }: { readonly document: DocumentDto }): ReactNode {
                                     href={`#${section.id}`}
                                     className="text-muted-foreground hover:text-foreground flex items-baseline gap-2.5 transition-colors leading-relaxed"
                                 >
-                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/70">
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {String(index + 1).padStart(2, "0")}
                                     </span>
                                     <span className="leading-snug">{name}</span>
@@ -135,7 +135,7 @@ function MobileContents({ document }: { readonly document: DocumentDto }): React
                                     href={`#${section.id}`}
                                     className="text-muted-foreground hover:text-foreground flex items-baseline gap-2.5 transition-colors leading-relaxed"
                                 >
-                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/70">
+                                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                                         {String(index + 1).padStart(2, "0")}
                                     </span>
                                     <span className="leading-snug">{name}</span>
@@ -149,15 +149,31 @@ function MobileContents({ document }: { readonly document: DocumentDto }): React
     );
 }
 
+/** Heading for the loading and error states, before the document's own title is known. */
+const fallbackTitles: Readonly<Record<DocumentSlug, string>> = {
+    [DocumentSlug.Guidelines]: "Guidelines",
+    [DocumentSlug.Rules]: "Rules",
+    [DocumentSlug.Terms]: "Terms of Service",
+    [DocumentSlug.Privacy]: "Privacy Policy",
+    [DocumentSlug.AcceptableUse]: "Acceptable Use Policy",
+    [DocumentSlug.Cla]: "Contributor License Agreement"
+};
+
 export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNode {
     const { user } = useSession();
     const document = useQuery({ queryKey: queryKeys.document(slug), queryFn: () => platformApi.document(slug) });
 
-    if (document.isPending) {
-        return <LoadingRows rows={6} />;
-    }
-    if (document.isError) {
-        return <ErrorState error={document.error} onRetry={() => void document.refetch()} />;
+    if (document.isPending || document.isError) {
+        return (
+            <>
+                <h1 className="sr-only">{fallbackTitles[slug]}</h1>
+                {document.isPending ? (
+                    <LoadingRows rows={6} />
+                ) : (
+                    <ErrorState error={document.error} onRetry={() => void document.refetch()} />
+                )}
+            </>
+        );
     }
     const data = document.data;
     const isGuidelines = slug === DocumentSlug.Guidelines;
@@ -166,6 +182,7 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
         <>
             {isGuidelines ? (
                 <div className="relative mb-6 flex flex-col items-center justify-center pt-2">
+                    <h1 className="sr-only">{data.title}</h1>
                     {hasAtLeast(user, Role.Admin) && (
                         <div className="absolute right-0 top-0">
                             <Button asChild size="sm" variant="outline">
@@ -176,12 +193,7 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
                             </Button>
                         </div>
                     )}
-                    <Image
-                        src={bannerImage}
-                        alt="Project Stairway"
-                        priority
-                        className="h-auto w-full max-w-md sm:max-w-lg md:max-w-2xl select-none"
-                    />
+                    <Image src={bannerImage} alt="" priority className="h-auto w-full max-w-md sm:max-w-lg md:max-w-2xl select-none" />
                 </div>
             ) : (
                 <PageHeader

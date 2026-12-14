@@ -274,6 +274,13 @@
       "when": 1797103405760,
       "tag": "0038_gorgeous_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797140388752,
+      "tag": "0039_video_captions",
+      "breakpoints": true
     }
   ]
 }

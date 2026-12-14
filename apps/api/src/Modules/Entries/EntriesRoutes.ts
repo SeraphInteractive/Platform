@@ -8,6 +8,7 @@ import { EntryStatus } from "../../Domain/Enums.js";
 import { Role } from "../../Domain/Roles.js";
 import type { EntryRecord } from "../../Infrastructure/Database/Schema.js";
 import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
+import { entryCaptionsPath, sendCaptions } from "../Uploads/CaptionsPolicy.js";
 import { toUserSummary } from "../Users/UserPresenter.js";
 import type { EntryWithAuthor } from "./EntriesService.js";
 
@@ -55,6 +56,22 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
         })
     );
 
+    application.get(
+        "/rounds/:roundId/entries/:entryId/captions",
+        {
+            schema: {
+                tags: ["Entries"],
+                summary: "Get the WebVTT captions of an entry video. Visible to whoever can see the entry.",
+                params: entryParams,
+                produces: ["text/vtt"]
+            }
+        },
+        async (request, reply) => {
+            const { entry } = await entriesService.get(request.params.roundId, request.params.entryId, optionalUser(request));
+            return sendCaptions(reply, objectStorage, StorageBucket.Media, entry.captionsKey);
+        }
+    );
+
     application.post(
         "/rounds/:roundId/entries",
         {
@@ -68,7 +85,8 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
                 body: z.object({
                     title: pitchSchema,
                     description: descriptionSchema.default(null),
-                    mediaKey: mediaKeySchema.nullable().default(null)
+                    mediaKey: mediaKeySchema.nullable().default(null),
+                    captionsKey: mediaKeySchema.nullable().default(null).describe("A WebVTT upload from /uploads/captions. Needs a video.")
                 }),
                 response: { 201: dataEnvelope(entrySchema), ...errorResponses }
             }
@@ -92,7 +110,11 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
                     .object({
                         title: pitchSchema.optional(),
                         description: descriptionSchema.optional(),
-                        mediaKey: mediaKeySchema.nullable().optional()
+                        mediaKey: mediaKeySchema.nullable().optional(),
+                        captionsKey: mediaKeySchema
+                            .nullable()
+                            .optional()
+                            .describe("A WebVTT upload from /uploads/captions. Replacing the video without this drops the old captions.")
                     })
                     .refine((body) => Object.keys(body).length > 0, "at least one field is required"),
                 response: { 200: dataEnvelope(entrySchema), ...errorResponses }
@@ -188,6 +210,7 @@ export function toEntryResponse(item: EntryWithAuthor | EntryRecord, storage: Ob
         status: entry.status,
         isQuarantined: entry.isQuarantined,
         mediaUrl: entry.mediaKey === null ? null : storage.getPublicUrl(StorageBucket.Media, entry.mediaKey),
+        captionsUrl: entry.captionsKey === null ? null : entryCaptionsPath(entry.roundId, entry.id),
         aiFlags: entry.aiFlags ?? [],
         submittedBy: entry.submittedBy,
         author,

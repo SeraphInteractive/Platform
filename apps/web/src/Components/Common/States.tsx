@@ -17,7 +17,8 @@ const metaWidths = ["w-1/5", "w-1/4", "w-1/6", "w-1/5", "w-1/3", "w-1/4"];
 
 export function LoadingRows({ rows = 5 }: { readonly rows?: number }): ReactNode {
     return (
-        <div className="bg-card divide-y overflow-hidden rounded-md border" aria-busy="true" aria-label="Loading">
+        <div className="bg-card divide-y overflow-hidden rounded-md border" role="status" aria-busy="true">
+            <span className="sr-only">Loading…</span>
             {Array.from({ length: rows }, (_, index) => (
                 <div key={index} className="flex h-[49px] items-center gap-3 px-3">
                     <div className="min-w-0 flex-1 space-y-1.5">
@@ -33,11 +34,11 @@ export function LoadingRows({ rows = 5 }: { readonly rows?: number }): ReactNode
 
 export function PageSkeleton(): ReactNode {
     return (
-        <div aria-busy="true" aria-label="Loading">
-            <div className="mb-4 flex h-8 items-center">
+        <div aria-busy="true">
+            <div className="mb-4 flex h-8 items-center" aria-hidden="true">
                 <Skeleton className="h-5 w-40" />
             </div>
-            <div className="bg-card mb-4 flex h-12 items-center gap-2 rounded-md border px-2">
+            <div className="bg-card mb-4 flex h-12 items-center gap-2 rounded-md border px-2" aria-hidden="true">
                 <Skeleton className="h-8 w-36" />
                 <Skeleton className="h-8 w-36" />
             </div>
@@ -60,6 +61,19 @@ export function ErrorState({ error, onRetry }: { readonly error: unknown; readon
                 )}
             </AlertDescription>
         </Alert>
+    );
+}
+
+/** A failed action, shown next to the button that ran it so the message stays on screen after the toast goes. */
+export function ActionError({ error, className }: { readonly error: unknown; readonly className?: string }): ReactNode {
+    if (error === null || error === undefined) {
+        return null;
+    }
+    return (
+        <p role="alert" className={cn("text-destructive flex items-start gap-1.5 text-sm", className)}>
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span>{typeof error === "string" ? error : describeError(error)}</span>
+        </p>
     );
 }
 
@@ -96,11 +110,22 @@ export function RequireRole({ role, children }: RequireRoleProps): ReactNode {
     if (isLoading) {
         return <LoadingRows />;
     }
+    // these replace the page, so they carry its heading (pages that put PageHeader inside RequireRole have none otherwise)
     if (user === null) {
-        return <SignInPrompt message="Sign in to continue." />;
+        return (
+            <>
+                <h1 className="sr-only">Sign in required</h1>
+                <SignInPrompt message="Sign in to continue." />
+            </>
+        );
     }
     if (!hasAtLeast(user, role)) {
-        return <EmptyState title="Not available">This area needs the {roleLabels[role]} role or higher.</EmptyState>;
+        return (
+            <>
+                <h1 className="sr-only">Not available</h1>
+                <EmptyState title="Not available">This area needs the {roleLabels[role]} role or higher.</EmptyState>
+            </>
+        );
     }
     return children;
 }

@@ -3,6 +3,8 @@
 import { RoundStatus, SeparationStatus, type LeaderboardItemDto, type RoundDetailDto } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { EmptyState, ErrorState, LoadingRows } from "@/Components/Common/States";
@@ -45,16 +47,24 @@ function StandingsTable({
                             <TableCell className="tabular-nums">{item.position}</TableCell>
                             <TableCell className="min-w-48">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span
-                                        className={cn(
-                                            "block max-w-80 truncate",
-                                            onSelectEntry !== undefined && "font-medium hover:text-primary transition-colors"
-                                        )}
-                                    >
-                                        {item.title}
-                                    </span>
+                                    {onSelectEntry !== undefined ? (
+                                        <button
+                                            type="button"
+                                            className="hover:text-primary focus-visible:ring-ring block max-w-80 truncate rounded-sm text-left font-medium transition-colors outline-none focus-visible:ring-2"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                onSelectEntry(item.entryId);
+                                            }}
+                                        >
+                                            {item.title}
+                                        </button>
+                                    ) : (
+                                        <span className="block max-w-80 truncate">{item.title}</span>
+                                    )}
                                     {onSelectEntry !== undefined && (
-                                        <span className="text-[11px] text-muted-foreground/70 shrink-0 hidden sm:inline">View &rarr;</span>
+                                        <span className="text-muted-foreground hidden shrink-0 text-[11px] sm:inline" aria-hidden="true">
+                                            View &rarr;
+                                        </span>
                                     )}
                                 </div>
                                 <span className="bg-muted mt-1.5 block h-1.5 w-full max-w-80 overflow-hidden" aria-hidden="true">
@@ -87,10 +97,11 @@ function LiveStandings({
     readonly roundId: string;
     readonly onSelectEntry?: (entryId: string) => void;
 }): ReactNode {
+    const refetchInterval = useAutoRefresh(30_000);
     const leaderboard = useQuery({
         queryKey: queryKeys.leaderboard(roundId),
         queryFn: () => platformApi.leaderboard(roundId),
-        refetchInterval: 30_000
+        refetchInterval
     });
     if (leaderboard.isPending) {
         return <LoadingRows rows={4} />;
@@ -100,9 +111,12 @@ function LiveStandings({
     }
     return (
         <div className="space-y-2">
-            <p className="text-muted-foreground text-xs">
-                {pluralize(leaderboard.data.totalBallots, "ballot")} · updated {formatDateTime(leaderboard.data.computedAt)}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted-foreground text-xs">
+                    {pluralize(leaderboard.data.totalBallots, "ballot")} · updated {formatDateTime(leaderboard.data.computedAt)}
+                </p>
+                <AutoRefreshToggle />
+            </div>
             <StandingsTable items={leaderboard.data.items} onSelectEntry={onSelectEntry} />
         </div>
     );

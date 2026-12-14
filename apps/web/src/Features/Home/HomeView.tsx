@@ -81,7 +81,7 @@ function PoolCard({
 
             <div className="flex flex-1 flex-col justify-center py-5">
                 {isPending ? (
-                    <div className="flex gap-3 overflow-hidden px-5" aria-busy="true" aria-label={`Loading ${title}`}>
+                    <div className="flex gap-3 overflow-hidden px-5" role="status" aria-busy="true" aria-label={`Loading ${title}`}>
                         <Skeleton className="h-[172px] w-[224px] shrink-0 rounded-md" />
                         <Skeleton className="h-[172px] w-[224px] shrink-0 rounded-md" />
                     </div>
@@ -166,7 +166,7 @@ function ShotPreviewTile({
                         </div>
                         <span className="text-muted-foreground truncate text-[11px]">{shotTypeLabels[shot.shotType]}</span>
                     </div>
-                    <p className="truncate text-sm font-medium text-foreground">{shot.title}</p>
+                    <h3 className="truncate text-sm font-medium text-foreground">{shot.title}</h3>
                 </div>
                 <p className="text-muted-foreground text-[11px]">
                     {difficultyLabels[shot.difficultyTier]} · {pluralize(shot.tierDays, "day")}
@@ -215,7 +215,7 @@ function RoundPreviewTile({
                     <RoundStatusBadge status={round.status} />
                     <span className="text-muted-foreground truncate font-mono text-[10px]">{pollTypeLabels[round.pollType]}</span>
                 </div>
-                <p className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{round.title}</p>
+                <h3 className="line-clamp-2 text-sm font-medium leading-snug text-foreground">{round.title}</h3>
             </div>
             <div className="text-muted-foreground border-t border-border/60 pt-2.5 text-[11px]">{roundScheduleNode(round)}</div>
         </Link>
@@ -260,13 +260,10 @@ export function HomeView(): ReactNode {
     return (
         <div className="mx-auto max-w-6xl space-y-6 pb-12">
             <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0">
                     <h1 className="truncate text-2xl font-semibold tracking-tight">
                         {user === null ? "Project Stairway" : `Welcome back, ${user.username}`}
                     </h1>
-                    <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                        AN INDEPENDENT MOTION PICTURE, BY THE COMMUNITY, FOR THE COMMUNITY!
-                    </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <Button asChild variant="outline" size="sm">

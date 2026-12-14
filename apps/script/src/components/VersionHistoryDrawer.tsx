@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { History, X, Clock, Plus, RotateCcw, Eye } from "lucide-react";
+import { useConfirm } from "@/components/Dialog";
+import { announce } from "@/lib/a11y";
 
 export interface VersionSnapshot {
     id: string;
@@ -75,8 +77,21 @@ export function VersionHistoryDrawer({
     const [filterNamedOnly, setFilterNamedOnly] = useState(false);
     const [isCreatingName, setIsCreatingName] = useState(false);
     const [newVersionName, setNewVersionName] = useState("");
+    const { confirm, confirmDialog } = useConfirm();
+    const baseId = useId();
 
     if (!isOpen) return null;
+
+    const handleRestore = async (v: VersionSnapshot) => {
+        const ok = await confirm({
+            title: "Restore this version?",
+            message: `Your current script text will be replaced with "${v.name || "Auto-save"}" from ${formatRelativeTime(v.isoDate, v.timestamp)}.`,
+            confirmLabel: "Restore version"
+        });
+        if (!ok) return;
+        onRestoreVersion(v);
+        announce(`Restored "${v.name || "Auto-save"}"`);
+    };
 
     const displayVersions = filterNamedOnly ? versions.filter((v) => Boolean(v.name)) : versions;
 
@@ -84,24 +99,38 @@ export function VersionHistoryDrawer({
         e.preventDefault();
         if (!newVersionName.trim()) return;
         onCreateNamedVersion(newVersionName.trim());
+        announce(`Version "${newVersionName.trim()}" saved`);
         setNewVersionName("");
         setIsCreatingName(false);
     };
 
     return (
-        <aside className="no-print w-80 bg-[#12141a] border-l border-[#262933] flex flex-col h-[calc(100vh-40px)] shrink-0 select-none z-20">
+        <aside
+            aria-labelledby={`${baseId}-title`}
+            onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                    e.stopPropagation();
+                    onClose();
+                }
+            }}
+            className="no-print fixed inset-y-0 right-0 z-40 w-full max-w-80 md:static md:z-20 md:w-80 bg-[#12141a] border-l border-[#262933] flex flex-col h-full md:h-[calc(100vh-40px)] shrink-0 select-none"
+        >
             {/* Header */}
             <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#262933] bg-[#0e1015]">
                 <div className="flex items-center gap-2">
-                    <History className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="font-medium text-xs text-slate-200 tracking-wider uppercase font-mono">Version History</span>
+                    <History className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                    <h2 id={`${baseId}-title`} className="font-medium text-xs text-slate-200 tracking-wider uppercase font-mono">
+                        Version History
+                    </h2>
                 </div>
                 <button
+                    type="button"
                     onClick={onClose}
-                    className="p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26] rounded transition-colors"
+                    className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 hover:bg-[#1a1d26] rounded transition-colors"
                     title="Close version history"
+                    aria-label="Close version history"
                 >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
             </div>
 
@@ -109,10 +138,13 @@ export function VersionHistoryDrawer({
             <div className="p-3 border-b border-[#262933] space-y-2 bg-[#12141a]">
                 <div className="flex items-center justify-between">
                     <button
+                        type="button"
                         onClick={() => setIsCreatingName(!isCreatingName)}
+                        aria-expanded={isCreatingName}
+                        aria-controls={`${baseId}-name-form`}
                         className="flex items-center gap-1.5 px-3 py-1 bg-[#202330] hover:bg-[#282d3d] border border-[#2e3344] text-slate-200 rounded text-[11px] font-mono transition-colors"
                     >
-                        <Plus className="w-3 h-3 text-slate-400" />
+                        <Plus className="w-3 h-3 text-slate-400" aria-hidden="true" />
                         <span>Name Version</span>
                     </button>
 
@@ -128,26 +160,35 @@ export function VersionHistoryDrawer({
                 </div>
 
                 {isCreatingName && (
-                    <form onSubmit={handleSaveNamed} className="p-2 bg-[#0e1015] border border-[#262933] rounded space-y-2 mt-2">
+                    <form
+                        id={`${baseId}-name-form`}
+                        onSubmit={handleSaveNamed}
+                        className="p-2 bg-[#0e1015] border border-[#262933] rounded space-y-2 mt-2"
+                    >
+                        <label htmlFor={`${baseId}-name`} className="block text-[10px] text-slate-400 font-mono">
+                            Version name
+                        </label>
                         <input
+                            id={`${baseId}-name`}
                             type="text"
+                            required
                             placeholder="e.g. Table Read Draft"
                             value={newVersionName}
                             onChange={(e) => setNewVersionName(e.target.value)}
                             autoFocus
-                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-slate-500 font-mono"
+                            className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-slate-500 font-mono"
                         />
                         <div className="flex justify-end gap-1.5">
                             <button
                                 type="button"
                                 onClick={() => setIsCreatingName(false)}
-                                className="px-2 py-0.5 text-[10px] text-slate-400"
+                                className="min-h-6 px-2 py-0.5 text-[10px] text-slate-400 hover:text-slate-200"
                             >
                                 Cancel
                             </button>
                             <button
                                 type="submit"
-                                className="px-2.5 py-0.5 bg-[#252a3a] hover:bg-[#303548] border border-[#353b50] text-slate-200 rounded text-[10px] font-mono"
+                                className="min-h-6 px-2.5 py-0.5 bg-[#252a3a] hover:bg-[#303548] border border-[#353b50] text-slate-200 rounded text-[10px] font-mono"
                             >
                                 Save
                             </button>
@@ -159,8 +200,8 @@ export function VersionHistoryDrawer({
             {/* Timeline List */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {displayVersions.length === 0 ? (
-                    <div className="py-12 text-center text-slate-500 text-xs font-mono">
-                        <Clock className="w-6 h-6 mx-auto mb-2 opacity-30 text-slate-400" />
+                    <div className="py-12 text-center text-slate-400 text-xs font-mono">
+                        <Clock className="w-6 h-6 mx-auto mb-2 opacity-30 text-slate-400" aria-hidden="true" />
                         <p>No snapshots recorded yet.</p>
                     </div>
                 ) : (
@@ -175,8 +216,10 @@ export function VersionHistoryDrawer({
                         const sceneDelta = olderVersion !== undefined ? v.sceneCount - olderVersion.sceneCount : null;
 
                         return (
-                            <div
+                            <article
                                 key={v.id}
+                                aria-label={`${v.name || "Auto-save"}, ${relativeTime}`}
+                                aria-current={isPreviewing ? "true" : undefined}
                                 className={`p-2.5 rounded border transition-all ${
                                     isPreviewing
                                         ? "bg-[#1c202d] border-slate-500 shadow-md"
@@ -188,11 +231,14 @@ export function VersionHistoryDrawer({
                                     {v.avatarUrl ? (
                                         <img
                                             src={v.avatarUrl}
-                                            alt={v.author}
+                                            alt=""
                                             className="w-6 h-6 rounded-full object-cover border border-[#2e3344] shrink-0 mt-0.5"
                                         />
                                     ) : (
-                                        <div className="w-6 h-6 rounded-full bg-[#202432] border border-[#2e3344] text-slate-300 font-semibold text-[10px] flex items-center justify-center shrink-0 uppercase font-mono mt-0.5">
+                                        <div
+                                            aria-hidden="true"
+                                            className="w-6 h-6 rounded-full bg-[#202432] border border-[#2e3344] text-slate-300 font-semibold text-[10px] flex items-center justify-center shrink-0 uppercase font-mono mt-0.5"
+                                        >
                                             {initialLetter}
                                         </div>
                                     )}
@@ -216,7 +262,7 @@ export function VersionHistoryDrawer({
                                             </span>
                                         </div>
 
-                                        <div className="text-[10px] text-slate-500 font-mono mt-1.5 flex items-center flex-wrap gap-x-2 gap-y-0.5">
+                                        <div className="text-[10px] text-slate-400 font-mono mt-1.5 flex items-center flex-wrap gap-x-2 gap-y-0.5">
                                             <span>{v.wordCount} words</span>
                                             {wordDelta !== null && wordDelta !== 0 && (
                                                 <span className={wordDelta > 0 ? "text-emerald-400" : "text-rose-400"}>
@@ -238,28 +284,31 @@ export function VersionHistoryDrawer({
                                 <div className="mt-2 pt-2 border-t border-[#20242f] flex items-center justify-between">
                                     {onPreviewVersion && (
                                         <button
+                                            type="button"
                                             onClick={() => onPreviewVersion(isPreviewing ? null : v)}
-                                            className="flex items-center gap-1 text-[10px] font-mono text-slate-400 hover:text-slate-200"
+                                            className="flex items-center gap-1 min-h-6 text-[10px] font-mono text-slate-400 hover:text-slate-200"
                                         >
-                                            <Eye className="w-3 h-3 text-slate-400" />
+                                            <Eye className="w-3 h-3 text-slate-400" aria-hidden="true" />
                                             <span>{isPreviewing ? "Exit Preview" : "Preview"}</span>
                                         </button>
                                     )}
 
                                     <button
-                                        onClick={() => onRestoreVersion(v)}
-                                        className="flex items-center gap-1 px-2 py-0.5 bg-[#202432] hover:bg-[#2c3246] text-slate-300 hover:text-white rounded border border-[#2b3042] text-[10px] font-mono ml-auto transition-colors"
+                                        type="button"
+                                        onClick={() => void handleRestore(v)}
+                                        className="flex items-center gap-1 min-h-6 px-2 py-0.5 bg-[#202432] hover:bg-[#2c3246] text-slate-300 hover:text-white rounded border border-[#2b3042] text-[10px] font-mono ml-auto transition-colors"
                                         title="Restore this version to editor"
                                     >
-                                        <RotateCcw className="w-3 h-3 text-slate-400" />
+                                        <RotateCcw className="w-3 h-3 text-slate-400" aria-hidden="true" />
                                         <span>Restore</span>
                                     </button>
                                 </div>
-                            </div>
+                            </article>
                         );
                     })
                 )}
             </div>
+            {confirmDialog}
         </aside>
     );
 }

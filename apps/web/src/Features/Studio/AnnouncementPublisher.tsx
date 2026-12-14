@@ -120,7 +120,8 @@ export function AnnouncementPublisher(): ReactNode {
                                     type="button"
                                     size="sm"
                                     variant={pingEveryone ? "default" : "outline"}
-                                    className={cn("h-7 text-xs", pingEveryone && "bg-amber-600 hover:bg-amber-700 text-white")}
+                                    className={cn("h-7 text-xs", pingEveryone && "bg-amber-700 text-white hover:bg-amber-800")}
+                                    aria-pressed={pingEveryone}
                                     onClick={() => setPingEveryone(!pingEveryone)}
                                 >
                                     @everyone
@@ -129,7 +130,8 @@ export function AnnouncementPublisher(): ReactNode {
                                     type="button"
                                     size="sm"
                                     variant={pingHere ? "default" : "outline"}
-                                    className={cn("h-7 text-xs", pingHere && "bg-amber-600 hover:bg-amber-700 text-white")}
+                                    className={cn("h-7 text-xs", pingHere && "bg-amber-700 text-white hover:bg-amber-800")}
+                                    aria-pressed={pingHere}
                                     onClick={() => setPingHere(!pingHere)}
                                 >
                                     @here
@@ -161,7 +163,7 @@ export function AnnouncementPublisher(): ReactNode {
                                             <span>{member.username}</span>
                                             <button
                                                 type="button"
-                                                className="hover:bg-muted rounded-sm p-0.5"
+                                                className="hover:bg-muted -my-1 -mr-0.5 grid size-6 place-items-center rounded-sm"
                                                 aria-label={`Remove ${member.username}`}
                                                 onClick={() =>
                                                     setSelectedMembers(selectedMembers.filter((m) => m.discordId !== member.discordId))
@@ -191,11 +193,14 @@ export function AnnouncementPublisher(): ReactNode {
 
                         <div className="space-y-1.5">
                             <div className="flex items-center justify-between">
-                                <Label htmlFor="announcement-content">Message Content (Markdown)</Label>
+                                <Label id="announcement-content-label" htmlFor="announcement-content">
+                                    Message Content (Markdown)
+                                </Label>
                                 <span className="text-muted-foreground text-xs">{content.length} / 4000</span>
                             </div>
                             <RichTextField
                                 id="announcement-content"
+                                labelledBy="announcement-content-label"
                                 placeholder="Write announcement in standard markdown..."
                                 value={content}
                                 maxLength={4000}
@@ -261,14 +266,14 @@ export function AnnouncementPublisher(): ReactNode {
                             )}
 
                             <div className="rounded border-l-4 border-[#3498db] bg-neutral-900/90 p-3.5 space-y-2">
-                                <h4 className="text-sm font-semibold text-white">
+                                <h3 className="text-sm font-semibold text-white">
                                     {title.trim().length > 0 ? title : "Announcement Title"}
-                                </h4>
+                                </h3>
                                 <div className="text-xs text-neutral-300 leading-relaxed">
                                     {content.trim().length > 0 ? (
                                         <MarkdownText>{content}</MarkdownText>
                                     ) : (
-                                        <span className="text-neutral-500 italic">
+                                        <span className="text-neutral-400 italic">
                                             Announcement content will appear here in Discord embed format.
                                         </span>
                                     )}

@@ -88,6 +88,8 @@ export function LinkTool({ editor, active }: { readonly editor: Editor; readonly
                     }}
                 >
                     <Input
+                        // the user opened this popover to type a link, so focus belongs in its only field
+                        // eslint-disable-next-line jsx-a11y/no-autofocus
                         autoFocus
                         value={href}
                         placeholder="https://… or /page"

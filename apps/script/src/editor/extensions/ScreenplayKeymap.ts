@@ -1,7 +1,8 @@
 import { Extension } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { removePageBreak } from "../nodes/PageBreak";
+import { announce } from "@/lib/a11y";
 
 // atomic split into fresh block type avoiding schema attribute pollution
 function splitToType(editor: any, targetTypeName: string): boolean {
@@ -63,11 +64,101 @@ function setBlockToType(editor: any, targetTypeName: string): boolean {
     return true;
 }
 
-export const ScreenplayKeymap = Extension.create({
+// moves the top-level block holding the cursor one position up or down; the keyboard and single-pointer
+// alternative to dragging a block by its gutter handle
+export function moveCurrentBlock(editor: any, direction: -1 | 1): boolean {
+    const { state, view } = editor;
+    const { $from, from } = state.selection;
+    if ($from.depth < 1) return false;
+
+    const index = $from.index(0);
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= state.doc.childCount) {
+        announce(direction === -1 ? "Already the first block" : "Already the last block");
+        return true;
+    }
+
+    const node = state.doc.child(index);
+    const target = state.doc.child(targetIndex);
+    const start = $from.before(1);
+    const offset = from - start;
+    const tr = state.tr;
+    let newStart: number;
+
+    if (direction === -1) {
+        newStart = start - target.nodeSize;
+        tr.delete(start, start + node.nodeSize);
+        tr.insert(newStart, node);
+    } else {
+        const afterTarget = start + node.nodeSize + target.nodeSize;
+        tr.insert(afterTarget, node);
+        tr.delete(start, start + node.nodeSize);
+        newStart = start + target.nodeSize;
+    }
+
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(newStart + offset, tr.doc.content.size))));
+    view.dispatch(tr.scrollIntoView());
+    announce(direction === -1 ? "Block moved up" : "Block moved down");
+    return true;
+}
+
+export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boolean; escapeArmed: boolean }>({
     name: "screenplayKeymap",
 
+    // tab is used for element switching, so it is released for focus navigation after escape, or always after ctrl+m
+    addStorage() {
+        return { tabMovesFocus: false, escapeArmed: false };
+    },
+
+    addProseMirrorPlugins() {
+        const storage = this.storage;
+        return [
+            new Plugin({
+                key: new PluginKey("screenplayTabRelease"),
+                props: {
+                    handleKeyDown: (_view, event) => {
+                        if (event.key === "Escape") {
+                            storage.escapeArmed = true;
+                        } else if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)) {
+                            storage.escapeArmed = false;
+                        }
+                        return false;
+                    },
+                    handleDOMEvents: {
+                        blur: () => {
+                            storage.escapeArmed = false;
+                            return false;
+                        }
+                    }
+                }
+            })
+        ];
+    },
+
     addKeyboardShortcuts() {
+        const releaseTab = () => {
+            if (this.storage.escapeArmed || this.storage.tabMovesFocus) {
+                this.storage.escapeArmed = false;
+                return true;
+            }
+            return false;
+        };
+
         return {
+            // toggle whether tab moves focus out of the editor (wcag 2.1.2)
+            "Ctrl-m": () => {
+                this.storage.tabMovesFocus = !this.storage.tabMovesFocus;
+                announce(
+                    this.storage.tabMovesFocus
+                        ? "Tab now moves focus. Press Control M to use Tab for screenplay elements again."
+                        : "Tab now changes screenplay elements. Press Escape then Tab to leave the editor."
+                );
+                return true;
+            },
+
+            "Alt-Shift-ArrowUp": ({ editor }) => moveCurrentBlock(editor, -1),
+            "Alt-Shift-ArrowDown": ({ editor }) => moveCurrentBlock(editor, 1),
+
             Enter: ({ editor }) => {
                 const { state } = editor;
                 const { selection } = state;
@@ -143,6 +234,7 @@ export const ScreenplayKeymap = Extension.create({
             },
 
             Tab: ({ editor }) => {
+                if (releaseTab()) return false;
                 const { state } = editor;
                 const { selection } = state;
                 const { $from } = selection;
@@ -200,6 +292,7 @@ export const ScreenplayKeymap = Extension.create({
             },
 
             "Shift-Tab": ({ editor }) => {
+                if (releaseTab()) return false;
                 const { state } = editor;
                 const { selection } = state;
                 const { $from } = selection;

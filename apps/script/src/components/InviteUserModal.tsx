@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useId } from "react";
+import { Dialog, useConfirm } from "@/components/Dialog";
+import { announce } from "@/lib/a11y";
 import { X, UserPlus, Users, Trash2, CheckCircle2, AlertCircle, Loader2, Search, ShieldCheck, Copy, Check } from "lucide-react";
 
 interface StudioInvite {
@@ -55,6 +57,11 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
     const [revokingId, setRevokingId] = useState<string | null>(null);
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+    const { confirm, confirmDialog } = useConfirm();
+    const baseId = useId();
+    const titleId = `${baseId}-title`;
+    const tabId = (tab: string) => `${baseId}-tab-${tab}`;
+    const panelId = (tab: string) => `${baseId}-panel-${tab}`;
 
     // sync active script selection when props change
     useEffect(() => {
@@ -122,17 +129,6 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
         }
     }, [isOpen, selectedScriptId, fetchInvites, fetchRegisteredUsers]);
 
-    // close on escape key
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === "Escape" && isOpen) {
-                onClose();
-            }
-        };
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [isOpen, onClose]);
-
     const handleInviteUser = async (target: string, roleToAssign: "editor" | "viewer", fallbackName?: string) => {
         const cleanId = target.trim();
         if (!cleanId) return;
@@ -190,6 +186,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
         try {
             await navigator.clipboard.writeText(url);
             setCopiedId(invite.id);
+            announce("Script link copied to clipboard");
             setTimeout(() => setCopiedId(null), 2000);
         } catch {}
     };
@@ -208,7 +205,15 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
         setInvitingUserId(null);
     };
 
-    const handleRevoke = async (id: string) => {
+    const handleRevoke = async (invite: StudioInvite) => {
+        const ok = await confirm({
+            title: "Revoke access?",
+            message: `${invite.username} will lose access${invite.scriptTitle ? ` to "${invite.scriptTitle}"` : ""}. You can invite them again later.`,
+            confirmLabel: "Revoke access",
+            destructive: true
+        });
+        if (!ok) return;
+        const id = invite.id;
         setRevokingId(id);
         try {
             const res = await apiFetch("/api/invites", {
@@ -219,8 +224,13 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
             if (res.ok) {
                 setInvites((prev) => prev.filter((i) => i.id !== id));
                 fetchRegisteredUsers(selectedScriptId);
+                announce(`Access revoked for ${invite.username}`);
+            } else {
+                setFeedback({ type: "error", message: `Could not revoke access for ${invite.username}.` });
             }
-        } catch {}
+        } catch {
+            setFeedback({ type: "error", message: "Network error revoking access." });
+        }
         setRevokingId(null);
     };
 
@@ -234,35 +244,74 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
 
     if (!isOpen) return null;
 
+    const tabs = [
+        { id: "users" as const, label: `Users (${registeredUsers.length})`, Icon: Users },
+        { id: "custom" as const, label: "Discord ID", Icon: UserPlus },
+        { id: "list" as const, label: `Invited (${invites.length})`, Icon: ShieldCheck }
+    ];
+
+    const selectTab = (tab: "users" | "custom" | "list") => {
+        setActiveTab(tab);
+        setFeedback(null);
+        if (tab === "list") void fetchInvites();
+    };
+
+    // tabs pattern: arrow keys move between tabs and activate them
+    const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+        let next: number | null = null;
+        if (e.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (e.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        else if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = tabs.length - 1;
+        if (next === null) return;
+        e.preventDefault();
+        const tab = tabs[next]!;
+        selectTab(tab.id);
+        document.getElementById(tabId(tab.id))?.focus();
+    };
+
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs select-none">
-            <div
-                className="relative w-full max-w-lg bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-100"
-                onClick={(e) => e.stopPropagation()}
+        <>
+            <Dialog
+                open={isOpen}
+                onClose={onClose}
+                labelledBy={titleId}
+                overlayClassName="bg-black/80 backdrop-blur-xs select-none"
+                className="relative max-w-lg bg-[#212326] border border-[#33353a] rounded-2xl shadow-2xl animate-in fade-in zoom-in-95 duration-100"
             >
                 {/* header */}
-                <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#33353a] bg-[#16171a]">
+                <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-[#33353a] bg-[#16171a] rounded-t-2xl">
                     <div className="flex items-center gap-2 min-w-0">
-                        <UserPlus className="w-4 h-4 text-[#4c8aec] shrink-0" />
-                        <span className="text-sm font-semibold text-zinc-100 truncate">Invite Collaborators</span>
-                        {selectedScriptTitle && (
-                            <span className="text-xs text-zinc-400 font-mono truncate hidden sm:inline">- {selectedScriptTitle}</span>
-                        )}
+                        <UserPlus className="w-4 h-4 text-[#60a5fa] shrink-0" aria-hidden="true" />
+                        <h2 id={titleId} className="text-sm font-semibold text-zinc-100 truncate">
+                            Invite Collaborators
+                            {selectedScriptTitle && (
+                                <span className="text-xs text-zinc-400 font-mono font-normal hidden sm:inline">
+                                    {" "}
+                                    - {selectedScriptTitle}
+                                </span>
+                            )}
+                        </h2>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
-                        className="p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-[#25262a] transition-colors"
+                        className="flex items-center justify-center min-w-6 min-h-6 p-1 rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-[#25262a] transition-colors"
+                        aria-label="Close"
                         title="Close"
                     >
-                        <X className="w-4 h-4" />
+                        <X className="w-4 h-4" aria-hidden="true" />
                     </button>
                 </div>
 
                 {/* screenplay switcher when in multi-script dashboard context */}
                 {!scriptId && availableScripts.length > 0 && (
-                    <div className="px-5 py-2 bg-[#1e2023] border-b border-[#33353a] flex items-center justify-between text-xs">
-                        <span className="text-zinc-400 font-medium">Screenplay</span>
+                    <div className="px-5 py-2 bg-[#1e2023] border-b border-[#33353a] flex flex-wrap gap-2 items-center justify-between text-xs">
+                        <label htmlFor={`${baseId}-script`} className="text-zinc-400 font-medium">
+                            Screenplay
+                        </label>
                         <select
+                            id={`${baseId}-script`}
                             value={selectedScriptId}
                             onChange={(e) => handleScriptChange(e.target.value)}
                             className="bg-[#27292c] border border-[#33353a] rounded px-2 py-1 text-zinc-200 text-xs outline-none focus:border-[#4c8aec] truncate max-w-xs"
@@ -277,88 +326,83 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                 )}
 
                 {/* tab switcher */}
-                <div className="flex border-b border-[#33353a] bg-[#1a1c1f] px-5 pt-1.5">
-                    <button
-                        onClick={() => {
-                            setActiveTab("users");
-                            setFeedback(null);
-                        }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
-                            activeTab === "users" ? "border-[#4c8aec] text-white" : "border-transparent text-zinc-400 hover:text-zinc-200"
-                        }`}
-                    >
-                        <Users className="w-3.5 h-3.5" />
-                        <span>Users ({registeredUsers.length})</span>
-                    </button>
-                    <button
-                        onClick={() => {
-                            setActiveTab("custom");
-                            setFeedback(null);
-                        }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
-                            activeTab === "custom" ? "border-[#4c8aec] text-white" : "border-transparent text-zinc-400 hover:text-zinc-200"
-                        }`}
-                    >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>Discord ID</span>
-                    </button>
-                    <button
-                        onClick={() => {
-                            setActiveTab("list");
-                            setFeedback(null);
-                            fetchInvites();
-                        }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
-                            activeTab === "list" ? "border-[#4c8aec] text-white" : "border-transparent text-zinc-400 hover:text-zinc-200"
-                        }`}
-                    >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Invited ({invites.length})</span>
-                    </button>
+                <div
+                    role="tablist"
+                    aria-label="Invite options"
+                    className="flex flex-wrap border-b border-[#33353a] bg-[#1a1c1f] px-5 pt-1.5"
+                >
+                    {tabs.map(({ id, label, Icon }, index) => {
+                        const isSelected = activeTab === id;
+                        return (
+                            <button
+                                key={id}
+                                id={tabId(id)}
+                                type="button"
+                                role="tab"
+                                aria-selected={isSelected}
+                                aria-controls={panelId(id)}
+                                tabIndex={isSelected ? 0 : -1}
+                                onClick={() => selectTab(id)}
+                                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border-b-2 transition-colors ${
+                                    isSelected ? "border-[#4c8aec] text-white" : "border-transparent text-zinc-400 hover:text-zinc-200"
+                                }`}
+                            >
+                                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{label}</span>
+                            </button>
+                        );
+                    })}
                 </div>
 
-                {/* feedback message banner */}
-                {feedback && (
-                    <div className="px-5 pt-3">
-                        <div
-                            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-mono ${
-                                feedback.type === "success"
-                                    ? "bg-emerald-950/40 border border-emerald-800 text-emerald-300"
-                                    : "bg-rose-950/40 border border-rose-800 text-rose-300"
-                            }`}
-                        >
-                            {feedback.type === "success" ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-                            ) : (
-                                <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
-                            )}
-                            <span className="flex-1 truncate">{feedback.message}</span>
+                {/* feedback message banner: always-present live regions so results are announced (wcag 4.1.3) */}
+                <div role="status" aria-live="polite" aria-atomic="true">
+                    {feedback?.type === "success" && (
+                        <div className="px-5 pt-3">
+                            <div className="flex items-start gap-2 px-3 py-2 rounded-lg text-xs font-mono bg-emerald-950/40 border border-emerald-800 text-emerald-300">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-400" aria-hidden="true" />
+                                <span className="flex-1 break-words">{feedback.message}</span>
+                            </div>
                         </div>
-                    </div>
-                )}
+                    )}
+                </div>
+                <div role="alert" aria-atomic="true">
+                    {feedback?.type === "error" && (
+                        <div className="px-5 pt-3">
+                            <div className="flex items-start gap-2 px-3 py-2 rounded-lg text-xs font-mono bg-rose-950/40 border border-rose-800 text-rose-300">
+                                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-400" aria-hidden="true" />
+                                <span className="flex-1 break-words">{feedback.message}</span>
+                            </div>
+                        </div>
+                    )}
+                </div>
 
                 {/* tab 1: registered platform users */}
                 {activeTab === "users" && (
-                    <div className="p-4 space-y-3">
+                    <div id={panelId("users")} role="tabpanel" aria-labelledby={tabId("users")} className="p-4 space-y-3">
                         <div className="relative">
-                            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-500 pointer-events-none" />
+                            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-zinc-400 pointer-events-none" aria-hidden="true" />
                             <input
-                                type="text"
+                                type="search"
+                                aria-label="Search users"
                                 value={userSearch}
                                 onChange={(e) => setUserSearch(e.target.value)}
                                 placeholder="Search users..."
-                                className="w-full pl-8 pr-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs text-zinc-200 placeholder-zinc-500 outline-none transition-colors"
-                                autoFocus
+                                className="w-full pl-8 pr-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs text-zinc-200 placeholder-zinc-400 outline-none transition-colors"
+                                data-autofocus
                             />
                         </div>
 
                         {isLoadingUsers ? (
-                            <div className="py-10 text-center text-xs font-mono text-zinc-500 flex items-center justify-center gap-2">
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
+                            <div
+                                role="status"
+                                className="py-10 text-center text-xs font-mono text-zinc-400 flex items-center justify-center gap-2"
+                            >
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" aria-hidden="true" />
                                 <span>Loading users...</span>
                             </div>
                         ) : filteredUsers.length === 0 ? (
-                            <div className="py-10 text-center text-xs font-mono text-zinc-500">
+                            <div className="py-10 text-center text-xs font-mono text-zinc-400">
                                 {userSearch ? "No users found." : "No registered platform users."}
                             </div>
                         ) : (
@@ -371,7 +415,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                     return (
                                         <div
                                             key={user.id}
-                                            className="flex items-center justify-between p-2.5 rounded-lg bg-[#27292c] border border-[#33353a] text-xs font-mono"
+                                            className="flex flex-wrap gap-2 items-center justify-between p-2.5 rounded-lg bg-[#27292c] border border-[#33353a] text-xs font-mono"
                                         >
                                             <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
                                                 {user.avatarUrl ? (
@@ -392,7 +436,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                                             {user.role}
                                                         </span>
                                                     </div>
-                                                    <div className="text-[10px] text-zinc-500 truncate">{user.discordId}</div>
+                                                    <div className="text-[10px] text-zinc-400 truncate">{user.discordId}</div>
                                                 </div>
                                             </div>
 
@@ -408,6 +452,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                                 ) : (
                                                     <div className="flex items-center gap-1">
                                                         <select
+                                                            aria-label={`Role for ${user.username}`}
                                                             value={selectedRole}
                                                             onChange={(e) =>
                                                                 setUserRoles((prev) => ({
@@ -424,12 +469,13 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                                             type="button"
                                                             onClick={() => handleDirectInvite(user)}
                                                             disabled={invitingUserId === user.id}
-                                                            className="flex items-center gap-1 px-2.5 py-1 bg-[#4c8aec] hover:bg-[#3b7be0] disabled:opacity-50 text-white rounded text-[11px] font-medium transition-colors"
+                                                            aria-label={`Invite ${user.username}`}
+                                                            className="flex items-center gap-1 min-h-6 px-2.5 py-1 bg-[#2f6fd6] hover:bg-[#2a68d0] disabled:opacity-50 text-white rounded text-[11px] font-medium transition-colors"
                                                         >
                                                             {invitingUserId === user.id ? (
-                                                                <Loader2 className="w-3 h-3 animate-spin" />
+                                                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                                                             ) : (
-                                                                <UserPlus className="w-3 h-3" />
+                                                                <UserPlus className="w-3 h-3" aria-hidden="true" />
                                                             )}
                                                             <span>Invite</span>
                                                         </button>
@@ -446,7 +492,13 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
 
                 {/* tab 2: custom id / snowflake invite form */}
                 {activeTab === "custom" && (
-                    <form onSubmit={handleCustomSubmit} className="p-4 space-y-3">
+                    <form
+                        id={panelId("custom")}
+                        role="tabpanel"
+                        aria-labelledby={tabId("custom")}
+                        onSubmit={handleCustomSubmit}
+                        className="p-4 space-y-3"
+                    >
                         <div className="space-y-1">
                             <label htmlFor="targetId" className="block text-xs font-medium text-zinc-300">
                                 Discord ID or Username
@@ -454,13 +506,16 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                             <input
                                 id="targetId"
                                 type="text"
+                                aria-describedby="targetIdHelp"
                                 value={targetId}
                                 onChange={(e) => setTargetId(e.target.value)}
                                 placeholder="Discord Snowflake or username"
-                                className="w-full px-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs font-mono text-zinc-200 placeholder-zinc-500 outline-none transition-colors"
-                                autoFocus
+                                className="w-full px-3 py-1.5 bg-[#27292c] border border-[#33353a] focus:border-[#4c8aec] rounded-lg text-xs font-mono text-zinc-200 placeholder-zinc-400 outline-none transition-colors"
+                                data-autofocus
                             />
-                            <p className="text-[10px] text-zinc-500 font-mono">Link sent via Discord DM.</p>
+                            <p id="targetIdHelp" className="text-[10px] text-zinc-400 font-mono">
+                                Link sent via Discord DM.
+                            </p>
                         </div>
 
                         <div className="space-y-1">
@@ -482,9 +537,9 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                             <button
                                 type="submit"
                                 disabled={isSubmitting || !targetId.trim()}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#4c8aec] hover:bg-[#3b7be0] disabled:opacity-50 text-white rounded-lg text-xs font-medium transition-colors"
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] disabled:opacity-50 text-white rounded-lg text-xs font-medium transition-colors"
                             >
-                                {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                                 <span>Invite</span>
                             </button>
                         </div>
@@ -493,14 +548,17 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
 
                 {/* tab 3: active invites list */}
                 {activeTab === "list" && (
-                    <div className="p-4 space-y-2">
+                    <div id={panelId("list")} role="tabpanel" aria-labelledby={tabId("list")} className="p-4 space-y-2">
                         {isLoadingList ? (
-                            <div className="py-8 text-center text-xs font-mono text-zinc-500 flex items-center justify-center gap-2">
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" />
+                            <div
+                                role="status"
+                                className="py-8 text-center text-xs font-mono text-zinc-400 flex items-center justify-center gap-2"
+                            >
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400" aria-hidden="true" />
                                 <span>Loading invites...</span>
                             </div>
                         ) : invites.length === 0 ? (
-                            <div className="py-8 text-center text-xs font-mono text-zinc-500">No active invites.</div>
+                            <div className="py-8 text-center text-xs font-mono text-zinc-400">No active invites.</div>
                         ) : (
                             <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
                                 {invites.map((invite) => (
@@ -521,26 +579,30 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                                         </div>
                                         <div className="flex items-center gap-1 shrink-0">
                                             <button
+                                                type="button"
                                                 onClick={() => handleCopyLink(invite)}
-                                                className="p-1 text-zinc-400 hover:text-zinc-200 hover:bg-[#33353a] rounded transition-colors"
+                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-zinc-200 hover:bg-[#33353a] rounded transition-colors"
                                                 title="Copy script URL"
+                                                aria-label={`Copy script URL for ${invite.username}`}
                                             >
                                                 {copiedId === invite.id ? (
-                                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                                    <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
                                                 ) : (
-                                                    <Copy className="w-3.5 h-3.5" />
+                                                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                                                 )}
                                             </button>
                                             <button
-                                                onClick={() => handleRevoke(invite.id)}
+                                                type="button"
+                                                onClick={() => handleRevoke(invite)}
                                                 disabled={revokingId === invite.id}
-                                                className="p-1 text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
                                                 title="Revoke access"
+                                                aria-label={`Revoke access for ${invite.username}`}
                                             >
                                                 {revokingId === invite.id ? (
-                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                                                 ) : (
-                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                                 )}
                                             </button>
                                         </div>
@@ -551,7 +613,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                     </div>
                 )}
 
-                <div className="flex items-center justify-end px-5 py-3 border-t border-[#33353a] bg-[#16171a]">
+                <div className="flex items-center justify-end px-5 py-3 border-t border-[#33353a] bg-[#16171a] rounded-b-2xl">
                     <button
                         type="button"
                         onClick={onClose}
@@ -560,7 +622,8 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
                         Done
                     </button>
                 </div>
-            </div>
-        </div>
+            </Dialog>
+            {confirmDialog}
+        </>
     );
 }

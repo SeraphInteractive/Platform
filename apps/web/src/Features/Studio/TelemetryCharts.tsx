@@ -1,7 +1,7 @@
 "use client";
 
 import { PollType, RaidSeverity, type LeaderboardItemDto, type RaidTelemetryDto } from "@platform/contracts";
-import { RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/Components/Common/States";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
@@ -152,6 +152,39 @@ function useCartesianZoom({
         setBounds(initialBounds);
     }, [initialBounds]);
 
+    // WCAG 2.5.7 / 2.1.1: buttons that zoom and pan without wheel or drag
+    const zoomBy = useCallback(
+        (factor: number): void => {
+            setBounds((prev) => {
+                const spanX = prev.maxX - prev.minX;
+                const spanY = prev.maxY - prev.minY;
+                const nextZoom = (initialBounds.maxX - initialBounds.minX) / (spanX / factor);
+                if (nextZoom <= 1.01) {
+                    return initialBounds;
+                }
+                if (nextZoom > maxZoom) {
+                    return prev;
+                }
+                const centerX = prev.minX + spanX / 2;
+                const centerY = prev.minY + spanY / 2;
+                return {
+                    minX: centerX - spanX / factor / 2,
+                    maxX: centerX + spanX / factor / 2,
+                    minY: centerY - spanY / factor / 2,
+                    maxY: centerY + spanY / factor / 2
+                };
+            });
+        },
+        [initialBounds, maxZoom]
+    );
+    const panBy = useCallback((fractionX: number, fractionY: number): void => {
+        setBounds((prev) => {
+            const dx = (prev.maxX - prev.minX) * fractionX;
+            const dy = (prev.maxY - prev.minY) * fractionY;
+            return { minX: prev.minX + dx, maxX: prev.maxX + dx, minY: prev.minY + dy, maxY: prev.maxY + dy };
+        });
+    }, []);
+
     // wheel zoom needs a non-passive listener so scrolling over the svg doesn't scroll the page
     useEffect(() => {
         if (svgNode === null) {
@@ -246,6 +279,8 @@ function useCartesianZoom({
         zoomLevel,
         isZoomed,
         resetZoom,
+        zoomBy,
+        panBy,
         xTicks: generateNiceTicks(bounds.minX, bounds.maxX, 6),
         yTicks: generateNiceTicks(bounds.minY, bounds.maxY, 5),
         mouseDataPos,
@@ -302,6 +337,114 @@ function PointChip({
     );
 }
 
+type MarkerShape = "circle" | "diamond" | "triangle-up" | "triangle-down";
+
+/** Severity and direction are shown by shape as well as colour (WCAG 1.4.1). */
+const severityMarkers: Readonly<Record<RaidSeverity, { readonly shape: MarkerShape; readonly color: string; readonly label: string }>> = {
+    [RaidSeverity.Normal]: { shape: "circle", color: "var(--success)", label: "Normal" },
+    [RaidSeverity.Suspicious]: { shape: "diamond", color: "var(--warning)", label: "Suspicious" },
+    [RaidSeverity.CriticalRaid]: { shape: "triangle-up", color: "var(--destructive)", label: "Critical" }
+};
+
+function markerPath(shape: MarkerShape, cx: number, cy: number, r: number): string {
+    switch (shape) {
+        case "diamond": {
+            const d = r * 1.3;
+            return `M${cx} ${cy - d}L${cx + d} ${cy}L${cx} ${cy + d}L${cx - d} ${cy}Z`;
+        }
+        case "triangle-up": {
+            const d = r * 1.4;
+            return `M${cx} ${cy - d}L${cx + d} ${cy + d * 0.75}L${cx - d} ${cy + d * 0.75}Z`;
+        }
+        case "triangle-down": {
+            const d = r * 1.4;
+            return `M${cx} ${cy + d}L${cx + d} ${cy - d * 0.75}L${cx - d} ${cy - d * 0.75}Z`;
+        }
+        case "circle":
+            return `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
+    }
+}
+
+function Marker({
+    shape,
+    cx,
+    cy,
+    r,
+    fill,
+    fillOpacity,
+    stroke,
+    strokeWidth
+}: {
+    readonly shape: MarkerShape;
+    readonly cx: number;
+    readonly cy: number;
+    readonly r: number;
+    readonly fill: string;
+    readonly fillOpacity?: number;
+    readonly stroke?: string;
+    readonly strokeWidth?: number;
+}): ReactNode {
+    return <path d={markerPath(shape, cx, cy, r)} fill={fill} fillOpacity={fillOpacity} stroke={stroke} strokeWidth={strokeWidth} />;
+}
+
+function LegendMarker({ shape, color }: { readonly shape: MarkerShape; readonly color: string }): ReactNode {
+    return (
+        <svg viewBox="0 0 12 12" aria-hidden="true" className="size-2.5 shrink-0">
+            <Marker shape={shape} cx={6} cy={6} r={4} fill={color} />
+        </svg>
+    );
+}
+
+interface ChartTableColumn {
+    readonly label: string;
+    readonly numeric?: boolean;
+}
+
+/** The plotted values as a table, for anyone who cannot see or point at the chart (WCAG 1.1.1). */
+function ChartDataTable({
+    caption,
+    columns,
+    rows
+}: {
+    readonly caption: string;
+    readonly columns: readonly ChartTableColumn[];
+    readonly rows: readonly { readonly key: string; readonly cells: readonly ReactNode[] }[];
+}): ReactNode {
+    return (
+        <details className="border-t px-3 py-2 text-xs">
+            <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1">Show data as a table</summary>
+            <div className="mt-2 max-h-80 overflow-auto">
+                <Table>
+                    <caption className="sr-only">{caption}</caption>
+                    <TableHeader>
+                        <TableRow>
+                            {columns.map((column) => (
+                                <TableHead key={column.label} className={cn(column.numeric === true && "text-right")}>
+                                    {column.label}
+                                </TableHead>
+                            ))}
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {rows.map((row) => (
+                            <TableRow key={row.key}>
+                                {row.cells.map((cell, index) => (
+                                    <TableCell
+                                        key={columns[index]?.label ?? index}
+                                        className={cn(columns[index]?.numeric === true && "text-right font-mono tabular-nums")}
+                                    >
+                                        {cell}
+                                    </TableCell>
+                                ))}
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            </div>
+        </details>
+    );
+}
+
 interface PlotCardProps {
     readonly width: number;
     readonly height: number;
@@ -316,6 +459,8 @@ interface PlotCardProps {
     readonly zoomLevel: number;
     readonly isZoomed: boolean;
     readonly onResetZoom: () => void;
+    readonly onZoom: (factor: number) => void;
+    readonly onPan: (fractionX: number, fractionY: number) => void;
     readonly setSvgNode: (node: SVGSVGElement | null) => void;
     readonly onMouseDown: (e: React.MouseEvent<SVGSVGElement>) => void;
     readonly onMouseMove: (e: React.MouseEvent<SVGSVGElement>) => void;
@@ -324,7 +469,35 @@ interface PlotCardProps {
     readonly onDoubleClick: () => void;
     readonly activeXCallout?: { readonly x: number; readonly label: string } | null;
     readonly activeYCallout?: { readonly y: number; readonly label: string } | null;
+    /** A one-sentence description of what the chart shows, read in place of the drawing. */
+    readonly summary: string;
+    readonly dataTable: ReactNode;
     readonly children: ReactNode;
+}
+
+function ChartButton({
+    label,
+    icon: Icon,
+    disabled = false,
+    onClick
+}: {
+    readonly label: string;
+    readonly icon: typeof ZoomIn;
+    readonly disabled?: boolean;
+    readonly onClick: () => void;
+}): ReactNode {
+    return (
+        <button
+            type="button"
+            aria-label={label}
+            title={label}
+            disabled={disabled}
+            onClick={onClick}
+            className="bg-background text-muted-foreground hover:text-foreground grid size-6 place-items-center rounded border disabled:opacity-50"
+        >
+            <Icon className="size-3" />
+        </button>
+    );
 }
 
 function CartesianPlotCard({
@@ -341,6 +514,8 @@ function CartesianPlotCard({
     zoomLevel,
     isZoomed,
     onResetZoom,
+    onZoom,
+    onPan,
     setSvgNode,
     onMouseDown,
     onMouseMove,
@@ -349,6 +524,8 @@ function CartesianPlotCard({
     onDoubleClick,
     activeXCallout,
     activeYCallout,
+    summary,
+    dataTable,
     children
 }: PlotCardProps): ReactNode {
     const clipId = useId();
@@ -361,11 +538,23 @@ function CartesianPlotCard({
                 <div className="flex min-w-0 flex-wrap items-center gap-3">{headerLeft}</div>
                 <div className="flex shrink-0 items-center gap-2">
                     <span className="text-muted-foreground hidden font-mono text-[10px] sm:inline">Scroll to zoom - Drag to pan</span>
+                    <div role="group" aria-label="Zoom and pan" className="flex items-center gap-0.5">
+                        <ChartButton label="Zoom in" icon={ZoomIn} onClick={() => onZoom(1.5)} />
+                        <ChartButton label="Zoom out" icon={ZoomOut} disabled={!isZoomed} onClick={() => onZoom(1 / 1.5)} />
+                        {isZoomed && (
+                            <>
+                                <ChartButton label="Pan left" icon={ArrowLeft} onClick={() => onPan(-0.2, 0)} />
+                                <ChartButton label="Pan right" icon={ArrowRight} onClick={() => onPan(0.2, 0)} />
+                                <ChartButton label="Pan up" icon={ArrowUp} onClick={() => onPan(0, 0.2)} />
+                                <ChartButton label="Pan down" icon={ArrowDown} onClick={() => onPan(0, -0.2)} />
+                            </>
+                        )}
+                    </div>
                     {isZoomed && (
                         <button
                             type="button"
                             onClick={onResetZoom}
-                            className="bg-background text-muted-foreground hover:text-foreground flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px]"
+                            className="bg-background text-muted-foreground hover:text-foreground flex min-h-6 items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px]"
                         >
                             <RotateCcw className="size-2.5" />
                             <span>{zoomLevel.toFixed(1)}x - Reset</span>
@@ -377,6 +566,8 @@ function CartesianPlotCard({
             <div className="p-2">
                 <svg
                     ref={setSvgNode}
+                    role="img"
+                    aria-label={summary}
                     viewBox={`0 0 ${width} ${height}`}
                     onMouseDown={onMouseDown}
                     onMouseMove={onMouseMove}
@@ -532,6 +723,7 @@ function CartesianPlotCard({
                     )}
                 </svg>
             </div>
+            {dataTable}
         </div>
     );
 }
@@ -574,6 +766,8 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
         zoomLevel,
         isZoomed,
         resetZoom,
+        zoomBy,
+        panBy,
         xTicks,
         yTicks,
         mouseDataPos,
@@ -595,17 +789,9 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
     const headerLeft =
         activeHover !== null ? (
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                <span
-                    className={cn(
-                        "size-2 shrink-0 rounded-full",
-                        activeHover.severity === RaidSeverity.CriticalRaid
-                            ? "bg-destructive"
-                            : activeHover.severity === RaidSeverity.Suspicious
-                              ? "bg-amber-500"
-                              : "bg-emerald-500"
-                    )}
-                />
+                <LegendMarker shape={severityMarkers[activeHover.severity].shape} color={severityMarkers[activeHover.severity].color} />
                 <span className="text-foreground max-w-52 truncate font-semibold">{getTitle(activeHover.entryId)}</span>
+                <span className="text-muted-foreground">{severityMarkers[activeHover.severity].label}</span>
                 <span className="text-muted-foreground">Z: {formatNumber(activeHover.velocityZScore)}</span>
                 <span className="text-muted-foreground">H: {formatNumber(activeHover.rankEntropy, 2)}</span>
                 <span className="text-muted-foreground">Skew: {formatNumber(activeHover.skewRatio)}</span>
@@ -619,18 +805,12 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
             </div>
         ) : (
             <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[11px]">
-                <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-emerald-500" />
-                    Normal
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-amber-500" />
-                    Suspicious
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-destructive" />
-                    Critical
-                </span>
+                {Object.values(severityMarkers).map((marker) => (
+                    <span key={marker.label} className="inline-flex items-center gap-1.5">
+                        <LegendMarker shape={marker.shape} color={marker.color} />
+                        {marker.label}
+                    </span>
+                ))}
                 <span className="text-destructive/90 font-mono text-[10px]">Threat zone: Z &gt;= 2.5, H &lt;= 0.35</span>
             </div>
         );
@@ -643,6 +823,35 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
                 padding={plotPadding}
                 xAxisLabel="Vote Velocity Z-Score"
                 yAxisLabel="Rank Entropy (H)"
+                summary={`Scatter plot of vote velocity Z-score against rank entropy for ${sorted.length} entries: ${
+                    sorted.filter((p) => p.severity === RaidSeverity.CriticalRaid).length
+                } critical, ${sorted.filter((p) => p.severity === RaidSeverity.Suspicious).length} suspicious. The threat zone is Z of 2.5 or more and entropy of 0.35 or less. The same values are in the table below.`}
+                dataTable={
+                    <ChartDataTable
+                        caption="Raid telemetry by entry, highest risk first"
+                        columns={[
+                            { label: "Rank", numeric: true },
+                            { label: "Entry" },
+                            { label: "Severity" },
+                            { label: "Velocity Z", numeric: true },
+                            { label: "Entropy H", numeric: true },
+                            { label: "Skew", numeric: true },
+                            { label: "Risk", numeric: true }
+                        ]}
+                        rows={sorted.map((point, index) => ({
+                            key: point.id,
+                            cells: [
+                                index + 1,
+                                getTitle(point.entryId),
+                                severityMarkers[point.severity].label,
+                                formatNumber(point.velocityZScore, 2),
+                                formatNumber(point.rankEntropy, 2),
+                                formatNumber(point.skewRatio),
+                                formatNumber(point.compositeScore)
+                            ]
+                        }))}
+                    />
+                }
                 headerLeft={headerLeft}
                 xTicks={xTicks}
                 yTicks={yTicks}
@@ -651,6 +860,8 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
                 zoomLevel={zoomLevel}
                 isZoomed={isZoomed}
                 onResetZoom={resetZoom}
+                onZoom={zoomBy}
+                onPan={panBy}
                 setSvgNode={setSvgNode}
                 onMouseDown={onMouseDown}
                 onMouseMove={onMouseMove}
@@ -710,12 +921,7 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
                     const cx = projectX(point.velocityZScore);
                     const cy = projectY(point.rankEntropy);
                     const isSelected = activeHover?.entryId === point.entryId;
-                    const fillColor =
-                        point.severity === RaidSeverity.CriticalRaid
-                            ? "#ef4444"
-                            : point.severity === RaidSeverity.Suspicious
-                              ? "#f59e0b"
-                              : "#10b981";
+                    const { shape, color: fillColor } = severityMarkers[point.severity];
                     const showChip = sorted.length <= 10 || isSelected;
                     const chipLabel = `#${idx + 1} ${getTitle(point.entryId).slice(0, 14)}`;
 
@@ -731,7 +937,8 @@ export function ScatterChart({ telemetryList, titleOf, hoveredEntryId, onHoverEn
                             className="cursor-pointer"
                         >
                             {isSelected && <circle cx={cx} cy={cy} r={10} fill={fillColor} fillOpacity={0.22} />}
-                            <circle
+                            <Marker
+                                shape={shape}
                                 cx={cx}
                                 cy={cy}
                                 r={isSelected ? 6 : 4.5}
@@ -784,6 +991,8 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
         zoomLevel,
         isZoomed,
         resetZoom,
+        zoomBy,
+        panBy,
         xTicks,
         yTicks,
         mouseDataPos,
@@ -805,12 +1014,15 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
     const headerLeft =
         activeItem !== null && activeReg !== null ? (
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
-                <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
+                <LegendMarker
+                    shape={activeReg >= activeItem.rawScore ? "triangle-up" : "triangle-down"}
+                    color={activeReg >= activeItem.rawScore ? "var(--success)" : "var(--warning)"}
+                />
                 <span className="text-foreground max-w-52 truncate font-semibold">{activeItem.title}</span>
                 <span className="text-muted-foreground">Raw: {formatNumber(activeItem.rawScore)} pts</span>
                 <span className="text-muted-foreground">Reg: {formatNumber(activeReg)} pts</span>
                 {activeDelta !== null && (
-                    <span className={activeDelta >= 0 ? "text-emerald-500" : "text-amber-500"}>
+                    <span className={activeDelta >= 0 ? "text-success" : "text-warning"}>
                         Delta: {activeDelta >= 0 ? "+" : ""}
                         {formatNumber(activeDelta)}
                     </span>
@@ -826,11 +1038,11 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
             <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[11px]">
                 <span className="font-mono">Dashed diagonal: unshifted parity (y = x)</span>
                 <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-emerald-500" />
+                    <LegendMarker shape="triangle-up" color="var(--success)" />
                     Lifted toward prior
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2 rounded-full bg-amber-500" />
+                    <LegendMarker shape="triangle-down" color="var(--warning)" />
                     Shrunk toward prior
                 </span>
             </div>
@@ -844,6 +1056,37 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
                 padding={plotPadding}
                 xAxisLabel="Raw Total Score (Points)"
                 yAxisLabel="Bayesian Regularized Score"
+                summary={`Scatter plot of raw score against Bayesian regularized score for ${items.length} entries: ${
+                    items.filter((i) => (i.regularizedTotalScore ?? i.rawScore) >= i.rawScore).length
+                } lifted toward the prior, ${
+                    items.filter((i) => (i.regularizedTotalScore ?? i.rawScore) < i.rawScore).length
+                } shrunk. The same values are in the table below.`}
+                dataTable={
+                    <ChartDataTable
+                        caption="Raw and regularized scores by entry"
+                        columns={[
+                            { label: "Position", numeric: true },
+                            { label: "Entry" },
+                            { label: "Raw", numeric: true },
+                            { label: "Regularized", numeric: true },
+                            { label: "Change", numeric: true }
+                        ]}
+                        rows={items.map((item) => {
+                            const regularized = item.regularizedTotalScore ?? item.rawScore;
+                            const change = regularized - item.rawScore;
+                            return {
+                                key: item.entryId,
+                                cells: [
+                                    item.position,
+                                    item.title,
+                                    formatNumber(item.rawScore),
+                                    formatNumber(regularized),
+                                    `${change >= 0 ? "+" : ""}${formatNumber(change)}`
+                                ]
+                            };
+                        })}
+                    />
+                }
                 headerLeft={headerLeft}
                 xTicks={xTicks}
                 yTicks={yTicks}
@@ -852,6 +1095,8 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
                 zoomLevel={zoomLevel}
                 isZoomed={isZoomed}
                 onResetZoom={resetZoom}
+                onZoom={zoomBy}
+                onPan={panBy}
                 setSvgNode={setSvgNode}
                 onMouseDown={onMouseDown}
                 onMouseMove={onMouseMove}
@@ -900,7 +1145,7 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
                     const py = projectY(reg);
                     const parityPy = projectY(raw);
                     const lifted = reg >= raw;
-                    const color = lifted ? "#10b981" : "#f59e0b";
+                    const color = lifted ? "var(--success)" : "var(--warning)";
                     const isSelected = activeId === datum.entryId;
                     const showChip = items.length <= 12 || isSelected;
                     const chipLabel = `#${datum.position} ${datum.title.slice(0, 14)}`;
@@ -927,7 +1172,8 @@ export function ShrinkageChart({ items, hoveredEntryId, onHoverEntryId }: Shrink
                                 opacity={isSelected ? 1 : 0.65}
                             />
                             {isSelected && <circle cx={px} cy={py} r={10} fill={color} fillOpacity={0.2} />}
-                            <circle
+                            <Marker
+                                shape={lifted ? "triangle-up" : "triangle-down"}
                                 cx={px}
                                 cy={py}
                                 r={isSelected ? 6 : 4.5}
@@ -982,7 +1228,7 @@ export function InvarianceSummary({ items, pollType, totalBallots, totalPoints, 
                     <p className="text-muted-foreground text-[11px]">Point Conservation</p>
                     <p className="mt-1 font-mono text-sm font-semibold">
                         {isConserved ? (
-                            <span className="text-emerald-500">Invariant Preserved</span>
+                            <span className="text-success">Invariant Preserved</span>
                         ) : (
                             <span className="text-destructive">Mismatch</span>
                         )}
@@ -1043,7 +1289,7 @@ export function InvarianceSummary({ items, pollType, totalBallots, totalPoints, 
                                     )}
                                     {hasRegularization && (
                                         <TableCell className="text-right font-mono tabular-nums">
-                                            <span className={deltaScore >= 0 ? "text-emerald-500" : "text-amber-500"}>
+                                            <span className={deltaScore >= 0 ? "text-success" : "text-warning"}>
                                                 {deltaScore >= 0 ? "+" : ""}
                                                 {formatNumber(deltaScore)}
                                             </span>

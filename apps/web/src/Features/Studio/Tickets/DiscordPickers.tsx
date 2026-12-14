@@ -182,14 +182,7 @@ export function RoleMultiSelect({ id, value, onChange, placeholder = "Choose rol
             ) : (
                 <Popover open={open} onOpenChange={setOpen}>
                     <PopoverTrigger asChild>
-                        <Button
-                            id={id}
-                            type="button"
-                            variant="outline"
-                            role="combobox"
-                            aria-expanded={open}
-                            className="w-full justify-between font-normal"
-                        >
+                        <Button id={id} type="button" variant="outline" className="w-full justify-between font-normal">
                             <span className="text-muted-foreground truncate">
                                 {value.length === 0 ? placeholder : `${value.length} selected`}
                             </span>
@@ -198,7 +191,7 @@ export function RoleMultiSelect({ id, value, onChange, placeholder = "Choose rol
                     </PopoverTrigger>
                     <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
                         <Command>
-                            <CommandInput placeholder="Search roles..." />
+                            <CommandInput placeholder="Search roles..." aria-label="Search roles" />
                             <CommandList>
                                 <CommandEmpty>No roles found.</CommandEmpty>
                                 <CommandGroup>
@@ -206,6 +199,7 @@ export function RoleMultiSelect({ id, value, onChange, placeholder = "Choose rol
                                         <CommandItem key={role.id} value={`${role.name} ${role.id}`} onSelect={() => toggle(role.id)}>
                                             <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: roleColor(role) }} />
                                             <span className="truncate">{role.name}</span>
+                                            {value.includes(role.id) && <span className="sr-only">(selected)</span>}
                                             <Check
                                                 className={cn("ml-auto size-4", value.includes(role.id) ? "opacity-100" : "opacity-0")}
                                             />
@@ -229,7 +223,7 @@ export function RoleMultiSelect({ id, value, onChange, placeholder = "Choose rol
                                 {role?.name ?? roleId}
                                 <button
                                     type="button"
-                                    className="hover:bg-muted rounded-sm p-0.5"
+                                    className="hover:bg-muted -my-1 -mr-0.5 grid size-6 place-items-center rounded-sm"
                                     aria-label={`Remove ${role?.name ?? roleId}`}
                                     onClick={() => toggle(roleId)}
                                 >
@@ -284,7 +278,7 @@ export function MemberPicker({ trigger, onPick, roleIds, exclude = [], heading =
             <PopoverTrigger asChild>{trigger}</PopoverTrigger>
             <PopoverContent className="w-72 p-0" align="end">
                 <Command>
-                    <CommandInput placeholder="Search members..." />
+                    <CommandInput placeholder="Search members..." aria-label="Search members" />
                     <CommandList>
                         <CommandEmpty>
                             {directory?.syncedAt === null ? "The bot has not synced members yet." : "No members found."}

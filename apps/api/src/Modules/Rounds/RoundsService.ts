@@ -9,6 +9,7 @@ import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import type { Database, DatabaseExecutor } from "../../Infrastructure/Database/Database.js";
 import {
     ballots,
+    deletedStorageObjects,
     entries,
     roundResults,
     users,
@@ -17,7 +18,9 @@ import {
     type VotingRoundRecord
 } from "../../Infrastructure/Database/Schema.js";
 import { NotificationType, personOfActor, roundReferenceOf, type Notifier } from "../../Infrastructure/Notifications/Notification.js";
+import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
 import { entryAuthorColumns, type EntryAuthor } from "../Entries/EntriesService.js";
+import { assertUploadedCaptions, captionsNeedVideo, isMediaVideoKey } from "../Uploads/CaptionsPolicy.js";
 import type { LeaderboardCache } from "../Leaderboards/LeaderboardCache.js";
 
 export interface RoundListQuery extends PaginationQuery {
@@ -28,6 +31,7 @@ export interface BinaryEntryInput {
     readonly title: string;
     readonly description?: string | null;
     readonly mediaKey?: string | null;
+    readonly captionsKey?: string | null;
 }
 
 export interface BinaryEntryUpdateInput {
@@ -35,6 +39,7 @@ export interface BinaryEntryUpdateInput {
     readonly title: string;
     readonly description?: string | null;
     readonly mediaKey?: string | null;
+    readonly captionsKey?: string | null;
 }
 
 export interface CreateRoundInput {
@@ -108,7 +113,8 @@ export class RoundsService {
     public constructor(
         private readonly database: Database,
         private readonly notifier: Notifier,
-        private readonly leaderboardCache: LeaderboardCache
+        private readonly leaderboardCache: LeaderboardCache,
+        private readonly storage: ObjectStorage
     ) {}
 
     public async list(query: RoundListQuery, viewer: AuthenticatedUser | null): Promise<Page<VotingRoundRecord>> {
@@ -266,6 +272,12 @@ export class RoundsService {
             if (!input.binaryEntries || input.binaryEntries.length !== 2) {
                 throw new UnprocessableError("Binary rounds require exactly 2 entries upon creation.", ErrorCode.ValidationFailed);
             }
+            for (const choice of input.binaryEntries) {
+                if ((choice.captionsKey ?? null) !== null && !isMediaVideoKey(choice.mediaKey ?? null)) {
+                    throw captionsNeedVideo();
+                }
+            }
+            await this.assertOptionCaptions(actor, input.binaryEntries);
         }
         const round = await this.database.transaction(async (transaction) => {
             const [created] = await transaction
@@ -288,6 +300,7 @@ export class RoundsService {
                         title: choice.title,
                         description: choice.description ?? null,
                         mediaKey: choice.mediaKey ?? null,
+                        captionsKey: choice.captionsKey ?? null,
                         submittedBy: actor.userId,
                         status: EntryStatus.Approved,
                         isQuarantined: false
@@ -308,6 +321,10 @@ export class RoundsService {
     }
 
     public async update(actor: Actor, roundId: string, input: UpdateRoundInput): Promise<VotingRoundRecord> {
+        if (input.binaryEntries !== undefined) {
+            await this.assertOptionCaptions(actor, input.binaryEntries);
+        }
+        const orphanedCaptionsKeys: string[] = [];
         const { before, after } = await this.database.transaction(async (transaction) => {
             const [current] = await transaction.select().from(votingRounds).where(eq(votingRounds.id, roundId)).limit(1).for("update");
             if (current === undefined) {
@@ -405,14 +422,28 @@ export class RoundsService {
                         const entryRecord = currentEntries[i];
                         const updateItem = input.binaryEntries[i];
                         if (entryRecord && updateItem) {
+                            // only options of this round can be edited; an unknown id falls back to the option in this position
+                            const target = currentEntries.find((candidate) => candidate.id === updateItem.id) ?? entryRecord;
+                            const mediaReplaced = updateItem.mediaKey !== undefined && updateItem.mediaKey !== target.mediaKey;
+                            const nextMediaKey = updateItem.mediaKey === undefined ? target.mediaKey : updateItem.mediaKey;
+                            // captions belong to one video, so replacing or removing the video drops them unless new captions come with it
+                            const nextCaptionsKey =
+                                updateItem.captionsKey !== undefined ? updateItem.captionsKey : mediaReplaced ? null : target.captionsKey;
+                            if (nextCaptionsKey !== null && !isMediaVideoKey(nextMediaKey)) {
+                                throw captionsNeedVideo();
+                            }
+                            if (target.captionsKey !== null && target.captionsKey !== nextCaptionsKey) {
+                                orphanedCaptionsKeys.push(target.captionsKey);
+                            }
                             await transaction
                                 .update(entries)
                                 .set({
                                     title: updateItem.title,
                                     description: updateItem.description ?? null,
-                                    ...(updateItem.mediaKey !== undefined ? { mediaKey: updateItem.mediaKey } : {})
+                                    ...(updateItem.mediaKey !== undefined ? { mediaKey: updateItem.mediaKey } : {}),
+                                    ...(nextCaptionsKey === target.captionsKey ? {} : { captionsKey: nextCaptionsKey })
                                 })
-                                .where(eq(entries.id, updateItem.id ?? entryRecord.id));
+                                .where(eq(entries.id, target.id));
                         }
                     }
                 }
@@ -435,6 +466,13 @@ export class RoundsService {
             return { before: current, after: updated };
         });
 
+        if (orphanedCaptionsKeys.length > 0) {
+            // hold replaced captions for the same 48h recovery buffer as entry media
+            const scheduledDeleteAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+            await this.database
+                .insert(deletedStorageObjects)
+                .values(orphanedCaptionsKeys.map((objectKey) => ({ bucket: StorageBucket.Media, objectKey, scheduledDeleteAt })));
+        }
         await this.leaderboardCache.invalidateRound(roundId);
         const metadataChanged =
             before.title !== after.title ||
@@ -520,6 +558,16 @@ export class RoundsService {
             }
         }
         return { closedCount: closedRoundIds.length, roundIds: closedRoundIds };
+    }
+
+    // option captions must be WebVTT uploads of the acting user, or of anyone when an admin or service acts
+    private async assertOptionCaptions(actor: Actor, options: readonly (BinaryEntryInput | BinaryEntryUpdateInput)[]): Promise<void> {
+        const ownerId = actor.userId === null || hasAtLeast(actor.role, Role.Admin) ? null : actor.userId;
+        for (const option of options) {
+            if (option.captionsKey !== undefined && option.captionsKey !== null) {
+                await assertUploadedCaptions(this.storage, option.captionsKey, ownerId);
+            }
+        }
     }
 
     private assertCanInitiate(actor: Actor, pollType: PollType): void {

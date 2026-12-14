@@ -8,7 +8,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
-import { DiscordIcon, YouTubeIcon } from "@/Components/Icons/BrandIcons";
+import { DiscordIcon, StairwayWordmarkText, YouTubeIcon } from "@/Components/Icons/BrandIcons";
 import { openDiscordInvite, toDiscordAppInviteUrl, toDiscordWebInviteUrl, useSiteConfig } from "@/Components/SiteConfig";
 import {
     Sidebar,
@@ -85,56 +85,62 @@ export function AppSidebar(): ReactNode {
     return (
         <Sidebar collapsible="icon">
             <SidebarHeader className="box-content h-12 justify-center border-b px-4 py-0 group-data-[collapsible=icon]:px-2">
-                <Link href="/" className="flex items-center gap-2.5 truncate text-[15px] leading-6 font-semibold tracking-tight">
-                    <Image src="/branding/logo.png" alt="" width={24} height={24} className="size-6 shrink-0 rounded-sm object-contain" />
+                <Link
+                    href="/"
+                    aria-label="Project Stairway home"
+                    className="flex items-center gap-2 truncate text-[15px] leading-6 font-semibold tracking-tight"
+                >
                     <Image
-                        src="/branding/title.png"
-                        alt="Project Stairway"
-                        width={2021}
-                        height={203}
-                        className="h-4 w-auto object-contain group-data-[collapsible=icon]:hidden"
+                        src="/branding/logo.svg"
+                        alt=""
+                        width={964}
+                        height={997}
+                        className="size-9 shrink-0 object-contain group-data-[collapsible=icon]:size-8"
                         priority
                     />
+                    <StairwayWordmarkText className="h-[1.6rem] w-auto shrink-0 group-data-[collapsible=icon]:hidden" />
                 </Link>
             </SidebarHeader>
             <SidebarContent>
-                {navigationGroups.map((group) => {
-                    const items = group.items.filter((item) => isVisible(item, user, hasStudioAccess));
-                    if (items.length === 0) {
-                        return null;
-                    }
-                    return (
-                        <SidebarGroup key={group.label}>
-                            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-                            <SidebarGroupContent>
-                                <SidebarMenu>
-                                    {items.map((item) => (
-                                        <SidebarMenuItem key={item.href}>
-                                            <SidebarMenuButton asChild isActive={isActivePath(pathname, item)} tooltip={item.label}>
-                                                <Link
-                                                    href={item.href}
-                                                    prefetch
-                                                    onMouseEnter={() => {
-                                                        preloadData(queryClient, item.href);
-                                                    }}
-                                                    onFocus={() => {
-                                                        preloadData(queryClient, item.href);
-                                                    }}
-                                                    onClick={() => {
-                                                        setOpenMobile(false);
-                                                    }}
-                                                >
-                                                    <item.icon />
-                                                    <span>{item.label}</span>
-                                                </Link>
-                                            </SidebarMenuButton>
-                                        </SidebarMenuItem>
-                                    ))}
-                                </SidebarMenu>
-                            </SidebarGroupContent>
-                        </SidebarGroup>
-                    );
-                })}
+                <nav aria-label="Main" className="flex flex-col gap-2">
+                    {navigationGroups.map((group) => {
+                        const items = group.items.filter((item) => isVisible(item, user, hasStudioAccess));
+                        if (items.length === 0) {
+                            return null;
+                        }
+                        return (
+                            <SidebarGroup key={group.label}>
+                                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                                <SidebarGroupContent>
+                                    <SidebarMenu>
+                                        {items.map((item) => (
+                                            <SidebarMenuItem key={item.href}>
+                                                <SidebarMenuButton asChild isActive={isActivePath(pathname, item)} tooltip={item.label}>
+                                                    <Link
+                                                        href={item.href}
+                                                        prefetch
+                                                        onMouseEnter={() => {
+                                                            preloadData(queryClient, item.href);
+                                                        }}
+                                                        onFocus={() => {
+                                                            preloadData(queryClient, item.href);
+                                                        }}
+                                                        onClick={() => {
+                                                            setOpenMobile(false);
+                                                        }}
+                                                    >
+                                                        <item.icon />
+                                                        <span>{item.label}</span>
+                                                    </Link>
+                                                </SidebarMenuButton>
+                                            </SidebarMenuItem>
+                                        ))}
+                                    </SidebarMenu>
+                                </SidebarGroupContent>
+                            </SidebarGroup>
+                        );
+                    })}
+                </nav>
             </SidebarContent>
             <SidebarFooter>
                 <SidebarMenu>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Pause, Play } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/Lib/Utils";
 
@@ -13,9 +14,19 @@ const autoCycleIntervalMs = 4_000;
 
 export function TaskImageCarousel({ images, alt = "Task reference image", className }: TaskImageCarouselProps): ReactNode {
     const [activeIndex, setActiveIndex] = useState(0);
-    const [isPaused, setIsPaused] = useState(false);
+    const [isHovered, setIsHovered] = useState(false);
+    const [hasFocus, setHasFocus] = useState(false);
+    // WCAG 2.2.2: moving content needs a pause control; start paused when the user asks for reduced motion
+    const [isStopped, setIsStopped] = useState(false);
+    const isPaused = isStopped || isHovered || hasFocus;
 
     const count = images.length;
+
+    useEffect(() => {
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            setIsStopped(true);
+        }
+    }, []);
 
     useEffect(() => {
         if (count <= 1 || isPaused) {
@@ -45,18 +56,27 @@ export function TaskImageCarousel({ images, alt = "Task reference image", classN
 
     return (
         <div
+            role="group"
+            aria-roledescription="carousel"
+            aria-label={alt}
             className={cn("group relative overflow-hidden rounded-lg border bg-muted/20", className)}
-            onMouseEnter={() => setIsPaused(true)}
-            onMouseLeave={() => setIsPaused(false)}
-            onTouchStart={() => setIsPaused(true)}
-            onTouchEnd={() => setIsPaused(false)}
+            onMouseEnter={() => setIsHovered(true)}
+            onMouseLeave={() => setIsHovered(false)}
+            onTouchStart={() => setIsHovered(true)}
+            onTouchEnd={() => setIsHovered(false)}
+            onFocus={() => setHasFocus(true)}
+            onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                    setHasFocus(false);
+                }
+            }}
         >
             <div className="relative aspect-video w-full max-h-[420px] bg-black/40">
                 {images.map((url, idx) => (
                     <div
                         key={url}
                         className={cn(
-                            "absolute inset-0 size-full transition-opacity duration-500 ease-in-out",
+                            "absolute inset-0 size-full transition-opacity duration-500 ease-in-out motion-reduce:transition-none",
                             idx === activeIndex ? "opacity-100 z-10" : "opacity-0 pointer-events-none z-0"
                         )}
                         aria-hidden={idx !== activeIndex}
@@ -71,19 +91,31 @@ export function TaskImageCarousel({ images, alt = "Task reference image", classN
                 ))}
             </div>
 
-            {/* dot indicators */}
-            <div className="absolute bottom-3 left-0 right-0 z-20 flex justify-center gap-1.5 px-4">
+            <div className="absolute bottom-2 left-0 right-0 z-20 flex items-center justify-center gap-0.5 px-2">
+                <button
+                    type="button"
+                    onClick={() => setIsStopped((current) => !current)}
+                    className="absolute left-2 grid size-7 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                    aria-label={isStopped ? "Play slideshow" : "Pause slideshow"}
+                >
+                    {isStopped ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
+                </button>
                 {images.map((_, idx) => (
                     <button
                         key={idx}
                         type="button"
                         onClick={() => setActiveIndex(idx)}
-                        className={cn(
-                            "h-1.5 rounded-full transition-all duration-300",
-                            idx === activeIndex ? "w-6 bg-white" : "w-1.5 bg-white/40 hover:bg-white/70"
-                        )}
+                        className="grid h-6 min-w-6 place-items-center px-1"
                         aria-label={`Go to slide ${idx + 1}`}
-                    />
+                        aria-current={idx === activeIndex ? "true" : undefined}
+                    >
+                        <span
+                            className={cn(
+                                "block h-1.5 rounded-full shadow-[0_0_0_1px_rgba(0,0,0,0.5)] transition-all duration-300 motion-reduce:transition-none",
+                                idx === activeIndex ? "w-6 bg-white" : "w-1.5 bg-white/60 hover:bg-white/80"
+                            )}
+                        />
+                    </button>
                 ))}
             </div>
         </div>

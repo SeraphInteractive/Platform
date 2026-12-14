@@ -87,7 +87,7 @@ export function FloatingElementPill({ editor, onStashSelection, hasSelection }: 
                 >
                     <span className={`w-2 h-2 rounded-full ${info.dotColor} animate-pulse`} />
                     <span className={`font-bold uppercase tracking-wider ${info.color}`}>{info.label}</span>
-                    <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
+                    <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
                 </button>
 
                 <ArcElementMenu editor={editor} isOpen={menuOpen} onClose={() => setMenuOpen(false)} align="pill" />

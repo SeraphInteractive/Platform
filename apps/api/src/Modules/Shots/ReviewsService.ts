@@ -26,6 +26,7 @@ import {
     type Notifier
 } from "../../Infrastructure/Notifications/Notification.js";
 import { StorageBucket, type ObjectStorage } from "../../Infrastructure/Storage/ObjectStorage.js";
+import { submissionCaptionsPath } from "../Uploads/CaptionsPolicy.js";
 import { deliverableVaultAffirmedPrefix, deliverableVaultPendingPrefix } from "./DeliverablePolicy.js";
 import { ShotsService } from "./ShotsService.js";
 
@@ -39,6 +40,7 @@ export interface ReviewQueueItem {
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
     readonly vaultUrl: string | null;
+    readonly captionsUrl: string | null;
 }
 
 export interface ReviewHistoryQuery extends PaginationQuery {
@@ -184,7 +186,11 @@ export class ReviewsService {
                         enabled && row.submission.blendKey !== null
                             ? await this.storage.createDownloadUrl(StorageBucket.Deliverables, row.submission.blendKey)
                             : null,
-                    vaultUrl
+                    vaultUrl,
+                    captionsUrl:
+                        enabled && row.submission.videoKey !== null && row.submission.captionsKey !== null
+                            ? submissionCaptionsPath(row.submission.id)
+                            : null
                 };
             })
         );
@@ -233,6 +239,7 @@ export class ReviewsService {
             const approved = decision === ReviewDecision.Approved;
             let videoKey = current.videoKey;
             let blendKey = current.blendKey;
+            let captionsKey = current.captionsKey;
 
             if (approved) {
                 // promote approved deliverables from pending to affirmed vault
@@ -251,6 +258,9 @@ export class ReviewsService {
                 if (current.blendKey !== null) {
                     blendKey = promoteKey(current.blendKey);
                 }
+                if (current.captionsKey !== null) {
+                    captionsKey = promoteKey(current.captionsKey);
+                }
 
                 if (typeof this.storage.moveObject === "function" && this.storage.isEnabled(StorageBucket.Deliverables)) {
                     if (current.videoKey !== null && videoKey !== null) {
@@ -258,6 +268,9 @@ export class ReviewsService {
                     }
                     if (current.blendKey !== null && blendKey !== null) {
                         await this.storage.moveObject(StorageBucket.Deliverables, current.blendKey, blendKey);
+                    }
+                    if (current.captionsKey !== null && captionsKey !== null) {
+                        await this.storage.moveObject(StorageBucket.Deliverables, current.captionsKey, captionsKey);
                     }
                 }
                 // external API previews reference the video by storage key; keep them pointing at the moved object
@@ -280,7 +293,7 @@ export class ReviewsService {
                     supervisorNotes: notes,
                     reviewedBy: reviewer.userId,
                     reviewedAt: new Date(),
-                    ...(approved ? { videoKey, blendKey } : {})
+                    ...(approved ? { videoKey, blendKey, captionsKey } : {})
                 })
                 .where(eq(submissions.id, submissionId))
                 .returning();

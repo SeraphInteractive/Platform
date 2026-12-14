@@ -407,16 +407,18 @@ export class ClaService implements AgreementCheck {
         return updated;
     }
 
+    /** The contributor's own signed copy. A minor can read it while it waits for their guardian, e.g. to sign again with a new guardian. */
     public async receiptFor(user: AuthenticatedUser): Promise<ClaReceiptDto> {
-        const [active] = await this.database
+        const [signed] = await this.database
             .select()
             .from(claSignatures)
-            .where(and(eq(claSignatures.userId, user.id), eq(claSignatures.status, ClaStatus.Active)))
+            .where(and(eq(claSignatures.userId, user.id), inArray(claSignatures.status, [ClaStatus.Active, ClaStatus.PendingGuardian])))
+            .orderBy(desc(claSignatures.signedAt))
             .limit(1);
-        if (active === undefined) {
+        if (signed === undefined) {
             throw new NotFoundError("Signed agreement");
         }
-        return this.buildReceipt(this.database, active, user.discordUsername, {
+        return this.buildReceipt(this.database, signed, user.discordUsername, {
             kind: ClaActorKind.Contributor,
             userId: user.id,
             purpose: "Contributor receipt download"

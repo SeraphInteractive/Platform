@@ -145,7 +145,7 @@ export function SiteChrome(): ReactNode {
             */}
 
             {/* persistent bottom anchor */}
-            <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-linear-to-t from-[#080a0e]/92 via-[#0b0d12]/55 to-transparent px-4 pt-6 pb-3 sm:px-6 sm:pb-4">
+            <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-30 [@media(max-height:30rem)]:absolute bg-linear-to-t from-[#080a0e]/92 via-[#0b0d12]/55 to-transparent px-4 pt-6 pb-3 sm:px-6 sm:pb-4">
                 {/*
                 <div
                     aria-hidden={!isEndScreen}
@@ -231,7 +231,6 @@ export function SiteChrome(): ReactNode {
                         href={`#${HOME_ID}`}
                         onClick={(e) => handleNavClick(e, HOME_ID)}
                         className="pointer-events-auto focus-ring flex select-none items-center gap-2 rounded-sm transition-opacity hover:opacity-90 sm:gap-2.5"
-                        aria-label="Back to top"
                     >
                         <svg
                             viewBox="0 0 821 786"

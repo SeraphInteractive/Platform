@@ -72,7 +72,7 @@ export function CommandMenu(): ReactNode {
                 <Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
             </Button>
             <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Jump to a page, round or task">
-                <CommandInput placeholder="Search pages, rounds and tasks…" />
+                <CommandInput placeholder="Search pages, rounds and tasks…" aria-label="Search pages, rounds and tasks" />
                 <CommandList>
                     <CommandEmpty>Nothing matches that.</CommandEmpty>
                     {navigationGroups.map((group) => {

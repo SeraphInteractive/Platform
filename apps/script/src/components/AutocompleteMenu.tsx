@@ -11,7 +11,11 @@ interface AutocompleteMenuProps {
     onHover: (index: number) => void;
     onClose?: () => void;
     title: string;
+    id?: string;
 }
+
+export const AUTOCOMPLETE_LIST_ID = "screenplay-autocomplete";
+export const autocompleteOptionId = (index: number) => `${AUTOCOMPLETE_LIST_ID}-option-${index}`;
 
 export function AutocompleteMenu({
     suggestions,
@@ -21,7 +25,8 @@ export function AutocompleteMenu({
     onSelect,
     onHover,
     onClose,
-    title
+    title,
+    id = AUTOCOMPLETE_LIST_ID
 }: AutocompleteMenuProps) {
     const menuRef = useRef<HTMLDivElement>(null);
 
@@ -77,24 +82,32 @@ export function AutocompleteMenu({
     return (
         <div
             ref={menuRef}
+            id={id}
+            role="listbox"
+            aria-label={title || "Suggestions"}
             style={{ top: `${top}px`, left: `${left}px` }}
             className="no-print fixed z-50 min-w-[190px] max-w-[260px] bg-[#1e1f23] border border-[#33353a] rounded-xl shadow-2xl shadow-black/80 overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-75 select-none p-1"
         >
             {title && (
-                <div className="px-2.5 py-1 text-[10px] uppercase font-semibold tracking-wider text-zinc-500 font-sans flex items-center justify-between border-b border-[#2b2d33] mb-1">
+                <div
+                    aria-hidden="true"
+                    className="px-2.5 py-1 text-[10px] uppercase font-semibold tracking-wider text-zinc-400 font-sans flex items-center justify-between border-b border-[#2b2d33] mb-1"
+                >
                     <span>{title}</span>
-                    <span className="text-[9px] text-zinc-600 font-mono lowercase">tab or ↵</span>
+                    <span className="text-[9px] text-zinc-400 font-mono lowercase">tab or ↵</span>
                 </div>
             )}
 
-            <div className="max-h-48 overflow-y-auto space-y-0.5 pr-0.5">
+            <div role="presentation" className="max-h-48 overflow-y-auto space-y-0.5 pr-0.5">
                 {suggestions.map((item, index) => {
                     const isSelected = index === selectedIndex;
                     return (
-                        <button
+                        <div
                             key={`${item}-${index}`}
+                            id={autocompleteOptionId(index)}
+                            role="option"
+                            aria-selected={isSelected}
                             data-suggestion-item
-                            type="button"
                             onMouseEnter={() => onHover(index)}
                             onMouseDown={(e) => {
                                 // prevent blur so editor maintains focus and selection
@@ -107,9 +120,14 @@ export function AutocompleteMenu({
                         >
                             <span className="truncate">{item}</span>
                             {isSelected && (
-                                <span className="text-[10px] text-zinc-400 font-sans normal-case tracking-normal shrink-0 ml-2">↵</span>
+                                <span
+                                    aria-hidden="true"
+                                    className="text-[10px] text-zinc-400 font-sans normal-case tracking-normal shrink-0 ml-2"
+                                >
+                                    ↵
+                                </span>
                             )}
-                        </button>
+                        </div>
                     );
                 })}
             </div>

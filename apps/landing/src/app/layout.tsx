@@ -60,7 +60,7 @@ export const metadata: Metadata = {
     },
     robots: { index: true, follow: true },
     icons: {
-        icon: "/brand/logo.png",
+        icon: "/brand/logo.svg",
         apple: "/brand/logo.png"
     }
 };
@@ -96,7 +96,7 @@ const structuredData = {
 export default function RootLayout({ children }: { readonly children: ReactNode }): ReactNode {
     return (
         <html lang="en" className={`${inter.variable} ${mcFont.variable}`}>
-            <body className="h-dvh overflow-hidden font-sans antialiased">
+            <body className="font-sans antialiased">
                 <a
                     href="#main"
                     className="focus-ring sr-only z-50 border-2 border-[#14161a] bg-white px-4 py-2 font-mc text-sm font-bold text-zinc-900 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"

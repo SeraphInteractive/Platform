@@ -80,6 +80,11 @@ export const entrySchema = z
         status: z.enum(EntryStatus),
         isQuarantined: z.boolean(),
         mediaUrl: z.url().nullable(),
+        captionsUrl: z
+            .string()
+            .nullable()
+            .default(null)
+            .describe("Path to the WebVTT captions for the entry video, served by this API under the same visibility as the entry."),
         aiFlags: z.array(z.string()).default([]),
         submittedBy: uuidSchema.nullable(),
         author: userSummarySchema.nullable().default(null),
@@ -124,7 +129,8 @@ export const binaryChoiceInputSchema = z
     .object({
         title: fieldRules.entryTitle,
         description: fieldRules.entryDescription.default(null),
-        mediaKey: z.string().max(255).nullable().default(null)
+        mediaKey: z.string().max(255).nullable().default(null),
+        captionsKey: z.string().max(255).nullable().default(null)
     })
     .meta({ id: "BinaryChoiceInput" });
 
@@ -133,7 +139,8 @@ export const binaryChoiceUpdateInputSchema = z
         id: uuidSchema.optional(),
         title: fieldRules.entryTitle,
         description: fieldRules.entryDescription.default(null),
-        mediaKey: z.string().max(255).nullable().optional()
+        mediaKey: z.string().max(255).nullable().optional(),
+        captionsKey: z.string().max(255).nullable().optional()
     })
     .meta({ id: "BinaryChoiceUpdateInput" });
 
@@ -292,6 +299,11 @@ export const submissionSchema = z
         reviewer: userSummarySchema.nullable(),
         reviewedAt: timestampSchema.nullable(),
         videoUrl: z.url().nullable().describe("Short-lived download link, only for staff and the contributor."),
+        captionsUrl: z
+            .string()
+            .nullable()
+            .default(null)
+            .describe("Path to the WebVTT captions for the video, served by this API to the same people who get videoUrl."),
         blendUrl: z.url().nullable(),
         vaultUrl: z.url().nullable().optional(),
         aiFlags: z.array(z.string()).default([]),

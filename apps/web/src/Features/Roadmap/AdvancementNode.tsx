@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { cn } from "@/Lib/Utils";
 import { frameSpritePath, type AdvancementFrameKind } from "./RoadmapIcons";
 
@@ -28,9 +28,9 @@ const STATE_LABEL: Readonly<Record<AdvancementState, string>> = {
 
 const TITLE_TONE: Readonly<Record<AdvancementState, string>> = {
     done: "text-amber-300",
-    current: "text-primary",
+    current: "text-blue-300",
     upcoming: "text-zinc-300",
-    root: "text-primary"
+    root: "text-blue-300"
 };
 
 export function AdvancementNode({
@@ -49,12 +49,26 @@ export function AdvancementNode({
     const frameSrc = frameSpritePath(frameKind, obtained);
 
     const alignClass = tooltipAlign === "left" ? "left-0" : tooltipAlign === "right" ? "right-0" : "left-1/2 -translate-x-1/2";
-    const sideClass = tooltipSide === "top" ? "bottom-full mb-2.5" : "top-full mt-2.5";
+    // padding, not margin, so the pointer can cross the gap onto the tooltip (WCAG 1.4.13 hoverable)
+    const sideClass = tooltipSide === "top" ? "bottom-full pb-2.5" : "top-full pt-2.5";
+    const tooltipId = useId();
+    const [tooltipDismissed, setTooltipDismissed] = useState(false);
 
     return (
-        <div className="group relative flex shrink-0 items-center justify-center">
+        <div
+            className="group relative flex shrink-0 items-center justify-center"
+            onMouseLeave={() => setTooltipDismissed(false)}
+            onBlur={() => setTooltipDismissed(false)}
+        >
             <button
                 type="button"
+                aria-describedby={tooltipId}
+                onKeyDown={(event) => {
+                    // WCAG 1.4.13 dismissible: Escape hides the tooltip without moving focus
+                    if (event.key === "Escape") {
+                        setTooltipDismissed(true);
+                    }
+                }}
                 onClick={onSelect}
                 aria-label={`${title} - ${STATE_LABEL[state]}`}
                 aria-current={state === "current" ? "step" : undefined}
@@ -62,8 +76,11 @@ export function AdvancementNode({
                 className={cn(
                     "relative flex size-9 shrink-0 cursor-pointer items-center justify-center transition-transform duration-100 select-none sm:size-[52px]",
                     "hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none",
-                    state === "current" && "ring-primary ring-offset-background rounded-[3px] ring-2 ring-offset-2",
-                    isSelected && state !== "current" && "ring-offset-background rounded-[3px] ring-2 ring-foreground/80 ring-offset-2",
+                    state === "current" &&
+                        "ring-primary ring-offset-background focus-visible:ring-ring rounded-[3px] ring-2 ring-offset-2 focus-visible:ring-4",
+                    isSelected &&
+                        state !== "current" &&
+                        "ring-offset-background ring-foreground/80 focus-visible:ring-ring rounded-[3px] ring-2 ring-offset-2 focus-visible:ring-4",
                     !isSelected &&
                         state !== "current" &&
                         "focus-visible:ring-ring focus-visible:ring-offset-background rounded-[3px] focus-visible:ring-2 focus-visible:ring-offset-2"
@@ -95,16 +112,19 @@ export function AdvancementNode({
 
             {/* minimal minecraft tooltip: title and short description only */}
             <div
+                id={tooltipId}
                 role="tooltip"
                 className={cn(
-                    "pointer-events-none absolute z-40 hidden w-56 px-3 py-2 text-left md:group-hover:block md:group-focus-visible:block",
-                    "rounded-[2px] border-2 border-[#3f444d] bg-[#141619]/95 shadow-[0_0_0_2px_#0b0d10,0_12px_28px_rgba(0,0,0,0.75)]",
+                    "absolute z-40 hidden w-56",
+                    !tooltipDismissed && "md:group-hover:block md:group-has-focus-visible:block",
                     sideClass,
                     alignClass
                 )}
             >
-                <p className={cn("text-[13px] font-semibold leading-tight", TITLE_TONE[state])}>{title}</p>
-                <p className="mt-1 text-xs leading-snug text-zinc-200">{description}</p>
+                <div className="rounded-[2px] border-2 border-[#3f444d] bg-[#141619]/95 px-3 py-2 text-left shadow-[0_0_0_2px_#0b0d10,0_12px_28px_rgba(0,0,0,0.75)]">
+                    <p className={cn("text-[13px] font-semibold leading-tight", TITLE_TONE[state])}>{title}</p>
+                    <p className="mt-1 text-xs leading-snug text-zinc-200">{description}</p>
+                </div>
             </div>
         </div>
     );

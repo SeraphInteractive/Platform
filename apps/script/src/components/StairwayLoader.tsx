@@ -30,11 +30,13 @@ export function StairwayLoader({ size = "md", className = "", label }: StairwayL
                     preload="auto"
                     aria-hidden="true"
                     tabIndex={-1}
-                    className="h-full w-full object-contain invert mix-blend-multiply dark:invert-0 dark:mix-blend-screen"
+                    className="h-full w-full object-contain invert mix-blend-multiply motion-reduce:hidden dark:invert-0 dark:mix-blend-screen"
                 >
                     <source src="/branding/stairway-loop.webm" type="video/webm" />
                     <source src="/branding/stairway-loop.mp4" type="video/mp4" />
                 </video>
+                {/* reduced motion: a still logo instead of the looping animation (WCAG 2.2.2) */}
+                <img src="/branding/logo.svg" alt="" className="hidden h-full w-full object-contain p-6 motion-reduce:block" />
             </div>
             {label && <p className="text-slate-400 font-mono text-xs tracking-wider uppercase">{label}</p>}
         </div>

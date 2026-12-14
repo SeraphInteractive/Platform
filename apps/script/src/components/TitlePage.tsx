@@ -22,7 +22,8 @@ export function TitlePage({ data, onChange, isContinuous, theme = "dark", readOn
     const isLight = theme === "light";
 
     return (
-        <div
+        <section
+            aria-label="Title page"
             className={`screenplay-title-page select-text flex flex-col justify-between w-full ${
                 isLight ? "text-neutral-900" : "text-[#e2e8f0]"
             } ${isContinuous ? "max-w-[720px] mx-auto py-12 min-h-[500px]" : "h-full min-h-[9in]"}`}
@@ -39,13 +40,14 @@ export function TitlePage({ data, onChange, isContinuous, theme = "dark", readOn
                     readOnly={readOnly}
                     onChange={(e) => !readOnly && onChange({ title: e.target.value.toUpperCase() })}
                     placeholder="UNTITLED SCREENPLAY"
-                    className={`w-full bg-transparent text-center font-bold text-2xl tracking-widest uppercase focus:outline-none border-none py-1 ${
-                        isLight ? "text-neutral-900 placeholder:text-neutral-300" : "text-[#e2e8f0] placeholder-zinc-600"
+                    aria-label="Title page: Title"
+                    className={`w-full bg-transparent text-center font-bold text-2xl tracking-widest uppercase focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus-visible:ring-2 focus-visible:ring-[#4c8aec] rounded-sm border-none py-1 ${
+                        isLight ? "text-neutral-900 placeholder:text-neutral-500" : "text-[#e2e8f0] placeholder-zinc-400"
                     } ${readOnly ? "cursor-default" : ""}`}
                     style={{ fontFamily: "var(--courier-font)" }}
                 />
 
-                {data.author && <div className={`text-xs italic ${isLight ? "text-neutral-500" : "text-zinc-400"}`}>written by</div>}
+                {data.author && <div className={`text-xs italic ${isLight ? "text-neutral-600" : "text-zinc-400"}`}>written by</div>}
 
                 <input
                     type="text"
@@ -53,8 +55,9 @@ export function TitlePage({ data, onChange, isContinuous, theme = "dark", readOn
                     readOnly={readOnly}
                     onChange={(e) => !readOnly && onChange({ author: e.target.value })}
                     placeholder="Writer"
-                    className={`w-full bg-transparent text-center text-sm font-semibold tracking-wider focus:outline-none border-none py-1 ${
-                        isLight ? "text-neutral-900 placeholder:text-neutral-300" : "text-[#e2e8f0] placeholder-zinc-600"
+                    aria-label="Title page: Writer"
+                    className={`w-full bg-transparent text-center text-sm font-semibold tracking-wider focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus-visible:ring-2 focus-visible:ring-[#4c8aec] rounded-sm border-none py-1 ${
+                        isLight ? "text-neutral-900 placeholder:text-neutral-500" : "text-[#e2e8f0] placeholder-zinc-400"
                     } ${readOnly ? "cursor-default" : ""}`}
                     style={{ fontFamily: "var(--courier-font)" }}
                 />
@@ -65,8 +68,9 @@ export function TitlePage({ data, onChange, isContinuous, theme = "dark", readOn
                     readOnly={readOnly}
                     onChange={(e) => !readOnly && onChange({ basedOn: e.target.value })}
                     placeholder="Based on..."
-                    className={`w-full bg-transparent text-center text-xs focus:outline-none border-none py-1 ${
-                        isLight ? "text-neutral-600 placeholder:text-neutral-300" : "text-zinc-400 placeholder-zinc-600"
+                    aria-label="Title page: Based on"
+                    className={`w-full bg-transparent text-center text-xs focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus-visible:ring-2 focus-visible:ring-[#4c8aec] rounded-sm border-none py-1 ${
+                        isLight ? "text-neutral-600 placeholder:text-neutral-500" : "text-zinc-400 placeholder-zinc-400"
                     } ${readOnly ? "cursor-default" : ""}`}
                     style={{ fontFamily: "var(--courier-font)" }}
                 />
@@ -85,8 +89,9 @@ export function TitlePage({ data, onChange, isContinuous, theme = "dark", readOn
                         readOnly={readOnly}
                         onChange={(e) => !readOnly && onChange({ contact: e.target.value })}
                         placeholder="Contact"
-                        className={`w-full bg-transparent resize-none focus:outline-none border-none p-0 text-[11px] ${
-                            isLight ? "text-neutral-700 placeholder:text-neutral-300" : "text-zinc-300 placeholder-zinc-600"
+                        aria-label="Title page: Contact"
+                        className={`w-full bg-transparent resize-none focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus-visible:ring-2 focus-visible:ring-[#4c8aec] rounded-sm border-none p-0 text-[11px] ${
+                            isLight ? "text-neutral-700 placeholder:text-neutral-500" : "text-zinc-300 placeholder-zinc-400"
                         } ${readOnly ? "cursor-default" : ""}`}
                         style={{ fontFamily: "var(--courier-font)" }}
                     />
@@ -99,13 +104,14 @@ export function TitlePage({ data, onChange, isContinuous, theme = "dark", readOn
                         readOnly={readOnly}
                         onChange={(e) => !readOnly && onChange({ draftInfo: e.target.value })}
                         placeholder="Draft / Date"
-                        className={`w-full bg-transparent text-right focus:outline-none border-none py-1 text-[11px] ${
-                            isLight ? "text-neutral-700 placeholder:text-neutral-300" : "text-zinc-300 placeholder-zinc-600"
+                        aria-label="Title page: Draft or date"
+                        className={`w-full bg-transparent text-right focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus-visible:ring-2 focus-visible:ring-[#4c8aec] rounded-sm border-none py-1 text-[11px] ${
+                            isLight ? "text-neutral-700 placeholder:text-neutral-500" : "text-zinc-300 placeholder-zinc-400"
                         } ${readOnly ? "cursor-default" : ""}`}
                         style={{ fontFamily: "var(--courier-font)" }}
                     />
                 </div>
             </div>
-        </div>
+        </section>
     );
 }

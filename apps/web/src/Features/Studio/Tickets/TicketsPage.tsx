@@ -22,6 +22,8 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { AutoRefreshToggle } from "@/Components/Common/AutoRefreshToggle";
+import { useAutoRefresh } from "@/Hooks/UseAutoRefresh";
 import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
@@ -45,7 +47,7 @@ import {
     DropdownMenuTrigger
 } from "@/Components/Ui/dropdown-menu";
 import { Input } from "@/Components/Ui/input";
-import { Label } from "@/Components/Ui/label";
+import { GroupLabel, Label } from "@/Components/Ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/Components/Ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
@@ -71,10 +73,11 @@ function ticketHref(ticketId: string): Route {
 }
 
 function Summary(): ReactNode {
+    const refetchInterval = useAutoRefresh(30_000);
     const summaryQuery = useQuery({
         queryKey: queryKeys.ticketSummary,
         queryFn: () => platformApi.ticketSummary(),
-        refetchInterval: 30_000
+        refetchInterval
     });
     const summary = summaryQuery.data;
     const value = (count: number | undefined): ReactNode => (count === undefined ? "-" : count);
@@ -97,6 +100,7 @@ function Inbox({
     readonly visibleCategoryIds: readonly string[];
 }): ReactNode {
     const { user } = useSession();
+    const inboxRefetchInterval = useAutoRefresh(30_000);
     const [page, setPage] = useState(1);
     const [status, setStatus] = useState<string>(TicketStatus.Open);
     const [kind, setKind] = useState<string>(anyValue);
@@ -127,7 +131,7 @@ function Inbox({
         queryKey: queryKeys.tickets(query),
         queryFn: () => platformApi.tickets(query),
         placeholderData: keepPreviousData,
-        refetchInterval: 30_000
+        refetchInterval: inboxRefetchInterval
     });
     const categories = config.categories.filter((category) => visibleCategoryIds.includes(category.id));
     const filter = (setter: (value: string) => void) => (value: string) => {
@@ -139,9 +143,12 @@ function Inbox({
         <div>
             <Toolbar
                 trailing={
-                    <Button size="icon-sm" variant="ghost" aria-label="Refresh" onClick={() => void ticketsQuery.refetch()}>
-                        <RefreshCw className={ticketsQuery.isFetching ? "animate-spin" : undefined} />
-                    </Button>
+                    <>
+                        <AutoRefreshToggle />
+                        <Button size="icon-sm" variant="ghost" aria-label="Refresh tickets" onClick={() => void ticketsQuery.refetch()}>
+                            <RefreshCw className={ticketsQuery.isFetching ? "animate-spin" : undefined} />
+                        </Button>
+                    </>
                 }
             >
                 <div className="relative">
@@ -338,6 +345,7 @@ function HubRow({ hub, categories }: { readonly hub: TicketHubDto; readonly cate
                         onConfirm={() => remove.mutate()}
                     >
                         Delete
+                        <span className="sr-only"> {hub.name}</span>
                     </ConfirmButton>
                 </div>
             </TableCell>
@@ -435,8 +443,8 @@ function Behaviour({ settings }: { readonly settings: TicketSettingsDto }): Reac
                         <p className="text-muted-foreground text-xs">Categories can send their logs elsewhere.</p>
                     </div>
                     <div className="space-y-2">
-                        <Label>Log these events</Label>
-                        <div className="grid gap-2 sm:grid-cols-2">
+                        <GroupLabel id={`${formId}-events`}>Log these events</GroupLabel>
+                        <div role="group" aria-labelledby={`${formId}-events`} className="grid gap-2 sm:grid-cols-2">
                             {loggableTicketEvents.map((event) => (
                                 <div key={event} className="flex items-center gap-2">
                                     <Checkbox
@@ -653,6 +661,7 @@ function CategoryCard({ category }: { readonly category: TicketCategoryDto }): R
                             <Button size="sm" variant="outline">
                                 <Pencil />
                                 Edit
+                                <span className="sr-only"> {category.name}</span>
                             </Button>
                         }
                     />
@@ -668,6 +677,7 @@ function CategoryCard({ category }: { readonly category: TicketCategoryDto }): R
                         onConfirm={() => remove.mutate()}
                     >
                         Delete
+                        <span className="sr-only"> {category.name}</span>
                     </ConfirmButton>
                 </div>
             </div>

@@ -1,4 +1,5 @@
 import {
+    captionsMaxBytes,
     grabBoxShotTypes,
     isGrabBoxShotType,
     ShotType,
@@ -49,6 +50,7 @@ import {
     seniorPriorityTiers,
     tierDaysOf
 } from "./DeliverablePolicy.js";
+import { captionsNeedVideo, submissionCaptionsPath } from "../Uploads/CaptionsPolicy.js";
 import { findUnsupportedVideoCodec } from "../Uploads/MagicBytes.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
 
@@ -93,6 +95,7 @@ export interface SubmissionView {
     readonly videoUrl: string | null;
     readonly blendUrl: string | null;
     readonly vaultUrl?: string | null;
+    readonly captionsUrl?: string | null;
 }
 
 export interface ShotDetail extends ShotListItem {
@@ -138,6 +141,7 @@ export interface DeliverableUploadInput {
 export interface SubmitWorkInput {
     readonly videoKey: string | null;
     readonly blendKey: string | null;
+    readonly captionsKey?: string | null;
     readonly notes: string | null;
 }
 
@@ -638,6 +642,13 @@ export class ShotsService {
             throw new NotFoundError("Shot");
         }
         this.assertActiveClaim(shot, user);
+        if (input.kind === DeliverableKind.Captions && input.sizeBytes > captionsMaxBytes) {
+            throw new ApplicationError(
+                413,
+                ErrorCode.PayloadTooLarge,
+                `Captions files can be at most ${String(captionsMaxBytes / 1024)} KB.`
+            );
+        }
         const hardMaxBytes = this.storageConfiguration.deliverableMaxBytes;
         if (input.sizeBytes > hardMaxBytes) {
             const maxMb = Math.round(hardMaxBytes / (1024 * 1024));
@@ -672,11 +683,16 @@ export class ShotsService {
             throw new NotFoundError("Shot");
         }
         const maxBytes = this.storageConfiguration.deliverableMaxBytes;
+        const captionsKey = input.captionsKey ?? null;
+        if (captionsKey !== null && input.videoKey === null) {
+            throw captionsNeedVideo();
+        }
         const cleanPrefix = deliverablePrefix(shotRecord.shotCode);
         const ownedPendingKeys: string[] = [];
         for (const [field, key] of [
             ["videoKey", input.videoKey],
-            ["blendKey", input.blendKey]
+            ["blendKey", input.blendKey],
+            ["captionsKey", captionsKey]
         ] as const) {
             if (key !== null && key.startsWith(cleanPrefix) && this.keyValueStore !== undefined) {
                 const cacheKey = deliverableOwnerCacheKey(key);
@@ -713,6 +729,18 @@ export class ShotsService {
                 user.id,
                 maxBytes,
                 "blendKey"
+            );
+        }
+        if (captionsKey !== null) {
+            await assertDeliverable(
+                this.storage,
+                captionsKey,
+                DeliverableKind.Captions,
+                shotRecord.shotCode,
+                shotId,
+                user.id,
+                captionsMaxBytes,
+                "captionsKey"
             );
         }
 
@@ -753,6 +781,7 @@ export class ShotsService {
                     version: (latest?.version ?? 0) + 1,
                     videoKey: input.videoKey,
                     blendKey: input.blendKey,
+                    captionsKey,
                     notes: input.notes,
                     aiFlags
                 })
@@ -865,9 +894,9 @@ export class ShotsService {
         submission: SubmissionRecord,
         allowed: boolean,
         isStaff = false
-    ): Promise<{ videoUrl: string | null; blendUrl: string | null; vaultUrl: string | null }> {
+    ): Promise<{ videoUrl: string | null; blendUrl: string | null; vaultUrl: string | null; captionsUrl: string | null }> {
         if (!allowed || !this.storage.isEnabled(StorageBucket.Deliverables)) {
-            return { videoUrl: null, blendUrl: null, vaultUrl: null };
+            return { videoUrl: null, blendUrl: null, vaultUrl: null, captionsUrl: null };
         }
         const primaryKey = submission.videoKey ?? submission.blendKey;
         const folderPath =
@@ -883,8 +912,22 @@ export class ShotsService {
                 submission.videoKey === null ? null : await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.videoKey),
             blendUrl:
                 submission.blendKey === null ? null : await this.storage.createDownloadUrl(StorageBucket.Deliverables, submission.blendKey),
-            vaultUrl
+            vaultUrl,
+            captionsUrl: submission.videoKey === null || submission.captionsKey === null ? null : submissionCaptionsPath(submission.id)
         };
+    }
+
+    /** Captions key of a submission; callers must restrict this to the people who get the video link (staff). */
+    public async submissionCaptionsKey(submissionId: string): Promise<string | null> {
+        const [row] = await this.database
+            .select({ captionsKey: submissions.captionsKey })
+            .from(submissions)
+            .where(eq(submissions.id, submissionId))
+            .limit(1);
+        if (row === undefined) {
+            throw new NotFoundError("Submission");
+        }
+        return row.captionsKey;
     }
 
     public async sweepDeletedStorageObjects(limit = 200): Promise<number> {

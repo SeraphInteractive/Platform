@@ -77,7 +77,9 @@ function UpdateProgress({ progress }: { readonly progress: PipelineProgressDto }
     return (
         <Card>
             <CardHeader>
-                <CardTitle className="text-sm">Move the roadmap</CardTitle>
+                <CardTitle level={2} className="text-sm">
+                    Move the roadmap
+                </CardTitle>
                 <CardDescription>Supervisors only. Every move is announced in the Discord announcements channel.</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -241,11 +243,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                         <span
                                             className={cn(
                                                 "font-mono text-[10px]",
-                                                isPhaseActive
-                                                    ? "text-primary"
-                                                    : isPhaseDone
-                                                      ? "text-amber-600 dark:text-amber-300/85"
-                                                      : "text-muted-foreground/75"
+                                                isPhaseActive ? "text-primary" : isPhaseDone ? "text-warning" : "text-muted-foreground"
                                             )}
                                         >
                                             {isPhaseDone
@@ -321,7 +319,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                     </div>
 
                                     {/* horizontal chain of advancement plates */}
-                                    <ol className="no-scrollbar -my-2 flex min-w-0 flex-1 items-center overflow-x-auto px-1.5 py-2 md:overflow-visible md:px-0">
+                                    <ol className="scrollbar-thin -my-2 flex min-w-0 flex-1 items-center overflow-x-auto px-1.5 py-2 md:overflow-visible md:px-0">
                                         {steps.map((step, stepIdx) => {
                                             const visual = visualForStep(step.id);
                                             const state = stepStateFor(step.index, currentIndex);
@@ -394,7 +392,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                                 variant={selectedState === "current" ? "default" : "outline"}
                                 className={cn(
                                     "text-[10px] font-normal",
-                                    selectedState === "done" && "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300",
+                                    selectedState === "done" && "border-amber-500/30 bg-amber-500/10 text-warning",
                                     selectedState === "upcoming" && "border-border text-muted-foreground"
                                 )}
                             >
@@ -402,7 +400,7 @@ function AdvancementBoard({ progress }: { readonly progress: PipelineProgressDto
                             </Badge>
                         </div>
                         <p className="text-xs leading-relaxed text-muted-foreground">{selectedStep.description}</p>
-                        <p className="text-[11px] text-muted-foreground/80">{selectedStep.phaseTitle}</p>
+                        <p className="text-[11px] text-muted-foreground">{selectedStep.phaseTitle}</p>
                     </div>
                 </div>
 
