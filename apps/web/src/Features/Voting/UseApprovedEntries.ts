@@ -29,6 +29,29 @@ export function isEligible(entry: EntryDto): boolean {
     return entry.status === EntryStatus.Approved && !entry.isQuarantined;
 }
 
+export function submittedEntryCountForRound(
+    user: UserDto | null,
+    roundId: string,
+    approvedEntries?: readonly EntryDto[],
+    myEntries?: readonly EntryDto[]
+): number {
+    if (user === null) {
+        return 0;
+    }
+    const seen = new Set<string>();
+    for (const entry of approvedEntries ?? []) {
+        if (entry.roundId === roundId && entry.submittedBy === user.id) {
+            seen.add(entry.id);
+        }
+    }
+    for (const entry of myEntries ?? []) {
+        if (entry.roundId === roundId && (entry.status === EntryStatus.PendingReview || entry.status === EntryStatus.Approved)) {
+            seen.add(entry.id);
+        }
+    }
+    return seen.size;
+}
+
 export function hasSubmittedEntry(
     user: UserDto | null,
     roundId: string,
@@ -38,11 +61,7 @@ export function hasSubmittedEntry(
     if (user === null || hasAtLeast(user, Role.Admin)) {
         return false;
     }
-    const hasApproved = approvedEntries?.some((e) => e.submittedBy === user.id) ?? false;
-    const hasPendingOrApproved =
-        myEntries?.some((e) => e.roundId === roundId && (e.status === EntryStatus.PendingReview || e.status === EntryStatus.Approved)) ??
-        false;
-    return hasApproved || hasPendingOrApproved;
+    return submittedEntryCountForRound(user, roundId, approvedEntries, myEntries) > 0;
 }
 
 export function useApprovedEntries(roundId: string): UseQueryResult<EntryDto[]> {

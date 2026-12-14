@@ -2,7 +2,7 @@
 
 import { EntryStatus, PollType, Role, RoundStatus, type RoundDto, type RoundPreviewEntryDto } from "@platform/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowRight, Clock, Eye, Sparkles, Trophy, Vote } from "lucide-react";
+import { ArrowRight, Clock, Eye, Pencil, Sparkles, Trophy, Vote } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
@@ -25,6 +25,7 @@ import { hasAtLeast } from "@/Lib/Roles";
 import { cn } from "@/Lib/Utils";
 import { EntryThumbnail } from "./EntryMedia";
 import { EntryDetailDialog } from "./RoundView";
+import { hasSubmittedEntry } from "./UseApprovedEntries";
 
 type FilterTab = "all_active" | RoundStatus;
 
@@ -133,17 +134,64 @@ function Schedule({ round, ballotCount }: { readonly round: RoundDto; readonly b
     return <RelativeTime value={round.createdAt} prefix="Created" />;
 }
 
-function roundCtaLabel(round: RoundDto): string {
+function roundCtaLabel(round: RoundDto, hasSubmitted = false): string {
     if (round.status === RoundStatus.Voting) {
         return "Vote now";
     }
     if (round.status === RoundStatus.Open) {
-        return round.pollType === PollType.Binary ? "View options" : "Submit entry / Pitch";
+        if (round.pollType === PollType.Binary) {
+            return "View options";
+        }
+        return hasSubmitted ? "Edit entry" : "Submit entry / Pitch";
     }
     if (round.status === RoundStatus.Finalized) {
         return "View results & standings";
     }
     return "Preview draft";
+}
+
+function RoundCtaContent({ round, hasSubmitted = false }: { readonly round: RoundDto; readonly hasSubmitted?: boolean }): ReactNode {
+    const label = roundCtaLabel(round, hasSubmitted);
+    if (round.status === RoundStatus.Voting) {
+        return (
+            <>
+                <Vote className="size-4 shrink-0" />
+                <span>{label}</span>
+            </>
+        );
+    }
+    if (round.status === RoundStatus.Open) {
+        return round.pollType === PollType.Binary ? (
+            <>
+                <Eye className="size-4 shrink-0" />
+                <span>{label}</span>
+            </>
+        ) : hasSubmitted ? (
+            <>
+                <Pencil className="size-4 shrink-0" />
+                <span>{label}</span>
+            </>
+        ) : (
+            <>
+                <Sparkles className="size-4 shrink-0" />
+                <span>{label}</span>
+            </>
+        );
+    }
+    if (round.status === RoundStatus.Finalized) {
+        return (
+            <>
+                <Trophy className="size-4 shrink-0" />
+                <span>{label}</span>
+            </>
+        );
+    }
+    return (
+        <>
+            <Eye className="size-4 shrink-0" />
+            <span>{label}</span>
+        </>
+    );
 }
 
 const podiumStyles: Readonly<Record<number, { readonly row: string; readonly accent: string }>> = {
@@ -294,11 +342,11 @@ interface RoundCardProps {
     readonly round: RoundDto;
     readonly onPreviewEntry: (round: RoundDto, entry: RoundPreviewEntryDto) => void;
     readonly headingLevel: HeadingLevel;
+    readonly hasSubmitted: boolean;
 }
 
-function RoundCard({ round, onPreviewEntry, headingLevel }: RoundCardProps): ReactNode {
+function RoundCard({ round, onPreviewEntry, headingLevel, hasSubmitted }: RoundCardProps): ReactNode {
     const isLiveVoting = round.status === RoundStatus.Voting;
-    const isOpenSubmissions = round.status === RoundStatus.Open;
     const isFinalized = round.status === RoundStatus.Finalized;
     const isDraft = round.status === RoundStatus.Draft;
     const { entries: previews, ballotCount } = useRoundPreview(round);
@@ -368,34 +416,7 @@ function RoundCard({ round, onPreviewEntry, headingLevel }: RoundCardProps): Rea
                 >
                     <Link href={`/voting/${round.id}` as Route}>
                         <span className="flex items-center gap-1.5 truncate">
-                            {isLiveVoting ? (
-                                <>
-                                    <Vote className="size-4 shrink-0" />
-                                    <span>Vote now</span>
-                                </>
-                            ) : isOpenSubmissions ? (
-                                round.pollType === PollType.Binary ? (
-                                    <>
-                                        <Eye className="size-4 shrink-0" />
-                                        <span>View options</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Sparkles className="size-4 shrink-0" />
-                                        <span>Submit entry / Pitch</span>
-                                    </>
-                                )
-                            ) : isFinalized ? (
-                                <>
-                                    <Trophy className="size-4 shrink-0" />
-                                    <span>View results & standings</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Eye className="size-4 shrink-0" />
-                                    <span>Preview draft</span>
-                                </>
-                            )}
+                            <RoundCtaContent round={round} hasSubmitted={hasSubmitted} />
                         </span>
                         <ArrowRight className="size-3.5 shrink-0 opacity-70 group-hover/btn:translate-x-0.5 transition-transform ml-2" />
                     </Link>
@@ -405,9 +426,15 @@ function RoundCard({ round, onPreviewEntry, headingLevel }: RoundCardProps): Rea
     );
 }
 
-function OpenRoundStrip({ round, headingLevel }: { readonly round: RoundDto; readonly headingLevel: HeadingLevel }): ReactNode {
-    const isBinary = round.pollType === PollType.Binary;
-
+function OpenRoundStrip({
+    round,
+    headingLevel,
+    hasSubmitted
+}: {
+    readonly round: RoundDto;
+    readonly headingLevel: HeadingLevel;
+    readonly hasSubmitted: boolean;
+}): ReactNode {
     return (
         <div className="group bg-card hover:border-primary/50 flex flex-col gap-3 rounded-lg border px-4 py-3.5 transition-all hover:shadow-md sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">
@@ -435,8 +462,7 @@ function OpenRoundStrip({ round, headingLevel }: { readonly round: RoundDto; rea
             <Button asChild size="sm" className="w-full shrink-0 justify-between font-medium sm:w-auto sm:gap-2 group/btn">
                 <Link href={`/voting/${round.id}` as Route}>
                     <span className="flex items-center gap-1.5">
-                        {isBinary ? <Eye className="size-4 shrink-0" /> : <Sparkles className="size-4 shrink-0" />}
-                        <span>{roundCtaLabel(round)}</span>
+                        <RoundCtaContent round={round} hasSubmitted={hasSubmitted} />
                     </span>
                     <ArrowRight className="size-3.5 shrink-0 opacity-70 transition-transform group-hover/btn:translate-x-0.5" />
                 </Link>
@@ -447,15 +473,17 @@ function OpenRoundStrip({ round, headingLevel }: { readonly round: RoundDto; rea
 
 function OpenRoundsList({
     rounds,
+    hasSubmitted,
     headingLevel = 2
 }: {
     readonly rounds: readonly RoundDto[];
+    readonly hasSubmitted: (roundId: string) => boolean;
     readonly headingLevel?: HeadingLevel;
 }): ReactNode {
     return (
         <div className="space-y-3">
             {rounds.map((round) => (
-                <OpenRoundStrip key={round.id} round={round} headingLevel={headingLevel} />
+                <OpenRoundStrip key={round.id} round={round} headingLevel={headingLevel} hasSubmitted={hasSubmitted(round.id)} />
             ))}
         </div>
     );
@@ -464,10 +492,12 @@ function OpenRoundsList({
 function RoundsGrid({
     rounds,
     onPreviewEntry,
+    hasSubmitted,
     headingLevel = 2
 }: {
     readonly rounds: readonly RoundDto[];
     readonly onPreviewEntry: (round: RoundDto, entry: RoundPreviewEntryDto) => void;
+    readonly hasSubmitted: (roundId: string) => boolean;
     readonly headingLevel?: HeadingLevel;
 }): ReactNode {
     const columnsClass =
@@ -480,7 +510,13 @@ function RoundsGrid({
     return (
         <div className={cn("grid items-start gap-4", columnsClass)}>
             {rounds.map((round) => (
-                <RoundCard key={round.id} round={round} onPreviewEntry={onPreviewEntry} headingLevel={headingLevel} />
+                <RoundCard
+                    key={round.id}
+                    round={round}
+                    onPreviewEntry={onPreviewEntry}
+                    headingLevel={headingLevel}
+                    hasSubmitted={hasSubmitted(round.id)}
+                />
             ))}
         </div>
     );
@@ -590,6 +626,12 @@ export function RoundsView(): ReactNode {
         queryFn: () => platformApi.rounds(query),
         placeholderData: keepPreviousData
     });
+    const myEntries = useQuery({
+        queryKey: queryKeys.myEntries,
+        queryFn: () => platformApi.myEntries(),
+        enabled: user !== null
+    });
+    const hasSubmitted = (roundId: string): boolean => hasSubmittedEntry(user, roundId, undefined, myEntries.data);
 
     const filters = isSupervisor
         ? filterOrder
@@ -655,14 +697,14 @@ export function RoundsView(): ReactNode {
             ) : (
                 <>
                     {activeTab === RoundStatus.Open ? (
-                        <OpenRoundsList rounds={displayedRounds} />
+                        <OpenRoundsList rounds={displayedRounds} hasSubmitted={hasSubmitted} />
                     ) : splitActiveSections ? (
                         <div className="space-y-8">
                             <section className="space-y-3">
                                 <h2 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
                                     Accepting submissions ({openSubmissionRounds.length})
                                 </h2>
-                                <OpenRoundsList rounds={openSubmissionRounds} headingLevel={3} />
+                                <OpenRoundsList rounds={openSubmissionRounds} hasSubmitted={hasSubmitted} headingLevel={3} />
                             </section>
                             <section className="space-y-3">
                                 <h2 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
@@ -671,15 +713,17 @@ export function RoundsView(): ReactNode {
                                 <RoundsGrid
                                     headingLevel={3}
                                     rounds={activeVotingRounds}
+                                    hasSubmitted={hasSubmitted}
                                     onPreviewEntry={(targetRound, entry) => setPreview({ round: targetRound, entry })}
                                 />
                             </section>
                         </div>
                     ) : activeTab === "all_active" && openSubmissionRounds.length > 0 ? (
-                        <OpenRoundsList rounds={openSubmissionRounds} />
+                        <OpenRoundsList rounds={openSubmissionRounds} hasSubmitted={hasSubmitted} />
                     ) : (
                         <RoundsGrid
                             rounds={displayedRounds}
+                            hasSubmitted={hasSubmitted}
                             onPreviewEntry={(targetRound, entry) => setPreview({ round: targetRound, entry })}
                         />
                     )}
@@ -697,7 +741,7 @@ export function RoundsView(): ReactNode {
                 isMyEntry={preview !== null && user !== null && preview.entry.submittedBy === user.id}
                 hideAuthor={preview?.round.pollType === PollType.Binary}
                 roundHref={preview !== null ? (`/voting/${preview.round.id}` as Route) : undefined}
-                roundActionLabel={preview !== null ? roundCtaLabel(preview.round) : undefined}
+                roundActionLabel={preview !== null ? roundCtaLabel(preview.round, hasSubmitted(preview.round.id)) : undefined}
             />
         </>
     );
