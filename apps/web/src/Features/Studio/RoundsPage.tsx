@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { PageHeader } from "@/Components/Common/PageHeader";
+import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { Pagination } from "@/Components/Common/Pagination";
 import { RelativeTime } from "@/Components/Common/RelativeTime";
 import { EmptyState, ErrorState, LoadingRows, RequireRole } from "@/Components/Common/States";
@@ -80,6 +81,15 @@ function RoundsTable(): ReactNode {
                                                 {round.title}
                                             </Link>
                                             <span className="text-muted-foreground text-xs">{pollTypeLabels[round.pollType]}</span>
+                                            {round.description !== null && round.description.trim().length > 0 && (
+                                                <MarkdownText
+                                                    compact
+                                                    disableLinks
+                                                    className="text-muted-foreground mt-0.5 line-clamp-1 text-xs"
+                                                >
+                                                    {round.description}
+                                                </MarkdownText>
+                                            )}
                                         </TableCell>
                                         <TableCell>
                                             <RoundStatusSelect round={round} />

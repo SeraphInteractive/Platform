@@ -13,6 +13,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatDateTime, formatNumber, formatPercent, pluralize } from "@/Lib/Format";
 import { cn } from "@/Lib/Utils";
 
+const rankAccent: Readonly<Record<number, { readonly text: string; readonly bar: string }>> = {
+    1: { text: "text-amber-700 dark:text-amber-400 font-semibold", bar: "bg-amber-600 dark:bg-amber-400" },
+    2: { text: "text-slate-600 dark:text-slate-300 font-semibold", bar: "bg-slate-500 dark:bg-slate-300" },
+    3: { text: "text-orange-700 dark:text-orange-400 font-semibold", bar: "bg-orange-600 dark:bg-orange-400" }
+};
+
 function StandingsTable({
     items,
     onSelectEntry
@@ -38,52 +44,58 @@ function StandingsTable({
                     </TableRow>
                 </TableHeader>
                 <TableBody>
-                    {items.map((item) => (
-                        <TableRow
-                            key={item.entryId}
-                            className={cn("transition-colors", onSelectEntry !== undefined && "cursor-pointer hover:bg-muted/60")}
-                            onClick={onSelectEntry !== undefined ? () => onSelectEntry(item.entryId) : undefined}
-                        >
-                            <TableCell className="tabular-nums">{item.position}</TableCell>
-                            <TableCell className="min-w-48">
-                                <div className="flex items-center justify-between gap-2">
-                                    {onSelectEntry !== undefined ? (
-                                        <button
-                                            type="button"
-                                            className="hover:text-primary focus-visible:ring-ring block max-w-80 truncate rounded-sm text-left font-medium transition-colors outline-none focus-visible:ring-2"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                onSelectEntry(item.entryId);
-                                            }}
-                                        >
-                                            {item.title}
-                                        </button>
-                                    ) : (
-                                        <span className="block max-w-80 truncate">{item.title}</span>
-                                    )}
-                                    {onSelectEntry !== undefined && (
-                                        <span className="text-muted-foreground hidden shrink-0 text-[11px] sm:inline" aria-hidden="true">
-                                            View &rarr;
-                                        </span>
-                                    )}
-                                </div>
-                                <span className="bg-muted mt-1.5 block h-1.5 w-full max-w-80 overflow-hidden" aria-hidden="true">
-                                    <span
-                                        className={cn("block h-full", item.position === 1 ? "bg-foreground" : "bg-foreground/40")}
-                                        style={{ width: `${Math.max(0, Math.min(100, item.voteSharePercentage))}%` }}
-                                    />
-                                </span>
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">{formatNumber(item.rawScore)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{formatPercent(item.voteSharePercentage)}</TableCell>
-                            {showRegularized && (
-                                <TableCell className="text-right tabular-nums">
-                                    {item.regularizedTotalScore === null ? "-" : formatNumber(item.regularizedTotalScore)}
+                    {items.map((item) => {
+                        const accent = rankAccent[item.position];
+                        return (
+                            <TableRow
+                                key={item.entryId}
+                                className={cn("transition-colors", onSelectEntry !== undefined && "cursor-pointer hover:bg-muted/60")}
+                                onClick={onSelectEntry !== undefined ? () => onSelectEntry(item.entryId) : undefined}
+                            >
+                                <TableCell className={cn("tabular-nums", accent?.text)}>{item.position}</TableCell>
+                                <TableCell className="min-w-48">
+                                    <div className="flex items-center justify-between gap-2">
+                                        {onSelectEntry !== undefined ? (
+                                            <button
+                                                type="button"
+                                                className="hover:text-primary focus-visible:ring-ring block max-w-80 truncate rounded-sm text-left font-medium transition-colors outline-none focus-visible:ring-2"
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    onSelectEntry(item.entryId);
+                                                }}
+                                            >
+                                                {item.title}
+                                            </button>
+                                        ) : (
+                                            <span className="block max-w-80 truncate">{item.title}</span>
+                                        )}
+                                        {onSelectEntry !== undefined && (
+                                            <span
+                                                className="text-muted-foreground hidden shrink-0 text-[11px] sm:inline"
+                                                aria-hidden="true"
+                                            >
+                                                View &rarr;
+                                            </span>
+                                        )}
+                                    </div>
+                                    <span className="bg-muted mt-1.5 block h-1.5 w-full max-w-80 overflow-hidden" aria-hidden="true">
+                                        <span
+                                            className={cn("block h-full", accent?.bar ?? "bg-foreground/40")}
+                                            style={{ width: `${Math.max(0, Math.min(100, item.voteSharePercentage))}%` }}
+                                        />
+                                    </span>
                                 </TableCell>
-                            )}
-                            <TableCell className="text-right tabular-nums">{item.appearanceCount}</TableCell>
-                        </TableRow>
-                    ))}
+                                <TableCell className="text-right tabular-nums">{formatNumber(item.rawScore)}</TableCell>
+                                <TableCell className="text-right tabular-nums">{formatPercent(item.voteSharePercentage)}</TableCell>
+                                {showRegularized && (
+                                    <TableCell className="text-right tabular-nums">
+                                        {item.regularizedTotalScore === null ? "-" : formatNumber(item.regularizedTotalScore)}
+                                    </TableCell>
+                                )}
+                                <TableCell className="text-right tabular-nums">{item.appearanceCount}</TableCell>
+                            </TableRow>
+                        );
+                    })}
                 </TableBody>
             </Table>
         </div>
@@ -156,15 +168,20 @@ function CertifiedResults({
                             : undefined
                     }
                     className={cn(
-                        "border-foreground/40 border p-4 transition-colors",
-                        onSelectEntry !== undefined && "cursor-pointer hover:border-primary/60 hover:bg-muted/20"
+                        "border-amber-600/50 bg-amber-500/[0.08] dark:border-amber-500/45 dark:bg-amber-950/50 rounded-md border p-4 transition-colors",
+                        onSelectEntry !== undefined &&
+                            "cursor-pointer hover:border-amber-600/75 hover:bg-amber-500/[0.14] dark:hover:border-amber-400/70 dark:hover:bg-amber-950/75 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-2"
                     )}
                 >
                     <div className="flex items-center justify-between gap-2">
-                        <p className="text-muted-foreground text-xs tracking-wider uppercase">
+                        <p className="text-amber-700 dark:text-amber-400 text-xs font-semibold tracking-wider uppercase">
                             {first?.status === SeparationStatus.StatisticalTie ? "Top of the count" : "Winner"}
                         </p>
-                        {onSelectEntry !== undefined && <span className="text-xs text-primary font-medium">View entry &rarr;</span>}
+                        {onSelectEntry !== undefined && (
+                            <span className="text-amber-700 dark:text-amber-400 text-xs font-medium" aria-hidden="true">
+                                View entry &rarr;
+                            </span>
+                        )}
                     </div>
                     <p className="mt-1 text-lg font-semibold text-balance">{winner.title}</p>
                     <p className="text-muted-foreground text-sm">

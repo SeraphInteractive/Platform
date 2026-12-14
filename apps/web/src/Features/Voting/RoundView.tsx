@@ -349,6 +349,11 @@ function RoundDetail({ round }: { readonly round: RoundDetailDto }): ReactNode {
                     )
                 }
             />
+            {round.description !== null && round.description.trim().length > 0 && (
+                <div className="bg-muted/30 mb-6 rounded-lg border p-3.5 text-sm leading-relaxed">
+                    <MarkdownText>{round.description}</MarkdownText>
+                </div>
+            )}
             {hasAtLeast(user, Role.Supervisor) && round.warnings.length > 0 && (
                 <Alert className="mb-6">
                     <AlertTriangle />

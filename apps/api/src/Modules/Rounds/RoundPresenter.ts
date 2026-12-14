@@ -20,6 +20,7 @@ export function toRoundResponse(
     return {
         id: round.id,
         title: round.title,
+        description: round.description ?? null,
         status: round.status,
         pollType: round.pollType,
         opensAt: toIso(round.opensAt),

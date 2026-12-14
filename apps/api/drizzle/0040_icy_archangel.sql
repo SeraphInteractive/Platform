@@ -1,0 +1,1 @@
+ALTER TABLE "voting_rounds" ADD COLUMN "description" varchar(1500);

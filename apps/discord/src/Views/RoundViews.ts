@@ -118,11 +118,12 @@ export function roundDetail(round: RoundDetailDto, webAppUrl: string): V2Message
     ].filter((line): line is string => line !== null);
     const lines = [
         `## ${plain(round.title, 200)}`,
+        round.description === null ? null : richMarkdown(round.description, 1500),
         `${statusLabels[round.status]}, ${pollLabel(round.pollType)}${round.isAcceptingVotes ? ", accepting votes" : ""}`,
         ...times,
         `${pluralize(round.eligibleEntryCount, "entry", "entries")}, ${pluralize(round.ballotCount, "ballot")}`,
         ...round.warnings.map((warning) => `-# ${plain(warning, 200)}`)
-    ];
+    ].filter((line): line is string => line !== null);
     const components = round.isAcceptingVotes ? [buttons(linkButton("Vote on the web", `${webAppUrl}/studio`))] : [];
     return message(panel(round.status === RoundStatus.Open ? Accent.Success : null, lines.join("\n"), ...components));
 }
