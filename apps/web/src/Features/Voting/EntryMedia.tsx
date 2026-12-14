@@ -27,6 +27,19 @@ function mediaKind(url: string, hint?: "image" | "video" | null): "image" | "vid
     return hint ?? null;
 }
 
+function safeCaptionsTrackUrl(url: string | null): string | null {
+    if (url === null) {
+        return null;
+    }
+    if (url.startsWith("blob:")) {
+        return url;
+    }
+    if (url.startsWith("/")) {
+        return url;
+    }
+    return null;
+}
+
 interface EntryMediaProps {
     readonly url: string | null;
     readonly title: string;
@@ -43,6 +56,7 @@ export function EntryMedia({ url, title, mediaKindHint, className, controls = tr
     }
     const kind = mediaKind(url, mediaKindHint);
     const frame = cn("bg-muted aspect-video w-full overflow-hidden border object-cover", className);
+    const safeCaptionsUrl = safeCaptionsTrackUrl(captionsUrl);
     if (kind === "image") {
         return <img src={url} alt={title} loading="lazy" decoding="async" referrerPolicy="no-referrer" className={frame} />;
     }
@@ -51,7 +65,7 @@ export function EntryMedia({ url, title, mediaKindHint, className, controls = tr
         return (
             // eslint-disable-next-line jsx-a11y/media-has-caption
             <video src={url} controls={controls} preload="metadata" playsInline className={frame} aria-label={title}>
-                {captionsUrl !== null && <track kind="captions" src={captionsUrl} srcLang="en" label="English" default />}
+                {safeCaptionsUrl !== null && <track kind="captions" src={safeCaptionsUrl} srcLang="en" label="English" default />}
             </video>
         );
     }
