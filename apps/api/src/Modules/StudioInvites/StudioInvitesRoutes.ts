@@ -90,7 +90,7 @@ export const studioInvitesRoutes: FastifyPluginAsyncZod<{ services: ServiceConta
             preHandler: service,
             schema: {
                 tags,
-                summary: "Remove studio invites by invite id, target or Discord id, optionally within one screenplay.",
+                summary: "Remove studio invites by invite id, target or Discord id, optionally scoped to a screenplay or recipient.",
                 security,
                 body: removeStudioInviteSchema,
                 response: { 200: dataEnvelope(z.object({ removed: z.boolean() })), ...errorResponses }

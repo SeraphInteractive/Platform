@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { readSessionToken } from "@/server/Session";
+import { isSameOrigin, readSessionToken, rejectCrossOrigin } from "@/server/Session";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +17,10 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
             }
         }
     }
+    const method = request.method.toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && !isSameOrigin(request)) {
+        return rejectCrossOrigin();
+    }
     const subpath = path && path.length > 0 ? path.join("/") : "";
     const token = readSessionToken(request);
     if (!token) {
@@ -27,7 +31,6 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
     const targetUrl = new URL(`/api/v1/scripts${subpath ? `/${subpath}` : ""}`, apiUrl);
     targetUrl.search = request.nextUrl.search;
 
-    const method = request.method.toUpperCase();
     const headers: Record<string, string> = {
         Authorization: `Bearer ${token}`
     };

@@ -146,6 +146,18 @@ export function toStudioInviteRecipient(
     return { userId: dto.userId ?? null, discordId: dto.discordId ?? null };
 }
 
+function removalMatch(dto: RemoveStudioInviteDto): SQL | undefined {
+    if (dto.recipient === undefined) {
+        return or(eq(studioInvites.id, dto.target), eq(studioInvites.target, dto.target), eq(studioInvites.discordId, dto.target));
+    }
+    const condition = recipientCondition(toStudioInviteRecipient(dto.recipient));
+    if (condition === undefined) {
+        throw new BadRequestError("A user id or Discord id is required.");
+    }
+    // recipient-scoped declines must match the exact invite id, never target/discord wildcards
+    return and(eq(studioInvites.id, dto.target), condition);
+}
+
 export class StudioInvitesService {
     public constructor(private readonly database: Database) {}
 
@@ -203,10 +215,13 @@ export class StudioInvitesService {
 
     public async accept(id: string, recipient: StudioInviteRecipient): Promise<StudioInviteDto> {
         const condition = recipientCondition(recipient);
+        if (condition === undefined) {
+            throw new BadRequestError("A user id or Discord id is required.");
+        }
         const [record] = await this.database
             .update(studioInvites)
             .set(acceptanceOf(recipient))
-            .where(condition === undefined ? eq(studioInvites.id, id) : and(eq(studioInvites.id, id), condition))
+            .where(and(eq(studioInvites.id, id), condition))
             .returning();
         if (record === undefined) {
             throw new NotFoundError("Studio invite");
@@ -216,14 +231,10 @@ export class StudioInvitesService {
 
     public async remove(dto: RemoveStudioInviteDto): Promise<boolean> {
         const scriptId = dto.scriptId ?? null;
-        const matchesTarget = or(
-            eq(studioInvites.id, dto.target),
-            eq(studioInvites.target, dto.target),
-            eq(studioInvites.discordId, dto.target)
-        );
+        const match = removalMatch(dto);
         const removed = await this.database
             .delete(studioInvites)
-            .where(scriptId === null ? matchesTarget : and(matchesTarget, eq(studioInvites.screenplayId, scriptId)))
+            .where(scriptId === null ? match : and(match, eq(studioInvites.screenplayId, scriptId)))
             .returning({ id: studioInvites.id });
         return removed.length > 0;
     }
