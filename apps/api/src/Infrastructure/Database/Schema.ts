@@ -127,6 +127,7 @@ export const votingRounds = pgTable(
     {
         id: uuid("id").primaryKey().defaultRandom(),
         title: varchar("title", { length: 255 }).notNull(),
+        description: varchar("description", { length: 1500 }),
         status: roundStatusEnum("status").notNull().default(RoundStatus.Draft),
         pollType: pollTypeEnum("poll_type").notNull().default(PollType.RankedChoice),
         opensAt: timestamp("opens_at", { withTimezone: true }),

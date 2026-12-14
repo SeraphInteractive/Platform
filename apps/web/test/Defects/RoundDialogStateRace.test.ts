@@ -4,6 +4,7 @@ import { toLocalInputValue } from "@/Lib/Format";
 
 interface FormState {
     title: string;
+    description: string;
     pollType: PollType;
     opensAt: string;
     closesAt: string;
@@ -15,6 +16,7 @@ function mockRound(title: string): RoundDetailDto {
     return {
         id: "5d208b4b-e013-4244-86a2-077de8803350",
         title,
+        description: null,
         status: RoundStatus.Draft,
         pollType: PollType.Binary,
         opensAt: "2026-10-21T10:00:00.000Z",
@@ -58,6 +60,7 @@ function runRoundControlsEffect(
     if (open) {
         if (isInitialOpen) {
             state.title = round?.title ?? "";
+            state.description = round?.description ?? "";
             state.pollType = round?.pollType ?? PollType.RankedChoice;
             state.opensAt = toLocalInputValue(round?.opensAt ?? null);
             state.closesAt = toLocalInputValue(round?.closesAt ?? null);
@@ -79,6 +82,7 @@ describe("b20 reproducer: round dialog form state reset race condition", () => {
         const round = mockRound("Initial Title");
         const state: FormState = {
             title: "",
+            description: "",
             pollType: PollType.RankedChoice,
             opensAt: "",
             closesAt: "",
@@ -98,6 +102,7 @@ describe("b20 reproducer: round dialog form state reset race condition", () => {
         const entries = { data: [mockEntry("e1", "Option Alpha"), mockEntry("e2", "Option Beta")] };
         const state: FormState = {
             title: "",
+            description: "",
             pollType: PollType.RankedChoice,
             opensAt: "",
             closesAt: "",
@@ -115,6 +120,7 @@ describe("b20 reproducer: round dialog form state reset race condition", () => {
         const round = mockRound("Original Round Title");
         const state: FormState = {
             title: "",
+            description: "",
             pollType: PollType.RankedChoice,
             opensAt: "",
             closesAt: "",
