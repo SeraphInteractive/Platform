@@ -282,6 +282,7 @@ describe("video captions", () => {
                 await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}/entries`, headers: supervisor.headers })
             ).data;
         const optionA = (await listOptions()).find((option) => option.title === "Option A");
+        const optionB = (await listOptions()).find((option) => option.title === "Option B");
         expect(optionA?.captionsUrl).toBe(`/api/v1/rounds/${roundId}/entries/${optionA?.id ?? ""}/captions`);
         const served = await context.application.inject({ method: "GET", url: optionA?.captionsUrl ?? "", headers: supervisor.headers });
         expect(served.statusCode).toBe(200);
@@ -295,8 +296,9 @@ describe("video captions", () => {
                     headers: supervisor.headers,
                     payload: {
                         binaryEntries: [
-                            { title: "Option A", ...optionAChanges },
-                            { title: "Option B", ...optionBChanges }
+                            // both options share a creation time, so updates name them by id as the web form does
+                            { id: optionA?.id, title: "Option A", ...optionAChanges },
+                            { id: optionB?.id, title: "Option B", ...optionBChanges }
                         ]
                     }
                 })
