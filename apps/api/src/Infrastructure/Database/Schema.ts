@@ -130,6 +130,8 @@ export const votingRounds = pgTable(
         description: varchar("description", { length: 1500 }),
         status: roundStatusEnum("status").notNull().default(RoundStatus.Draft),
         pollType: pollTypeEnum("poll_type").notNull().default(PollType.RankedChoice),
+        minFinalists: integer("min_finalists").notNull().default(5),
+        maxFinalists: integer("max_finalists").notNull().default(5),
         opensAt: timestamp("opens_at", { withTimezone: true }),
         closesAt: timestamp("closes_at", { withTimezone: true }),
         createdBy: uuid("created_by")
@@ -139,7 +141,8 @@ export const votingRounds = pgTable(
     },
     (table) => [
         index("voting_rounds_status_created_at_idx").on(table.status, table.createdAt),
-        check("voting_rounds_window", sql`${table.opensAt} IS NULL OR ${table.closesAt} IS NULL OR ${table.closesAt} > ${table.opensAt}`)
+        check("voting_rounds_window", sql`${table.opensAt} IS NULL OR ${table.closesAt} IS NULL OR ${table.closesAt} > ${table.opensAt}`),
+        check("voting_rounds_finalist_bounds", sql`${table.minFinalists} >= 3 AND ${table.maxFinalists} >= ${table.minFinalists}`)
     ]
 );
 

@@ -97,7 +97,7 @@ export class LeaderboardService {
                 standings.leaderboard.items.map((item) => this.toBreakdown(item)),
                 standings.ballots,
                 scheme,
-                separationDepth
+                Math.max(separationDepth, locked.maxFinalists)
             );
 
             const [inserted] = await transaction

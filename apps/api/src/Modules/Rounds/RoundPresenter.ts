@@ -23,6 +23,8 @@ export function toRoundResponse(
         description: round.description ?? null,
         status: round.status,
         pollType: round.pollType,
+        minFinalists: round.minFinalists,
+        maxFinalists: round.maxFinalists,
         opensAt: toIso(round.opensAt),
         closesAt: toIso(round.closesAt),
         isAcceptingVotes: isAcceptingVotes(round),

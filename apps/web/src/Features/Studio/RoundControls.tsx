@@ -3,12 +3,14 @@
 import {
     captionsContentType,
     fieldRules,
+    finalistLimits,
     MediaContentType,
     PollType,
     problemOf,
     Role,
     RoundStatus,
     textLimits,
+    validateFinalistLimits,
     validateRoundWindow,
     type RoundDto
 } from "@platform/contracts";
@@ -158,6 +160,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
     const [title, setTitle] = useState(round?.title ?? "");
     const [description, setDescription] = useState(round?.description ?? "");
     const [pollType, setPollType] = useState<PollType>(round?.pollType ?? PollType.RankedChoice);
+    const [minFinalistsInput, setMinFinalistsInput] = useState(String(round?.minFinalists ?? finalistLimits.defaultCount));
+    const [maxFinalistsInput, setMaxFinalistsInput] = useState(String(round?.maxFinalists ?? finalistLimits.defaultCount));
     const [opensAt, setOpensAt] = useState(toLocalInputValue(round?.opensAt ?? null));
     const [closesAt, setClosesAt] = useState(toLocalInputValue(round?.closesAt ?? null));
     const [choiceA, setChoiceA] = useState<ChoiceDraft>(emptyChoice);
@@ -183,6 +187,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             setTitle(round?.title ?? "");
             setDescription(round?.description ?? "");
             setPollType(round?.pollType ?? PollType.RankedChoice);
+            setMinFinalistsInput(String(round?.minFinalists ?? finalistLimits.defaultCount));
+            setMaxFinalistsInput(String(round?.maxFinalists ?? finalistLimits.defaultCount));
             setOpensAt(toLocalInputValue(round?.opensAt ?? null));
             setClosesAt(toLocalInputValue(round?.closesAt ?? null));
             if (round === undefined) {
@@ -226,6 +232,10 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
     const canEditLockedFields = isDraft || hasAtLeast(user, Role.Admin);
     const canEditBinaryEntries = round === undefined || round.status !== RoundStatus.Finalized || hasAtLeast(user, Role.Admin);
     const scheduleProblem = validateRoundWindow(opens, closes, { isDraft: canEditLockedFields });
+    const parsedMinFinalists = Number(minFinalistsInput);
+    const parsedMaxFinalists = Number(maxFinalistsInput);
+    const limitsProblem =
+        pollType === PollType.RankedChoice && canEditLockedFields ? validateFinalistLimits(parsedMinFinalists, parsedMaxFinalists) : null;
 
     const binaryProblem =
         pollType === PollType.Binary
@@ -240,7 +250,11 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             : null;
 
     const problem =
-        problemOf(fieldRules.roundTitle, title) ?? problemOf(fieldRules.roundDescription, description) ?? scheduleProblem ?? binaryProblem;
+        problemOf(fieldRules.roundTitle, title) ??
+        problemOf(fieldRules.roundDescription, description) ??
+        scheduleProblem ??
+        limitsProblem ??
+        binaryProblem;
 
     const save = useMutation({
         mutationFn: async (): Promise<RoundDto> => {
@@ -288,6 +302,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                     title: title.trim(),
                     description: normalizedDescription,
                     pollType,
+                    ...(pollType === PollType.RankedChoice ? { minFinalists: parsedMinFinalists, maxFinalists: parsedMaxFinalists } : {}),
                     opensAt: opens,
                     closesAt: closes,
                     ...(binaryEntries ? { binaryEntries } : {})
@@ -300,6 +315,9 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                 opensAt: opens,
                 closesAt: closes,
                 ...(canEditLockedFields ? { pollType } : {}),
+                ...(pollType === PollType.RankedChoice && canEditLockedFields
+                    ? { minFinalists: parsedMinFinalists, maxFinalists: parsedMaxFinalists }
+                    : {}),
                 ...(binaryEntries && canEditBinaryEntries ? { binaryEntries } : {})
             };
             return platformApi.updateRound(round.id, input);
@@ -308,6 +326,7 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
             void queryClient.invalidateQueries({ queryKey: queryKeys.roundsAll });
             void queryClient.invalidateQueries({ queryKey: queryKeys.round(saved.id) });
             void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(saved.id) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.leaderboard(saved.id) });
             setOpen(false);
             if (round === undefined) {
                 toast.success("Round created.");
@@ -332,8 +351,8 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>{trigger}</DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-                <DialogHeader>
-                    <DialogTitle>{round === undefined ? "New round" : "Edit round"}</DialogTitle>
+                <DialogHeader className="pr-8">
+                    <DialogTitle className="pr-8">{round === undefined ? "New round" : "Edit round"}</DialogTitle>
                     <DialogDescription>
                         {round === undefined
                             ? "Starts as a draft."
@@ -423,6 +442,47 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                         </div>
                     </div>
                     {scheduleProblem !== null && <p className="text-destructive text-xs">{scheduleProblem}</p>}
+
+                    {pollType === PollType.RankedChoice && (
+                        <div className="space-y-3 rounded-lg border p-3.5 bg-muted/10">
+                            <div className="text-xs font-semibold text-foreground">Finalist limits</div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor={`${formId}-min-finalists`}>Minimum finalists</Label>
+                                    <Input
+                                        id={`${formId}-min-finalists`}
+                                        type="number"
+                                        min={finalistLimits.minimum}
+                                        max={finalistLimits.maximum}
+                                        value={minFinalistsInput}
+                                        disabled={!canEditLockedFields || save.isPending}
+                                        onChange={(event) => {
+                                            setMinFinalistsInput(event.target.value);
+                                        }}
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor={`${formId}-max-finalists`}>Maximum finalists</Label>
+                                    <Input
+                                        id={`${formId}-max-finalists`}
+                                        type="number"
+                                        min={finalistLimits.minimum}
+                                        max={finalistLimits.maximum}
+                                        value={maxFinalistsInput}
+                                        disabled={!canEditLockedFields || save.isPending}
+                                        onChange={(event) => {
+                                            setMaxFinalistsInput(event.target.value);
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                            <p className="text-muted-foreground text-xs">
+                                Ranked voting needs at least {finalistLimits.minimum} finalists for 3-2-1 ballots (default{" "}
+                                {finalistLimits.defaultCount} min / {finalistLimits.defaultCount} max).
+                            </p>
+                            {limitsProblem !== null && <p className="text-destructive text-xs">{limitsProblem}</p>}
+                        </div>
+                    )}
 
                     {pollType === PollType.Binary && (
                         <div className="space-y-4 pt-3 border-t">
@@ -646,7 +706,11 @@ function StartVotingDialog({
                 <DialogHeader className="pr-8">
                     <DialogTitle className="pr-8">Publish finalists &amp; start voting?</DialogTitle>
                     <DialogDescription>
-                        The 5 approved finalists for &quot;{round.title}&quot; will go live on the ballot immediately.
+                        {round.pollType === PollType.Binary
+                            ? `The 2 approved choices for "${round.title}" will go live on the ballot immediately.`
+                            : round.minFinalists === round.maxFinalists
+                              ? `The ${round.minFinalists} approved finalists for "${round.title}" will go live on the ballot immediately.`
+                              : `Your ${round.minFinalists}-${round.maxFinalists} approved finalists for "${round.title}" will go live on the ballot immediately.`}
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-2 py-1">
@@ -788,7 +852,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
             {round.status === RoundStatus.Open && round.pollType !== PollType.Binary && (
                 <ConfirmButton
                     title={`Close submissions and move "${round.title}" to Under Review?`}
-                    description="New pitches and contributor edits will lock so supervisors can review and select up to 5 finalists."
+                    description={`New pitches and contributor edits will lock so supervisors can review and select up to ${round.maxFinalists} finalists.`}
                     confirmLabel="Close & Review"
                     size={size}
                     variant={compact ? "outline" : "default"}
