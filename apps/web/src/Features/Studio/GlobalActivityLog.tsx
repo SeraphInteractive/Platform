@@ -55,6 +55,7 @@ function categoryOf(type: NotificationType): ActivityCategory {
         case NotificationType.RoundDeleted:
         case NotificationType.RoundStatusChanged:
         case NotificationType.RoundFinalized:
+        case NotificationType.RoundVotingRestarted:
         case NotificationType.EntrySubmitted:
         case NotificationType.EntryUpdated:
         case NotificationType.EntryDeleted:
@@ -223,6 +224,15 @@ function describeNotification(notification: PlatformNotification): ActivityPrese
                 tone: Tone.Neutral,
                 title: `Round finalized (${String(notification.totalBallots)} ballots)`,
                 detail: notification.round.title,
+                href: `/studio/rounds/${notification.round.id}` as Route
+            };
+
+        case NotificationType.RoundVotingRestarted:
+            return {
+                tag: "Restarted",
+                tone: Tone.Warning,
+                title: `${notification.actor.username} restarted voting`,
+                detail: notification.reason ? `${notification.round.title} - ${notification.reason}` : notification.round.title,
                 href: `/studio/rounds/${notification.round.id}` as Route
             };
 

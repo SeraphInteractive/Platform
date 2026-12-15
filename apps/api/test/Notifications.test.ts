@@ -248,7 +248,7 @@ describe("platform service integration", () => {
         await context.application.inject({
             method: "DELETE",
             url: `/api/v1/rounds/${tempRound.id}`,
-            headers: supervisor.headers
+            headers: admin.headers
         });
 
         await new Promise((resolve) => setTimeout(resolve, 10));

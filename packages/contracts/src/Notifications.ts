@@ -28,6 +28,7 @@ export enum NotificationType {
     RoundDeleted = "round.deleted",
     RoundStatusChanged = "round.status_changed",
     RoundFinalized = "round.finalized",
+    RoundVotingRestarted = "round.voting_restarted",
     EntrySubmitted = "entry.submitted",
     EntryUpdated = "entry.updated",
     EntryDeleted = "entry.deleted",
@@ -149,6 +150,11 @@ export const platformNotificationSchema = z.discriminatedUnion("type", [
             })
             .nullable(),
         actor: notificationPersonSchema
+    }),
+    notification(NotificationType.RoundVotingRestarted, {
+        round: roundReference,
+        actor: notificationPersonSchema,
+        reason: z.string().nullable()
     }),
     notification(NotificationType.EntrySubmitted, {
         round: roundReference,

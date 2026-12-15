@@ -228,9 +228,11 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
 
     const opens = fromLocalInputValue(opensAt);
     const closes = fromLocalInputValue(closesAt);
+    const isAdmin = hasAtLeast(user, Role.Admin);
     const isDraft = round === undefined || round.status === RoundStatus.Draft;
-    const canEditLockedFields = isDraft || hasAtLeast(user, Role.Admin);
-    const canEditBinaryEntries = round === undefined || round.status !== RoundStatus.Finalized || hasAtLeast(user, Role.Admin);
+    const canEditLockedFields = isDraft || isAdmin;
+    const canEditBinaryEntries =
+        round === undefined || (round.status !== RoundStatus.Voting && round.status !== RoundStatus.Finalized) || isAdmin;
     const scheduleProblem = validateRoundWindow(opens, closes, { isDraft: canEditLockedFields });
     const parsedMinFinalists = Number(minFinalistsInput);
     const parsedMaxFinalists = Number(maxFinalistsInput);
@@ -491,6 +493,13 @@ export function RoundFormDialog({ round, trigger }: RoundFormDialogProps): React
                                     Binary choices (required)
                                 </span>
                             </div>
+                            {round?.status === RoundStatus.Voting && (
+                                <p className="text-muted-foreground text-xs">
+                                    {isAdmin
+                                        ? "Voting is live: saving modified Choice A or Choice B options resets cast ballots to 0 and restarts voting on Discord."
+                                        : "Binary options lock once voting begins. Only an admin can override them."}
+                                </p>
+                            )}
 
                             <div className="space-y-3 rounded-lg border p-3.5 bg-muted/10">
                                 <div className="text-xs font-semibold text-foreground">Choice A</div>
@@ -629,7 +638,7 @@ export function RoundStatusSelect({ round }: { readonly round: RoundDto }): Reac
     }
 
     const allowedOptions: RoundStatus[] = isAdmin
-        ? [RoundStatus.Draft, RoundStatus.Open, RoundStatus.UnderReview, RoundStatus.Voting, RoundStatus.Finalized]
+        ? [RoundStatus.Draft, RoundStatus.Open, RoundStatus.UnderReview, RoundStatus.Voting]
         : round.pollType === PollType.Binary
           ? round.status === RoundStatus.Draft
               ? [RoundStatus.Draft, RoundStatus.Voting]
@@ -892,7 +901,7 @@ export function RoundActions({ round, compact = false }: { readonly round: Round
                     Finalize
                 </ConfirmButton>
             )}
-            {(round.status !== RoundStatus.Finalized || isAdmin) && (
+            {(round.status === RoundStatus.Draft || isAdmin) && (
                 <ConfirmButton
                     title={`Delete "${round.title}"?`}
                     description={

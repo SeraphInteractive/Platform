@@ -3,6 +3,7 @@
 import {
     EntryStatus,
     PollType,
+    Role,
     RoundStatus,
     type EntryDto,
     type RoundDto,
@@ -10,13 +11,16 @@ import {
     type UserDto,
     type UserModerationRecordDto
 } from "@platform/contracts";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, BadgeCheck, CheckCircle2, Mail, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
+import { describeError } from "@/Api/ApiClient";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
+import { ConfirmButton } from "@/Components/Common/ConfirmButton";
 import { CountdownTimer } from "@/Components/Common/CountdownTimer";
 import { MarkdownText } from "@/Components/Common/MarkdownText";
 import { PageHeader } from "@/Components/Common/PageHeader";
@@ -33,7 +37,7 @@ import { EntryCard } from "@/Features/Voting/EntryCard";
 import { EditEntryProposalDialog } from "@/Features/Voting/SubmitEntryDialog";
 import { useSession } from "@/Hooks/UseSession";
 import { formatDate, pollTypeLabels, specialtyLabel } from "@/Lib/Format";
-import { roleLabels } from "@/Lib/Roles";
+import { hasAtLeast, roleLabels } from "@/Lib/Roles";
 import { safeHttpUrl } from "@/Lib/SafeUrl";
 
 function Identity({ user }: { readonly user: UserDto }): ReactNode {
@@ -316,6 +320,9 @@ function TasksSection({ user }: { readonly user: UserDto }): ReactNode {
 }
 
 function UserEntriesSection(): ReactNode {
+    const { user } = useSession();
+    const queryClient = useQueryClient();
+    const isAdmin = hasAtLeast(user, Role.Admin);
     const myEntries = useQuery({
         queryKey: queryKeys.myEntries,
         queryFn: () => platformApi.myEntries()
@@ -323,6 +330,20 @@ function UserEntriesSection(): ReactNode {
     const rounds = useQuery({
         queryKey: queryKeys.rounds({ page: 1, perPage: 100 }),
         queryFn: () => platformApi.rounds({ page: 1, perPage: 100 })
+    });
+    const withdraw = useMutation({
+        mutationFn: ({ roundId, entryId }: { readonly roundId: string; readonly entryId: string }) =>
+            platformApi.deleteEntry(roundId, entryId),
+        onSuccess: (_data, variables) => {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.myEntries });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(variables.roundId) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.round(variables.roundId) });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.roundsAll });
+            toast.success("Entry withdrawn.");
+        },
+        onError: (error) => {
+            toast.error(describeError(error));
+        }
     });
 
     if (myEntries.isPending) {
@@ -339,12 +360,13 @@ function UserEntriesSection(): ReactNode {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {myEntries.data.map((entry: EntryDto) => {
                     const parentRound = roundMap.get(entry.roundId);
-                    const canEdit =
+                    const isOpenPending =
                         parentRound !== undefined &&
                         parentRound.pollType !== PollType.Binary &&
                         parentRound.status === RoundStatus.Open &&
                         entry.status === EntryStatus.PendingReview &&
                         !entry.isQuarantined;
+                    const canEdit = isOpenPending || (isAdmin && parentRound?.status !== RoundStatus.Finalized);
 
                     return (
                         <EntryCard
@@ -371,8 +393,24 @@ function UserEntriesSection(): ReactNode {
                             }
                             footerSlot={
                                 <div className="flex w-full items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         {canEdit && <EditEntryProposalDialog entry={entry} />}
+                                        {isOpenPending && (
+                                            <ConfirmButton
+                                                title={`Withdraw "${entry.title}"?`}
+                                                description="Your pending proposal will be removed from this round. You can still submit a new entry before submissions close."
+                                                confirmLabel="Withdraw"
+                                                destructive
+                                                size="xs"
+                                                variant="ghost"
+                                                disabled={withdraw.isPending}
+                                                onConfirm={() => {
+                                                    withdraw.mutate({ roundId: entry.roundId, entryId: entry.id });
+                                                }}
+                                            >
+                                                Withdraw
+                                            </ConfirmButton>
+                                        )}
                                         {parentRound !== undefined && (
                                             <Link
                                                 href={`/voting/${entry.roundId}` as Route}
