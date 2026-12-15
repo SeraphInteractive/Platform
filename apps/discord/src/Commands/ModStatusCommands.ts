@@ -9,11 +9,13 @@ import {
     type SendableChannels,
     SlashCommandBuilder
 } from "discord.js";
-import { Accent, message, notice, panel, plain } from "../Discord/Ui.js";
+import { Accent, asEdit, card, notice, plain, type V2Message } from "../Discord/Ui.js";
 import { isLeadership, studioRoles } from "../Services/StudioRoles.js";
 import { ChannelPurpose } from "../State/SettingsStore.js";
 import type { UserWarningRecord } from "../State/WarningStore.js";
 import { UserFacingError, type BotContext, type ComponentHandler, type SlashCommand } from "./Command.js";
+
+const defaultWebAppUrl = "https://dev-app.projectstairway.net";
 
 function isStaffMember(interaction: ChatInputCommandInteraction | ButtonInteraction): boolean {
     if (interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
@@ -65,12 +67,20 @@ export function formatModStatus(
         `**Apology Review:** ${apologyStr}`
     ];
 
-    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder().setCustomId(`mod_step_down:${userId}`).setLabel("Step Down Stage").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`mod_reset:${userId}`).setLabel("Reset Warnings").setStyle(ButtonStyle.Danger)
-    );
+    const stepDown = new ButtonBuilder().setCustomId(`mod_step_down:${userId}`).setLabel("Step Down Stage").setStyle(ButtonStyle.Primary);
+    const reset = new ButtonBuilder().setCustomId(`mod_reset:${userId}`).setLabel("Reset Warnings").setStyle(ButtonStyle.Danger);
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(stepDown, reset);
 
     return { text: lines.join("\n"), row };
+}
+
+function modStatusCard(text: string, row: ActionRowBuilder<ButtonBuilder>, webAppUrl?: string): V2Message {
+    const base = (webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
+    return card(Accent.Cyan, [text], {
+        ephemeral: true,
+        actions: row.components,
+        link: { label: "Manage People", url: `${base}/studio/people` }
+    });
 }
 
 export const modStatusCommand: SlashCommand = {
@@ -111,15 +121,11 @@ export const modStatusCommand: SlashCommand = {
             isBanned
         );
 
+        const payload = modStatusCard(text, row, context.configuration.webAppUrl);
         if (typeof interaction.editReply === "function") {
-            await interaction.editReply({
-                components: [panel(Accent.Info, text), row]
-            });
+            await interaction.editReply(asEdit(payload));
         } else {
-            await interaction.reply({
-                components: [panel(Accent.Info, text), row],
-                flags: MessageFlags.Ephemeral
-            });
+            await interaction.reply(payload);
         }
     }
 };
@@ -128,20 +134,20 @@ export const modStepDownButtonHandler: ComponentHandler = {
     prefix: "mod_step_down",
     async handle(interaction: ButtonInteraction, context: BotContext): Promise<void> {
         if (!isStaffMember(interaction)) {
-            await interaction.reply(notice("Only department supervisors and administrators can manage moderation stages.", Accent.Danger));
+            await interaction.reply(notice("Only department supervisors and administrators can manage moderation stages.", Accent.Crimson));
             return;
         }
 
         const targetUserId = interaction.customId.split(":")[1];
         if (targetUserId === undefined) {
-            await interaction.reply(notice("Invalid action payload.", Accent.Danger));
+            await interaction.reply(notice("Invalid action payload.", Accent.Crimson));
             return;
         }
 
         const guild = interaction.guild ?? (await interaction.client.guilds.fetch(context.configuration.guildId).catch(() => null));
 
         if (guild === null) {
-            await interaction.reply(notice("Server could not be reached.", Accent.Danger));
+            await interaction.reply(notice("Server could not be reached.", Accent.Crimson));
             return;
         }
 
@@ -162,16 +168,18 @@ export const modStepDownButtonHandler: ComponentHandler = {
         if (modChannelId !== undefined) {
             const ch = await interaction.client.channels.fetch(modChannelId).catch(() => null);
             if (ch !== null && ch.isSendable() && !ch.isDMBased()) {
+                const base = (context.configuration.webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
                 await (ch as SendableChannels).send(
-                    message(
-                        panel(
-                            Accent.Info,
-                            "**Moderation Stage Stepped Down**",
+                    card(
+                        Accent.Cyan,
+                        [
+                            "## Moderation Stage Stepped Down",
                             `**Staff Action:** <@${interaction.user.id}>\n` +
                                 `**Target Member:** <@${targetUserId}>\n` +
                                 `**New Stage:** Stage ${updated.offenceLevel}\n` +
                                 `**Stage Warnings:** Reset to 0`
-                        )
+                        ],
+                        { link: { label: "Manage People", url: `${base}/studio/people` } }
                     )
                 );
             }
@@ -186,14 +194,11 @@ export const modStepDownButtonHandler: ComponentHandler = {
             isBanned
         );
 
+        const payload = modStatusCard(text, row, context.configuration.webAppUrl);
         if (typeof interaction.editReply === "function") {
-            await interaction.editReply({
-                components: [panel(Accent.Info, text), row]
-            });
+            await interaction.editReply(asEdit(payload));
         } else {
-            await interaction.update({
-                components: [panel(Accent.Info, text), row]
-            });
+            await interaction.update(asEdit(payload));
         }
     }
 };
@@ -202,20 +207,20 @@ export const modResetButtonHandler: ComponentHandler = {
     prefix: "mod_reset",
     async handle(interaction: ButtonInteraction, context: BotContext): Promise<void> {
         if (!isStaffMember(interaction)) {
-            await interaction.reply(notice("Only department supervisors and administrators can reset warnings.", Accent.Danger));
+            await interaction.reply(notice("Only department supervisors and administrators can reset warnings.", Accent.Crimson));
             return;
         }
 
         const targetUserId = interaction.customId.split(":")[1];
         if (targetUserId === undefined) {
-            await interaction.reply(notice("Invalid action payload.", Accent.Danger));
+            await interaction.reply(notice("Invalid action payload.", Accent.Crimson));
             return;
         }
 
         const guild = interaction.guild ?? (await interaction.client.guilds.fetch(context.configuration.guildId).catch(() => null));
 
         if (guild === null) {
-            await interaction.reply(notice("Server could not be reached.", Accent.Danger));
+            await interaction.reply(notice("Server could not be reached.", Accent.Crimson));
             return;
         }
 
@@ -237,15 +242,17 @@ export const modResetButtonHandler: ComponentHandler = {
         if (modChannelId !== undefined) {
             const ch = await interaction.client.channels.fetch(modChannelId).catch(() => null);
             if (ch !== null && ch.isSendable() && !ch.isDMBased()) {
+                const base = (context.configuration.webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
                 await (ch as SendableChannels).send(
-                    message(
-                        panel(
-                            Accent.Success,
-                            "**Moderation State Reset**",
+                    card(
+                        Accent.Emerald,
+                        [
+                            "## Moderation State Reset",
                             `**Staff Action:** <@${interaction.user.id}>\n` +
                                 `**Target Member:** <@${targetUserId}>\n` +
                                 `**Result:** All infractions, warnings, and offences reset to 0.`
-                        )
+                        ],
+                        { link: { label: "Manage People", url: `${base}/studio/people` } }
                     )
                 );
             }
@@ -260,14 +267,11 @@ export const modResetButtonHandler: ComponentHandler = {
             isBanned
         );
 
+        const payload = modStatusCard(text, row, context.configuration.webAppUrl);
         if (typeof interaction.editReply === "function") {
-            await interaction.editReply({
-                components: [panel(Accent.Info, text), row]
-            });
+            await interaction.editReply(asEdit(payload));
         } else {
-            await interaction.update({
-                components: [panel(Accent.Info, text), row]
-            });
+            await interaction.update(asEdit(payload));
         }
     }
 };

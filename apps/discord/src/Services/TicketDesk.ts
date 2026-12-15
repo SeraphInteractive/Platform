@@ -35,7 +35,7 @@ import {
 } from "discord.js";
 import type { Logger } from "pino";
 import { PlatformApiError, type PlatformApiClient } from "../Api/PlatformApiClient.js";
-import { Accent, asEdit, plain, truncate, type V2Message } from "../Discord/Ui.js";
+import { Accent, asEdit, card, plain, truncate, type V2Message } from "../Discord/Ui.js";
 import {
     applicantNotice,
     fillTemplate,
@@ -80,10 +80,10 @@ const stageTitles: Readonly<Record<ApplicationStage, string>> = {
 };
 
 const stageAccents: Readonly<Record<ApplicationStage, Accent>> = {
-    [ApplicationStage.Submitted]: Accent.Info,
-    [ApplicationStage.Interview]: Accent.Info,
-    [ApplicationStage.Accepted]: Accent.Success,
-    [ApplicationStage.Rejected]: Accent.Danger
+    [ApplicationStage.Submitted]: Accent.Cyan,
+    [ApplicationStage.Interview]: Accent.Cyan,
+    [ApplicationStage.Accepted]: Accent.Emerald,
+    [ApplicationStage.Rejected]: Accent.Crimson
 };
 
 export function threadNameOf(ticket: Pick<TicketDto, "number" | "typeName" | "opener">): string {
@@ -274,7 +274,7 @@ export class TicketDesk {
         }
         const mentionStaff = placement.type.mentionStaff && placement.category.mentionStaff;
         const roles = mentionStaff ? effectiveStaffRoleIds(placement.category, placement.type) : [];
-        const posted = await channel.send(staffCard(ticket, roles));
+        const posted = await channel.send(staffCard(ticket, roles, this.webAppUrl));
         return this.api.bindTicket(ticket.id, { notificationChannelId: channel.id, notificationMessageId: posted.id });
     }
 
@@ -283,10 +283,11 @@ export class TicketDesk {
             ticket,
             TicketEventKind.Opened,
             threadEvent(
-                Accent.Info,
-                `**#${ticket.number} ${ticket.typeName} opened** by <@${ticket.opener.discordId}>`,
-                ticket.threadId === null ? null : `<#${ticket.threadId}>`,
-                null
+                Accent.Cyan,
+                `## Ticket #${ticket.number} Opened`,
+                `**${plain(ticket.typeName, 80)}** opened by <@${ticket.opener.discordId}>${ticket.threadId === null ? "" : ` in <#${ticket.threadId}>`}`,
+                null,
+                this.ticketUrl(ticket)
             )
         );
     }
@@ -298,7 +299,7 @@ export class TicketDesk {
         await this.dmOpener(
             ticket,
             applicantNotice(
-                Accent.Info,
+                Accent.Cyan,
                 "Application received",
                 `Thanks for applying for **${plain(ticket.typeName, 80)}**. Staff will review it in your ticket, and you will hear back there and here.`,
                 null,
@@ -339,7 +340,7 @@ export class TicketDesk {
                 await this.post(
                     thread,
                     threadEvent(
-                        Accent.Neutral,
+                        Accent.Slate,
                         `**${withdrawn ? "Closed by the member" : "Ticket closed"}** by ${actor}`,
                         null,
                         activity.note
@@ -349,10 +350,11 @@ export class TicketDesk {
                     ticket,
                     TicketEventKind.Closed,
                     threadEvent(
-                        Accent.Neutral,
-                        `**${heading} closed** by ${actor}`,
-                        `Opened by <@${ticket.opener.discordId}>`,
-                        activity.note
+                        Accent.Slate,
+                        `## Ticket #${ticket.number} Closed`,
+                        `**${plain(ticket.typeName, 80)}** closed by ${actor} · Opened by <@${ticket.opener.discordId}>`,
+                        activity.note,
+                        this.ticketUrl(ticket)
                     )
                 );
                 if (!withdrawn && ticket.threadId !== null) {
@@ -360,7 +362,7 @@ export class TicketDesk {
                     await this.dmOpener(
                         ticket,
                         applicantNotice(
-                            Accent.Neutral,
+                            Accent.Slate,
                             isApplication ? "Application closed" : "Ticket closed",
                             `Your ${isApplication ? "application" : "ticket"} for **${plain(ticket.typeName, 80)}** was closed by staff.`,
                             activity.note,
@@ -374,11 +376,11 @@ export class TicketDesk {
                 if (thread !== null) {
                     this.threads.set(thread.id, ticket.id);
                 }
-                await this.post(thread, threadEvent(Accent.Info, `**Ticket reopened** by ${actor}`, null, activity.note));
+                await this.post(thread, threadEvent(Accent.Cyan, `**Ticket reopened** by ${actor}`, null, activity.note));
                 await this.log(
                     ticket,
                     TicketEventKind.Reopened,
-                    threadEvent(Accent.Info, `**${heading} reopened** by ${actor}`, null, activity.note)
+                    threadEvent(Accent.Cyan, `## ${heading} Reopened`, `Reopened by ${actor}`, activity.note, this.ticketUrl(ticket))
                 );
                 break;
             case TicketEventKind.Assigned: {
@@ -390,7 +392,7 @@ export class TicketDesk {
                           ? `**Claimed** by ${actor}`
                           : `**Assigned to <@${target.discordId ?? ""}>** by ${actor}`;
                 await this.post(thread, threadEvent(null, line, null, null));
-                await this.log(ticket, TicketEventKind.Assigned, threadEvent(null, `**${heading}:** ${line}`, null, null));
+                await this.log(ticket, TicketEventKind.Assigned, threadEvent(null, `**${heading}**`, line, null, this.ticketUrl(ticket)));
                 break;
             }
             case TicketEventKind.MemberAdded: {
@@ -402,7 +404,11 @@ export class TicketDesk {
                 }
                 const line = `<@${memberId ?? ""}> **was added** by ${actor}`;
                 await this.post(thread, threadEvent(null, line, null, null));
-                await this.log(ticket, TicketEventKind.MemberAdded, threadEvent(null, `**${heading}:** ${line}`, null, null));
+                await this.log(
+                    ticket,
+                    TicketEventKind.MemberAdded,
+                    threadEvent(null, `**${heading}**`, line, null, this.ticketUrl(ticket))
+                );
                 break;
             }
             case TicketEventKind.Reply:
@@ -570,7 +576,8 @@ export class TicketDesk {
                 stageAccents[stage],
                 `**#${ticket.number} ${ticket.typeName}: ${stageTitles[stage].toLowerCase()}** by ${actor}`,
                 `Applicant <@${ticket.opener.discordId}>`,
-                activity.note
+                activity.note,
+                this.ticketUrl(ticket)
             )
         );
     }
@@ -672,10 +679,16 @@ export class TicketDesk {
             attachments: [...message.attachments.values()].map((attachment) => attachment.url)
         }));
         const file = new AttachmentBuilder(Buffer.from(transcriptText(ticket, lines), "utf8"), { name: `ticket-${ticket.number}.txt` });
+        const transcriptPayload = card(
+            Accent.Slate,
+            ["## Ticket Transcript", `[#${ticket.number} - ${plain(ticket.typeName, 80)}](${this.ticketUrl(ticket)})`],
+            { link: { label: "Open Ticket", url: this.ticketUrl(ticket) } }
+        );
         await channel
             .send({
-                content: `Transcript for ticket #${ticket.number} | ${this.ticketUrl(ticket)}`,
-                files: [file],
+                flags: transcriptPayload.flags,
+                components: transcriptPayload.components,
+                files: [...(transcriptPayload.files ?? []), file],
                 allowedMentions: { parse: [] }
             })
             .catch((error: unknown) => {
@@ -703,10 +716,17 @@ export class TicketDesk {
             return;
         }
         const { category, type } = await this.placementOf(ticket);
-        const card = staffCard(ticket, category === null ? [] : effectiveStaffRoleIds(category, type));
-        await posted.edit({ components: card.components, flags: card.flags, allowedMentions: { parse: [] } }).catch((error: unknown) => {
-            this.logger.warn({ err: error, ticket: ticket.id }, "failed to update a ticket staff card");
-        });
+        const staffPayload = staffCard(ticket, category === null ? [] : effectiveStaffRoleIds(category, type), this.webAppUrl);
+        await posted
+            .edit({
+                components: staffPayload.components,
+                flags: staffPayload.flags,
+                allowedMentions: { parse: [] },
+                ...(staffPayload.files && staffPayload.files.length > 0 ? { files: [...staffPayload.files] } : {})
+            })
+            .catch((error: unknown) => {
+                this.logger.warn({ err: error, ticket: ticket.id }, "failed to update a ticket staff card");
+            });
     }
 
     private async dmOpener(ticket: TicketDto, payload: V2Message): Promise<void> {

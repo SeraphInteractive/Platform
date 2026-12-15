@@ -1,4 +1,5 @@
 import {
+    DocumentSlug,
     EntryStatus,
     NotificationType,
     PollType,
@@ -9,11 +10,27 @@ import {
     roleLabel,
     specialtyLabel,
     type NotificationOf,
-    type PlatformNotification
+    type PlatformNotification,
+    type RoundReference,
+    type ShotReference
 } from "@platform/contracts";
 import type { MediaGalleryBuilder } from "discord.js";
 import { ChannelPurpose } from "../State/SettingsStore.js";
-import { Accent, capitalize, image, message, panel, person, plain, quote, richQuote, when, type V2Message } from "../Discord/Ui.js";
+import {
+    Accent,
+    capitalize,
+    card,
+    humanize,
+    image,
+    person,
+    plain,
+    quote,
+    richQuote,
+    when,
+    type CardBlock,
+    type CardLink,
+    type V2Message
+} from "../Discord/Ui.js";
 
 export interface RenderedNotification {
     readonly purpose: ChannelPurpose;
@@ -26,87 +43,296 @@ export interface NotificationContext {
     readonly webAppUrl?: string;
 }
 
-function taskLink(code: string, webAppUrl?: string): string {
-    const base = webAppUrl ?? "https://dev-app.projectstairway.net";
-    return `[${plain(code)}](${base}/grabbox/${encodeURIComponent(code)})`;
+const defaultWebAppUrl = "https://dev-app.projectstairway.net";
+
+function baseUrl(webAppUrl?: string): string {
+    return (webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
 }
 
-type Line = string | MediaGalleryBuilder | null;
+export function roundPublicUrl(roundId: string, webAppUrl?: string): string {
+    return `${baseUrl(webAppUrl)}/voting/${encodeURIComponent(roundId)}`;
+}
 
-// consecutive text lines share one text display; media galleries sit between them
-function post(purpose: ChannelPurpose, accent: Accent | null, ...lines: readonly Line[]): RenderedNotification {
-    const blocks: (string | MediaGalleryBuilder)[] = [];
-    for (const line of lines) {
-        const previous = blocks.at(-1);
-        if (line === null) {
-            continue;
-        }
-        if (typeof line === "string" && typeof previous === "string") {
-            blocks[blocks.length - 1] = `${previous}
-${line}`;
-        } else {
-            blocks.push(line);
-        }
-    }
-    return { purpose, message: message(panel(accent, ...blocks)) };
+export function roundStudioUrl(roundId: string, webAppUrl?: string): string {
+    return `${baseUrl(webAppUrl)}/studio/rounds/${encodeURIComponent(roundId)}`;
+}
+
+export function taskPublicUrl(code: string, webAppUrl?: string): string {
+    return `${baseUrl(webAppUrl)}/grabbox/${encodeURIComponent(code)}`;
+}
+
+function roundLink(round: Pick<RoundReference, "id" | "title">, webAppUrl?: string): string {
+    return `[${plain(round.title, 120)}](${roundPublicUrl(round.id, webAppUrl)})`;
+}
+
+function taskLink(code: string, webAppUrl?: string): string {
+    return `[${plain(code, 50)}](${taskPublicUrl(code, webAppUrl)})`;
+}
+
+function notifyCard(
+    purpose: ChannelPurpose,
+    accent: Accent,
+    blocks: readonly CardBlock[],
+    link?: CardLink,
+    banner: "compact" | "wordmark" = "compact"
+): RenderedNotification {
+    return { purpose, message: card(accent, blocks, { link, banner }) };
+}
+
+function announcementCard(accent: Accent, blocks: readonly CardBlock[], link: CardLink): RenderedNotification {
+    return notifyCard(ChannelPurpose.Announcements, accent, blocks, link, "wordmark");
 }
 
 function preview(url: string | null | undefined, title: string): MediaGalleryBuilder | null {
     return url === null || url === undefined || !/\.(png|jpe?g|gif|webp|mp4|webm|mov)$/iu.test(url) ? null : image(url, title);
 }
 
-function reason(value: string | null): string | null {
+function reasonLine(value: string | null): string | null {
     return value === null || value.trim().length === 0 ? null : `-# Reason: ${plain(value, 300)}`;
 }
 
-function describeBallot(notification: NotificationOf<NotificationType.BallotSubmitted>, context: NotificationContext): string {
-    const action = notification.isChange ? "updated their ballot." : "cast a ballot.";
-    return `${person(notification.voter, context.isMember)} ${action}`;
+function pollLabel(pollType: PollType): string {
+    return pollType === PollType.Binary ? "Binary" : "Ranked choice";
 }
 
 function describeRaid(notification: NotificationOf<NotificationType.RaidAlert>): string {
     const reasons: string[] = [];
     if (notification.flags.includes(RaidFlag.AnomalousVelocityBurst)) {
-        reasons.push(`votes are coming in ${notification.velocityZScore.toFixed(1)}σ above the past hour`);
+        reasons.push(`votes arrived ${notification.velocityZScore.toFixed(1)}σ above the past hour`);
     }
     if (notification.flags.includes(RaidFlag.UnnaturalRank1HyperSkew) || notification.flags.includes(RaidFlag.CollapsedRankEntropy)) {
-        reasons.push("nearly every ballot ranks it first");
+        reasons.push("nearly all ballots rank it first");
     }
-    const because = reasons.length === 0 ? "Its voting pattern looks unusual." : `Flagged because ${reasons.join(" and ")}.`;
-    return notification.quarantined ? `${because} It is off the ballot until someone reinstates it.` : because;
+    const summary = reasons.length === 0 ? "Unusual voting pattern detected." : `Flagged because ${reasons.join(" and ")}.`;
+    return notification.quarantined ? `${summary} Off the ballot until reinstated by an admin.` : summary;
 }
 
 function describeSchedule(opensAt: string | null, closesAt: string | null): string {
     const parts = [opensAt === null ? null : `opens ${when(opensAt)}`, closesAt === null ? null : `closes ${when(closesAt)}`].filter(
         (part): part is string => part !== null
     );
-    return parts.length === 0 ? "not scheduled yet" : parts.join(", ");
+    return parts.length === 0 ? "unscheduled" : parts.join(" · ");
 }
 
 const statusVerbs: Readonly<Record<RoundStatus, string>> = {
     [RoundStatus.Draft]: "moved to draft",
-    [RoundStatus.Open]: "is open for submissions",
-    [RoundStatus.UnderReview]: "closed submissions and is under review",
-    [RoundStatus.Voting]: "is open for voting",
+    [RoundStatus.Open]: "opened for submissions",
+    [RoundStatus.UnderReview]: "closed submissions and entered review",
+    [RoundStatus.Voting]: "opened for voting",
     [RoundStatus.Finalized]: "was finalized"
 };
 
-const entryStatusHeadlines: Readonly<Record<EntryStatus, { title: string; accent: Accent | null }>> = {
-    [EntryStatus.Approved]: { title: "Entry approved", accent: Accent.Success },
-    [EntryStatus.Rejected]: { title: "Entry rejected", accent: Accent.Danger },
-    [EntryStatus.Flagged]: { title: "Entry flagged", accent: Accent.Warning },
-    [EntryStatus.PendingReview]: { title: "Entry sent back to review", accent: null }
+const roundStatusAccents: Readonly<Record<RoundStatus, Accent>> = {
+    [RoundStatus.Draft]: Accent.Slate,
+    [RoundStatus.Open]: Accent.Emerald,
+    [RoundStatus.UnderReview]: Accent.Amber,
+    [RoundStatus.Voting]: Accent.Emerald,
+    [RoundStatus.Finalized]: Accent.Violet
+};
+
+const entryStatusHeadlines: Readonly<Record<EntryStatus, { readonly title: string; readonly accent: Accent }>> = {
+    [EntryStatus.Approved]: { title: "Entry Approved", accent: Accent.Emerald },
+    [EntryStatus.Rejected]: { title: "Entry Rejected", accent: Accent.Crimson },
+    [EntryStatus.Flagged]: { title: "Entry Flagged", accent: Accent.Amber },
+    [EntryStatus.PendingReview]: { title: "Entry Sent Back to Review", accent: Accent.Slate }
 };
 
 export function describeWinner(notification: NotificationOf<NotificationType.RoundFinalized>): string {
     const winner = notification.winner;
     if (winner === null) {
-        return "Voting ended without an eligible entry.";
+        return "Voting closed without an eligible finalist.";
     }
     if (notification.round.pollType === PollType.Binary) {
-        return `**${plain(winner.title, 120)}** wins with ${winner.voteSharePercentage.toFixed(1)}% of the vote.`;
+        return `Winner: **${plain(winner.title, 120)}** (${winner.voteSharePercentage.toFixed(1)}% of votes)`;
     }
-    return `**${plain(winner.title, 120)}** wins with ${(winner.regularizedTotalScore ?? winner.rawScore).toFixed(1)} points.`;
+    return `Winner: **${plain(winner.title, 120)}** (${(winner.regularizedTotalScore ?? winner.rawScore).toFixed(1)} pts)`;
+}
+
+function renderTaskNotification(
+    purpose: ChannelPurpose,
+    notification:
+        | NotificationOf<NotificationType.ShotCreated>
+        | NotificationOf<NotificationType.ShotUpdated>
+        | NotificationOf<NotificationType.ShotDeleted>
+        | NotificationOf<NotificationType.ShotClaimed>
+        | NotificationOf<NotificationType.ShotReleased>
+        | NotificationOf<NotificationType.ShotExpired>
+        | NotificationOf<NotificationType.SubmissionCreated>
+        | NotificationOf<NotificationType.SubmissionReviewed>,
+    webAppUrl?: string,
+    isMember?: (discordId: string) => boolean
+): RenderedNotification {
+    const base = baseUrl(webAppUrl);
+    const scope = (shot: ShotReference): string => (shot.sceneNumber === null ? "Entity Task" : `Scene ${shot.sceneNumber}`);
+
+    switch (notification.type) {
+        case NotificationType.ShotCreated:
+            return notifyCard(
+                purpose,
+                Accent.Cyan,
+                [
+                    "## Task Created",
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `-# ${capitalize(notification.shot.difficulty)} · ${scope(notification.shot)}`
+                ],
+                { label: "Open Task", url: taskPublicUrl(notification.shot.code, base) }
+            );
+        case NotificationType.ShotUpdated:
+            return notifyCard(
+                purpose,
+                Accent.Cyan,
+                [
+                    "## Task Updated",
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `-# ${capitalize(notification.shot.difficulty)} · ${scope(notification.shot)}`
+                ],
+                { label: "Open Task", url: taskPublicUrl(notification.shot.code, base) }
+            );
+        case NotificationType.ShotDeleted:
+            return notifyCard(
+                purpose,
+                Accent.Amber,
+                [
+                    "## Task Deleted",
+                    `**${plain(notification.shot.code, 50)}** - ${plain(notification.shot.title, 120)}`,
+                    `-# ${scope(notification.shot)}`
+                ],
+                { label: "Open Grab-Box", url: `${base}/grabbox` }
+            );
+        case NotificationType.ShotClaimed:
+            return notifyCard(
+                purpose,
+                Accent.Cyan,
+                [
+                    "## Task Claimed",
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `Claimed by ${person(notification.claimant, isMember)} · Due ${when(notification.deadlineAt, "f")} (${when(notification.deadlineAt)})`
+                ],
+                { label: "Open Task", url: taskPublicUrl(notification.shot.code, base) }
+            );
+        case NotificationType.ShotReleased:
+            return notifyCard(
+                purpose,
+                Accent.Amber,
+                [
+                    "## Task Released",
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `Released by ${person(notification.actor, isMember)} · Task open in pool`,
+                    notification.reason === null ? null : richQuote(notification.reason, 400)
+                ],
+                { label: "Open Task", url: taskPublicUrl(notification.shot.code, base) }
+            );
+        case NotificationType.ShotExpired: {
+            const holder =
+                notification.claimant === null ? "Claim expired." : `Claim by ${person(notification.claimant, isMember)} expired.`;
+            return notifyCard(
+                purpose,
+                Accent.Crimson,
+                [
+                    "## Task Claim Expired",
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `${holder} Task returned to pool.`
+                ],
+                { label: "Open Task", url: taskPublicUrl(notification.shot.code, base) }
+            );
+        }
+        case NotificationType.SubmissionCreated:
+            return notifyCard(
+                purpose,
+                Accent.Cyan,
+                [
+                    `## Deliverable Submitted (v${notification.version})`,
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `Submitted by ${person(notification.contributor, isMember)}`,
+                    notification.notes === null ? null : richQuote(notification.notes, 400)
+                ],
+                { label: "Open Reviews", url: `${base}/studio/reviews` }
+            );
+        case NotificationType.SubmissionReviewed: {
+            const approved = notification.decision === ReviewDecision.Approved;
+            return notifyCard(
+                purpose,
+                approved ? Accent.Emerald : Accent.Amber,
+                [
+                    `## ${approved ? "Deliverable Approved" : "Changes Requested"} (v${notification.version})`,
+                    `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}**`,
+                    `Reviewer: ${person(notification.reviewer, isMember)} · Contributor: ${person(notification.contributor, isMember)}`,
+                    notification.notes === null ? null : richQuote(notification.notes, 400)
+                ],
+                { label: "Open Reviews", url: `${base}/studio/reviews` }
+            );
+        }
+    }
+}
+
+export function renderDepartmentLog(
+    notification:
+        | NotificationOf<NotificationType.ShotCreated>
+        | NotificationOf<NotificationType.ShotClaimed>
+        | NotificationOf<NotificationType.ShotReleased>
+        | NotificationOf<NotificationType.ShotExpired>
+        | NotificationOf<NotificationType.SubmissionCreated>
+        | NotificationOf<NotificationType.SubmissionReviewed>,
+    webAppUrl?: string
+): V2Message {
+    return renderTaskNotification(ChannelPurpose.TaskLogs, notification, webAppUrl).message;
+}
+
+export function entryApprovedDm(round: RoundReference, entryTitle: string, webAppUrl?: string): V2Message {
+    const base = baseUrl(webAppUrl);
+    return card(
+        Accent.Emerald,
+        ["## Entry Approved", `**${plain(entryTitle, 120)}** in ${roundLink(round, base)} was approved as a finalist.`],
+        { link: { label: "View Round", url: roundPublicUrl(round.id, base) } }
+    );
+}
+
+export function submissionReviewedDm(notification: NotificationOf<NotificationType.SubmissionReviewed>, webAppUrl?: string): V2Message {
+    const base = baseUrl(webAppUrl);
+    const approved = notification.decision === ReviewDecision.Approved;
+    return card(
+        approved ? Accent.Emerald : Accent.Amber,
+        [
+            `## ${approved ? "Deliverable Approved" : "Changes Requested"}`,
+            `${taskLink(notification.shot.code, base)} - **${plain(notification.shot.title, 120)}** (v${notification.version})`,
+            `Reviewed by ${person(notification.reviewer, false)}`,
+            notification.notes === null ? null : richQuote(notification.notes, 600),
+            approved ? null : "-# Upload a revised pass on Grab-Box when ready."
+        ],
+        { link: { label: "Open Task", url: taskPublicUrl(notification.shot.code, base) } }
+    );
+}
+
+export function roleOverrideBlockedCard(
+    memberDiscordId: string,
+    actorDiscordId: string | null,
+    summary: string,
+    webAppUrl?: string
+): V2Message {
+    const base = baseUrl(webAppUrl);
+    return card(
+        Accent.Amber,
+        [
+            "## Platform-Only Role Policy",
+            `Manual Discord role changes for <@${memberDiscordId}> were reverted.`,
+            summary,
+            actorDiscordId === null ? null : `-# Attempted by <@${actorDiscordId}> · Grant and revoke studio roles only on /people.`
+        ],
+        { link: { label: "Open People", url: `${base}/studio/people` } }
+    );
+}
+
+export function roleOverrideBlockedDm(memberDiscordId: string, webAppUrl?: string): V2Message {
+    const base = baseUrl(webAppUrl);
+    return card(
+        Accent.Amber,
+        [
+            "## Manage Roles on the Platform",
+            `Your Discord role change to <@${memberDiscordId}> was automatically reverted.`,
+            "Studio and contributor roles must be granted strictly from `/studio/people` so platform permissions and records stay synced."
+        ],
+        { link: { label: "Open People", url: `${base}/studio/people` } }
+    );
 }
 
 export function renderNotification(notification: PlatformNotification, context: NotificationContext): RenderedNotification[] {
@@ -116,36 +342,57 @@ export function renderNotification(notification: PlatformNotification, context: 
     const taskLogs = ChannelPurpose.TaskLogs;
     const systemLogs = ChannelPurpose.SystemLogs;
     const isMember = context.isMember;
+    const base = baseUrl(context.webAppUrl);
+
     switch (notification.type) {
         case NotificationType.BallotSubmitted:
-            return [post(votingLogs, null, `**Vote in ${plain(notification.round.title)}**`, describeBallot(notification, context))];
+            return [
+                notifyCard(
+                    votingLogs,
+                    Accent.Slate,
+                    [
+                        `## ${notification.isChange ? "Ballot Updated" : "Ballot Cast"}`,
+                        `${person(notification.voter, isMember)} ${notification.isChange ? "updated their vote" : "voted"} in ${roundLink(notification.round, base)}.`
+                    ],
+                    { label: "Open Round", url: roundStudioUrl(notification.round.id, base) }
+                )
+            ];
         case NotificationType.BallotBlocked:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Danger,
-                    `**Blocked vote in ${plain(notification.round.title)}**`,
-                    `${person(notification.voter, isMember)} is banned from voting.`,
-                    reason(notification.reason)
+                    Accent.Crimson,
+                    [
+                        "## Ballot Blocked",
+                        `${person(notification.voter, isMember)} tried to vote in ${roundLink(notification.round, base)} while banned.`,
+                        reasonLine(notification.reason)
+                    ],
+                    { label: "Open Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.UserBlacklisted:
             return [
-                post(
+                notifyCard(
                     userLogs,
-                    Accent.Danger,
-                    "**Banned from voting**",
-                    `${person(notification.user, isMember)}, by ${person(notification.actor, isMember)}`,
-                    reason(notification.reason)
+                    Accent.Crimson,
+                    [
+                        "## Voting Ban Issued",
+                        `${person(notification.user, isMember)} banned by ${person(notification.actor, isMember)}`,
+                        reasonLine(notification.reason)
+                    ],
+                    { label: "Manage People", url: `${base}/studio/people` }
                 )
             ];
         case NotificationType.UserReinstated:
             return [
-                post(
+                notifyCard(
                     userLogs,
-                    Accent.Success,
-                    "**Voting ban lifted**",
-                    `${person(notification.user, isMember)}, by ${person(notification.actor, isMember)}`
+                    Accent.Emerald,
+                    [
+                        "## Voting Ban Lifted",
+                        `${person(notification.user, isMember)} reinstated by ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Manage People", url: `${base}/studio/people` }
                 )
             ];
         case NotificationType.UserRoleChanged: {
@@ -157,95 +404,137 @@ export function renderNotification(notification: PlatformNotification, context: 
 
             if (prev !== undefined && rankOfRole(notification.role) < rankOfRole(prev)) {
                 return [
-                    post(
+                    notifyCard(
                         userLogs,
-                        Accent.Warning,
-                        "**User Demoted**",
-                        `${userText} was demoted from **${roleLabel(prev)}** to **${role}**, by ${actorText}`
+                        Accent.Amber,
+                        ["## Role Demoted", `${userText}: **${roleLabel(prev)}** -> **${role}**`, `-# By ${actorText}`],
+                        { label: "Manage People", url: `${base}/studio/people` }
                     )
                 ];
             }
 
             if (prev !== undefined && rankOfRole(notification.role) > rankOfRole(prev)) {
                 return [
-                    post(
+                    notifyCard(
                         userLogs,
-                        Accent.Success,
-                        "**User Promoted**",
-                        `${userText} was promoted from **${roleLabel(prev)}** to **${role}**${specialties}, by ${actorText}`
+                        Accent.Emerald,
+                        ["## Role Promoted", `${userText}: **${roleLabel(prev)}** -> **${role}**${specialties}`, `-# By ${actorText}`],
+                        { label: "Manage People", url: `${base}/studio/people` }
                     )
                 ];
             }
 
-            return [post(userLogs, Accent.Info, "**User Role Updated**", `${userText} is now **${role}**${specialties}, by ${actorText}`)];
+            return [
+                notifyCard(userLogs, Accent.Cyan, ["## Role Updated", `${userText}: **${role}**${specialties}`, `-# By ${actorText}`], {
+                    label: "Manage People",
+                    url: `${base}/studio/people`
+                })
+            ];
         }
-        case NotificationType.ContributorPromoted:
-            return [post(userLogs, Accent.Success, `${person(notification.user, isMember)} is now a senior contributor.`)];
+        case NotificationType.ContributorPromoted: {
+            const specialties = notification.specialties.length > 0 ? ` (${notification.specialties.map(specialtyLabel).join(", ")})` : "";
+            return [
+                notifyCard(
+                    userLogs,
+                    Accent.Emerald,
+                    [
+                        "## Promoted to Senior Contributor",
+                        `${person(notification.user, isMember)}${specialties}`,
+                        `-# By ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Manage People", url: `${base}/studio/people` }
+                )
+            ];
+        }
         case NotificationType.RaidAlert:
             return [
-                post(
+                notifyCard(
                     securityAlerts,
-                    notification.quarantined ? Accent.Danger : Accent.Warning,
-                    `**${notification.quarantined ? "Quarantined" : "Unusual voting on"} ${plain(notification.entry.title)}**`,
-                    `In ${plain(notification.round.title)}. ${describeRaid(notification)}`
+                    notification.quarantined ? Accent.Crimson : Accent.Amber,
+                    [
+                        `## ${notification.quarantined ? "Entry Auto-Quarantined" : "Unusual Voting Activity"}`,
+                        `**${plain(notification.entry.title, 120)}** in ${roundLink(notification.round, base)}`,
+                        describeRaid(notification)
+                    ],
+                    { label: "Inspect Integrity", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.RoundCreated:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Info,
-                    `**New round: ${plain(notification.round.title)}**`,
-                    `${notification.round.pollType === PollType.Binary ? "Binary" : "Ranked choice"}, ${describeSchedule(notification.opensAt, notification.closesAt)}`,
-                    `-# Created by ${person(notification.actor, isMember)}`
+                    Accent.Cyan,
+                    [
+                        "## Round Created",
+                        `${roundLink(notification.round, base)} - ${pollLabel(notification.round.pollType)}`,
+                        `-# ${describeSchedule(notification.opensAt, notification.closesAt)} | By ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Open Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.RoundUpdated:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Info,
-                    `**Round updated: ${plain(notification.round.title)}**`,
-                    `${notification.round.pollType === PollType.Binary ? "Binary" : "Ranked choice"}, ${describeSchedule(notification.opensAt, notification.closesAt)}`,
-                    `-# Updated by ${person(notification.actor, isMember)}`
+                    Accent.Cyan,
+                    [
+                        "## Round Updated",
+                        `${roundLink(notification.round, base)} - ${pollLabel(notification.round.pollType)}`,
+                        `-# ${describeSchedule(notification.opensAt, notification.closesAt)} | By ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Open Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.RoundDeleted:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Warning,
-                    `**Round deleted: ${plain(notification.round.title)}**`,
-                    `-# Deleted by ${person(notification.actor, isMember)}`
+                    Accent.Amber,
+                    [
+                        "## Round Deleted",
+                        `**${plain(notification.round.title, 120)}**`,
+                        `-# Deleted by ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "All Rounds", url: `${base}/studio/rounds` }
                 )
             ];
         case NotificationType.RoundStatusChanged: {
             const posts: RenderedNotification[] = [
-                post(
+                notifyCard(
                     votingLogs,
-                    notification.to === RoundStatus.Voting || notification.to === RoundStatus.Open ? Accent.Success : null,
-                    `**${plain(notification.round.title)} ${statusVerbs[notification.to]}**`,
-                    `-# By ${person(notification.actor, isMember)}`
+                    roundStatusAccents[notification.to],
+                    [
+                        "## Round Status Updated",
+                        `${roundLink(notification.round, base)} ${statusVerbs[notification.to]}.`,
+                        `-# By ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Manage Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
             if (notification.to === RoundStatus.Voting) {
                 posts.push(
-                    post(
-                        ChannelPurpose.Announcements,
-                        Accent.Success,
-                        `## Voting is now open for ${plain(notification.round.title)}!`,
-                        `Cast your vote on the platform: ${notification.round.pollType === PollType.Binary ? "Binary vote" : "Ranked choice vote"}.`,
-                        `-# Opened by ${person(notification.actor, isMember)}`
+                    announcementCard(
+                        Accent.Emerald,
+                        [
+                            `# Voting Open: ${roundLink(notification.round, base)}`,
+                            notification.round.pollType === PollType.Binary
+                                ? "Choose between the two options on the platform."
+                                : "Rank your top 3 finalists on the platform.",
+                            `-# Opened by ${person(notification.actor, isMember)}`
+                        ],
+                        { label: "Vote Now", url: roundPublicUrl(notification.round.id, base) }
                     )
                 );
             } else if (notification.to === RoundStatus.Open) {
                 posts.push(
-                    post(
-                        ChannelPurpose.Announcements,
-                        Accent.Success,
-                        `## Submissions are now open for ${plain(notification.round.title)}!`,
-                        `Submit your entries on the platform before voting begins.`,
-                        `-# Opened by ${person(notification.actor, isMember)}`
+                    announcementCard(
+                        Accent.Emerald,
+                        [
+                            `# Submissions Open: ${roundLink(notification.round, base)}`,
+                            "Pitch your entry on the platform before review begins.",
+                            `-# Opened by ${person(notification.actor, isMember)}`
+                        ],
+                        { label: "Submit Entry", url: roundPublicUrl(notification.round.id, base) }
                     )
                 );
             }
@@ -253,185 +542,118 @@ export function renderNotification(notification: PlatformNotification, context: 
         }
         case NotificationType.RoundFinalized:
             return [
-                post(
-                    ChannelPurpose.Announcements,
-                    Accent.Info,
-                    `## ${plain(notification.round.title)}`,
-                    describeWinner(notification),
-                    `-# ${notification.totalBallots.toLocaleString("en-US")} ${notification.totalBallots === 1 ? "ballot" : "ballots"} counted`,
-                    preview(notification.winner?.mediaUrl, notification.winner?.title ?? notification.round.title)
+                announcementCard(
+                    Accent.Violet,
+                    [
+                        `# Results Certified: ${roundLink(notification.round, base)}`,
+                        describeWinner(notification),
+                        `-# ${notification.totalBallots.toLocaleString("en-US")} ${notification.totalBallots === 1 ? "ballot" : "ballots"} counted`,
+                        preview(notification.winner?.mediaUrl, notification.winner?.title ?? notification.round.title)
+                    ],
+                    { label: "View Results", url: roundPublicUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.EntrySubmitted:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    null,
-                    `**New entry in ${plain(notification.round.title)}**`,
-                    `${plain(notification.entry.title)} by ${person(notification.author, isMember)}`,
-                    notification.status === EntryStatus.PendingReview ? "-# Waiting for review" : "-# Approved automatically",
-                    preview(notification.entry.mediaUrl, notification.entry.title)
+                    Accent.Cyan,
+                    [
+                        "## Entry Submitted",
+                        `**${plain(notification.entry.title, 120)}** in ${roundLink(notification.round, base)}`,
+                        `-# By ${person(notification.author, isMember)} | ${notification.status === EntryStatus.PendingReview ? "Pending review" : "Approved"}`,
+                        preview(notification.entry.mediaUrl, notification.entry.title)
+                    ],
+                    { label: "Open Reviews", url: `${base}/studio/reviews` }
                 )
             ];
         case NotificationType.EntryUpdated:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Info,
-                    `**Entry updated in ${plain(notification.round.title)}**`,
-                    plain(notification.entry.title),
-                    `-# Updated by ${person(notification.actor, isMember)}`,
-                    preview(notification.entry.mediaUrl, notification.entry.title)
+                    Accent.Cyan,
+                    [
+                        "## Entry Updated",
+                        `**${plain(notification.entry.title, 120)}** in ${roundLink(notification.round, base)}`,
+                        `-# Updated by ${person(notification.actor, isMember)}`,
+                        preview(notification.entry.mediaUrl, notification.entry.title)
+                    ],
+                    { label: "Inspect Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.EntryDeleted:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Warning,
-                    `**Entry deleted in ${plain(notification.round.title)}**`,
-                    plain(notification.entry.title),
-                    `-# Deleted by ${person(notification.actor, isMember)}`
+                    Accent.Amber,
+                    [
+                        "## Entry Removed",
+                        `**${plain(notification.entry.title, 120)}** in ${roundLink(notification.round, base)}`,
+                        `-# Removed by ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Open Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         case NotificationType.EntryStatusChanged: {
             const headline = entryStatusHeadlines[notification.status];
             return [
-                post(
+                notifyCard(
                     votingLogs,
                     headline.accent,
-                    `**${headline.title}**`,
-                    `${plain(notification.entry.title)} in ${plain(notification.round.title)}`,
-                    `-# By ${person(notification.actor, isMember)}`,
-                    preview(notification.entry.mediaUrl, notification.entry.title)
+                    [
+                        `## ${headline.title}`,
+                        `**${plain(notification.entry.title, 120)}** in ${roundLink(notification.round, base)}`,
+                        `-# By ${person(notification.actor, isMember)}`,
+                        preview(notification.entry.mediaUrl, notification.entry.title)
+                    ],
+                    { label: "Manage Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
         }
         case NotificationType.EntryReinstated:
             return [
-                post(
+                notifyCard(
                     votingLogs,
-                    Accent.Success,
-                    "**Entry reinstated**",
-                    `${plain(notification.entry.title)} is back on the ballot in ${plain(notification.round.title)}.`,
-                    `-# By ${person(notification.actor, isMember)}`,
-                    preview(notification.entry.mediaUrl, notification.entry.title)
+                    Accent.Emerald,
+                    [
+                        "## Entry Reinstated",
+                        `**${plain(notification.entry.title, 120)}** returned to the ballot in ${roundLink(notification.round, base)}.`,
+                        `-# By ${person(notification.actor, isMember)}`,
+                        preview(notification.entry.mediaUrl, notification.entry.title)
+                    ],
+                    { label: "Manage Round", url: roundStudioUrl(notification.round.id, base) }
                 )
             ];
-        case NotificationType.ShotCreated: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            const scope = notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`;
-            return [
-                post(
-                    taskLogs,
-                    Accent.Info,
-                    `**Task created: ${link} - ${plain(notification.shot.title)}**`,
-                    `Difficulty: ${capitalize(notification.shot.difficulty)} | ${scope}`
-                )
-            ];
-        }
-        case NotificationType.ShotUpdated: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            const scope = notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`;
-            return [
-                post(
-                    taskLogs,
-                    Accent.Info,
-                    `**Task updated: ${link} - ${plain(notification.shot.title)}**`,
-                    `Difficulty: ${capitalize(notification.shot.difficulty)} | ${scope}`
-                )
-            ];
-        }
-        case NotificationType.ShotDeleted: {
-            const scope = notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`;
-            return [
-                post(
-                    taskLogs,
-                    Accent.Warning,
-                    `**Task deleted: ${plain(notification.shot.code)} - ${plain(notification.shot.title)}**`,
-                    scope
-                )
-            ];
-        }
-        case NotificationType.ShotClaimed: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            return [
-                post(
-                    taskLogs,
-                    Accent.Info,
-                    `**Task claimed: ${link} - ${plain(notification.shot.title)}**`,
-                    `Claimed by ${person(notification.claimant, isMember)}.`,
-                    `Due: ${when(notification.deadlineAt, "f")} (${when(notification.deadlineAt)}).`
-                )
-            ];
-        }
-        case NotificationType.ShotReleased: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            const reasonLine = notification.reason ? `\n${richQuote(notification.reason)}` : "";
-            return [
-                post(
-                    taskLogs,
-                    Accent.Warning,
-                    `**Task released: ${link} - ${plain(notification.shot.title)}**`,
-                    `Released by ${person(notification.actor, isMember)}. The task is open again.${reasonLine}`
-                )
-            ];
-        }
-        case NotificationType.ShotExpired: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            const who = notification.claimant ? ` Claim by ${person(notification.claimant, isMember)} expired.` : " Claim expired.";
-            return [
-                post(
-                    taskLogs,
-                    Accent.Danger,
-                    `**Task claim expired: ${link} - ${plain(notification.shot.title)}**`,
-                    `${who} The task is open again.`
-                )
-            ];
-        }
-        case NotificationType.SubmissionCreated: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            const notesLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
-            return [
-                post(
-                    taskLogs,
-                    Accent.Info,
-                    `**Deliverable submitted: ${link} - ${plain(notification.shot.title)} (v${notification.version})**`,
-                    `Submitted by ${person(notification.contributor, isMember)} for supervisor review.${notesLine}`
-                )
-            ];
-        }
-        case NotificationType.SubmissionReviewed: {
-            const link = taskLink(notification.shot.code, context.webAppUrl);
-            const approved = notification.decision === ReviewDecision.Approved;
-            const accent = approved ? Accent.Success : Accent.Warning;
-            const title = approved ? "Deliverable approved" : "Changes requested";
-            const notesLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
-            return [
-                post(
-                    taskLogs,
-                    accent,
-                    `**${title}: ${link} - ${plain(notification.shot.title)} (v${notification.version})**`,
-                    `Reviewed by ${person(notification.reviewer, isMember)}. Contributor: ${person(notification.contributor, isMember)}.${notesLine}`
-                )
-            ];
-        }
+        case NotificationType.ShotCreated:
+        case NotificationType.ShotUpdated:
+        case NotificationType.ShotDeleted:
+        case NotificationType.ShotClaimed:
+        case NotificationType.ShotReleased:
+        case NotificationType.ShotExpired:
+        case NotificationType.SubmissionCreated:
+        case NotificationType.SubmissionReviewed:
+            return [renderTaskNotification(taskLogs, notification, base, isMember)];
         case NotificationType.PipelineUpdated: {
-            const telemetryPost = post(
+            const telemetryPost = notifyCard(
                 systemLogs,
-                Accent.Info,
-                `**Pipeline update: Step ${plain(notification.stepId)} - ${plain(notification.stepTitle)}**`,
-                `In **${plain(notification.phaseTitle)}** (${notification.progressPercent}% completed).`,
-                `-# Updated by ${person(notification.actor, isMember)}`
+                Accent.Cyan,
+                [
+                    "## Pipeline Updated",
+                    `[Step ${plain(notification.stepId)} - ${plain(notification.stepTitle)}](${base}/roadmap)`,
+                    `-# ${plain(notification.phaseTitle)} (${notification.progressPercent}%) | By ${person(notification.actor, isMember)}`
+                ],
+                { label: "View Roadmap", url: `${base}/roadmap` }
             );
             if (notification.isPhaseTransition) {
                 return [
-                    post(
-                        ChannelPurpose.Announcements,
-                        Accent.Success,
-                        `## Phase ${notification.phaseNumber} Unlocked: ${plain(notification.phaseTitle)}`,
-                        `Now entering **Step ${plain(notification.stepId)}: ${plain(notification.stepTitle)}** (${notification.progressPercent}% overall completed).`,
-                        `-# Updated by ${person(notification.actor, isMember)}`
+                    announcementCard(
+                        Accent.Emerald,
+                        [
+                            `# Phase ${notification.phaseNumber} Unlocked: ${plain(notification.phaseTitle)}`,
+                            `Entering **Step ${plain(notification.stepId)}: ${plain(notification.stepTitle)}** (${notification.progressPercent}% complete).`,
+                            `-# Updated by ${person(notification.actor, isMember)}`
+                        ],
+                        { label: "View Roadmap", url: `${base}/roadmap` }
                     ),
                     telemetryPost
                 ];
@@ -440,81 +662,108 @@ export function renderNotification(notification: PlatformNotification, context: 
         }
         case NotificationType.MediaFlaggedAi: {
             const kindLabel = notification.mediaKind === "entry" ? "Round Entry" : "Task Deliverable";
-            const flagLines = notification.flags.map((flag) => `• ${plain(flag, 120)}`).join("\n");
+            const flagLines = notification.flags.map((flag) => `- ${plain(flag, 120)}`).join("\n");
             return [
-                post(
+                notifyCard(
                     securityAlerts,
-                    Accent.Warning,
-                    `**AI signatures detected:** ${kindLabel} "${plain(notification.title, 80)}"`,
-                    `Uploaded by ${person(notification.author, isMember)}`,
-                    flagLines,
-                    notification.snippet === null ? null : quote(notification.snippet, 300)
+                    Accent.Amber,
+                    [
+                        "## AI Signatures Detected",
+                        `${kindLabel}: **${plain(notification.title, 80)}** by ${person(notification.author, isMember)}`,
+                        flagLines,
+                        notification.snippet === null ? null : quote(notification.snippet, 300)
+                    ],
+                    {
+                        label: notification.mediaKind === "entry" ? "Open Studio Rounds" : "Open Reviews",
+                        url: notification.mediaKind === "entry" ? `${base}/studio/rounds` : `${base}/studio/reviews`
+                    }
                 )
             ];
         }
         case NotificationType.TicketConfigUpdated:
-            return [post(systemLogs, Accent.Info, "**Desk Configuration Updated**", `Updated by ${person(notification.actor, isMember)}`)];
+            return [
+                notifyCard(systemLogs, Accent.Cyan, ["## Ticket Desk Updated", `Updated by ${person(notification.actor, isMember)}`], {
+                    label: "Open Tickets",
+                    url: `${base}/studio/tickets`
+                })
+            ];
         case NotificationType.TicketActivity: {
             const targetDesc = notification.target !== null ? ` for ${person(notification.target, isMember)}` : "";
-            const stageDesc = notification.stage !== null ? ` (Stage: ${notification.stage})` : "";
+            const stageDesc = notification.stage !== null ? ` · Stage: ${humanize(notification.stage)}` : "";
             return [
-                post(
+                notifyCard(
                     ChannelPurpose.ModerationLogs,
-                    Accent.Info,
-                    `**Desk Activity: ${notification.kind}**`,
-                    `${person(notification.actor, isMember)}${targetDesc}${stageDesc}`,
-                    reason(notification.note)
+                    Accent.Cyan,
+                    [
+                        `## Desk Activity: ${humanize(notification.kind)}`,
+                        `${person(notification.actor, isMember)}${targetDesc}${stageDesc}`,
+                        reasonLine(notification.note)
+                    ],
+                    { label: "Open Ticket", url: `${base}/studio/tickets/${encodeURIComponent(notification.ticketId)}` }
                 )
             ];
         }
         case NotificationType.FeedbackSurveyOpened:
             return [
-                post(
+                notifyCard(
                     systemLogs,
-                    Accent.Info,
-                    "**Feedback Survey Opened**",
-                    `Survey \`${notification.surveyId.slice(0, 8)}\` is now open for responses.`
+                    Accent.Cyan,
+                    ["## Crew Check-In Opened", `Survey \`${notification.surveyId.slice(0, 8)}\` is open for responses.`],
+                    { label: "View Feedback", url: `${base}/studio/feedback` }
                 )
             ];
         case NotificationType.FeedbackSurveyClosed:
             return [
-                post(
+                notifyCard(
                     systemLogs,
-                    Accent.Info,
-                    "**Feedback Survey Closed**",
-                    `Survey \`${notification.surveyId.slice(0, 8)}\` is now closed.`
+                    Accent.Slate,
+                    ["## Crew Check-In Closed", `Survey \`${notification.surveyId.slice(0, 8)}\` closed.`],
+                    { label: "View Feedback", url: `${base}/studio/feedback` }
                 )
             ];
         case NotificationType.FeedbackOutcomeRecorded:
             return [
-                post(
+                notifyCard(
                     systemLogs,
-                    Accent.Success,
-                    "**Feedback Outcome Recorded**",
-                    `Survey \`${notification.surveyId.slice(0, 8)}\` outcome has been finalized.`
+                    Accent.Emerald,
+                    ["## Feedback Outcome Recorded", `Survey \`${notification.surveyId.slice(0, 8)}\` outcome finalized.`],
+                    { label: "View Feedback", url: `${base}/studio/feedback` }
                 )
             ];
         case NotificationType.DocumentUpdated: {
             const noteText =
-                notification.note !== null && notification.note.trim().length > 0 ? `\n-# Note: ${plain(notification.note, 200)}` : "";
+                notification.note !== null && notification.note.trim().length > 0 ? `-# Note: ${plain(notification.note, 200)}` : null;
+            const docUrl =
+                notification.slug === DocumentSlug.Rules
+                    ? `${base}/rules`
+                    : notification.slug === DocumentSlug.Guidelines
+                      ? `${base}/guidelines`
+                      : `${base}/studio/content/${notification.slug}`;
             return [
-                post(
+                notifyCard(
                     systemLogs,
-                    Accent.Info,
-                    `**${plain(notification.title)} Published (Rev #${notification.revision})**`,
-                    `Published by ${person(notification.actor, isMember)}${noteText}`
+                    Accent.Cyan,
+                    [
+                        `## ${plain(notification.title)} Published`,
+                        `Revision #${notification.revision} by ${person(notification.actor, isMember)}`,
+                        noteText
+                    ],
+                    { label: "View Document", url: docUrl }
                 )
             ];
         }
         case NotificationType.AnnouncementPublished: {
             const dest = notification.channels && notification.channels.length > 0 ? notification.channels.join(", ") : notification.target;
             return [
-                post(
+                notifyCard(
                     systemLogs,
-                    Accent.Info,
-                    `**Announcement published: ${plain(notification.title)}**`,
-                    `Target: ${dest}`,
-                    `-# Published by ${person(notification.author, isMember)}`
+                    Accent.Cyan,
+                    [
+                        `## Announcement Published: ${plain(notification.title)}`,
+                        `Target: ${plain(dest, 150)}`,
+                        `-# Published by ${person(notification.author, isMember)}`
+                    ],
+                    { label: "Open Platform", url: base }
                 )
             ];
         }
@@ -531,29 +780,27 @@ const htmlEntityMap: Record<string, string> = {
 };
 
 export function htmlToDiscordMarkdown(html: string): string {
-    return (
-        html
-            .replace(/<br\s*\/?>/gi, "\n")
-            .replace(/<\/p>\s*<p>/gi, "\n\n")
-            .replace(/<\/?p>/gi, "")
-            .replace(/<strong>(.*?)<\/strong>/gi, "**$1**")
-            .replace(/<b>(.*?)<\/b>/gi, "**$1**")
-            .replace(/<em>(.*?)<\/em>/gi, "*$1*")
-            .replace(/<i>(.*?)<\/i>/gi, "*$1*")
-            .replace(/<code>(.*?)<\/code>/gi, "`$1`")
-            .replace(/<pre><code>([\s\S]*?)<\/code><\/pre>/gi, "```\n$1\n```")
-            .replace(/<li>(.*?)<\/li>/gi, "• $1\n\n")
-            .replace(/<\/?ul>/gi, "\n")
-            .replace(/<\/?ol>/gi, "\n")
-            .replace(/<a\s+(?:[^>]*?\s+)?href="([^"]*)"[^>]*>(.*?)<\/a>/gi, "[$2]($1)")
-            // single pass decoding prevents double-unescaping
-            .replace(/&(?:gt|lt|quot|apos|#39|amp);/gi, (match) => htmlEntityMap[match.toLowerCase()] ?? match)
-            .replace(/\n{3,}/g, "\n\n")
-            .trim()
-    );
+    return html
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/p>\s*<p>/gi, "\n\n")
+        .replace(/<\/?p>/gi, "")
+        .replace(/<strong>(.*?)<\/strong>/gi, "**$1**")
+        .replace(/<b>(.*?)<\/b>/gi, "**$1**")
+        .replace(/<em>(.*?)<\/em>/gi, "*$1*")
+        .replace(/<i>(.*?)<\/i>/gi, "*$1*")
+        .replace(/<code>(.*?)<\/code>/gi, "`$1`")
+        .replace(/<pre><code>([\s\S]*?)<\/code><\/pre>/gi, "```\n$1\n```")
+        .replace(/<li>(.*?)<\/li>/gi, "• $1\n\n")
+        .replace(/<\/?ul>/gi, "\n")
+        .replace(/<\/?ol>/gi, "\n")
+        .replace(/<a\s+(?:[^>]*?\s+)?href="([^"]*)"[^>]*>(.*?)<\/a>/gi, "[$2]($1)")
+        .replace(/&(?:gt|lt|quot|apos|#39|amp);/gi, (match) => htmlEntityMap[match.toLowerCase()] ?? match)
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
 }
 
-export function renderRulesMessage(notification: NotificationOf<NotificationType.DocumentUpdated>): V2Message {
+export function renderRulesMessage(notification: NotificationOf<NotificationType.DocumentUpdated>, webAppUrl?: string): V2Message {
+    const base = baseUrl(webAppUrl);
     const lines: string[] = [`# ${plain(notification.title)}`, `*Official community standards and pipeline etiquette.*`, ""];
 
     for (const section of notification.sections) {
@@ -565,5 +812,6 @@ export function renderRulesMessage(notification: NotificationOf<NotificationType
 
     lines.push(`-# Revision ${notification.revision} - Project Stairway Studio`);
 
-    return message(panel(null, lines.join("\n").trim()));
+    const docUrl = notification.slug === DocumentSlug.Rules ? `${base}/rules` : `${base}/guidelines`;
+    return card(Accent.Cyan, [lines.join("\n").trim()], { link: { label: "Read on Platform", url: docUrl } });
 }

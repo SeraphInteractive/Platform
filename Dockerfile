@@ -79,6 +79,7 @@ COPY --from=discord-dependencies /app/package.json ./
 COPY --from=discord-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/apps/discord/package.json apps/discord/
 COPY --from=build /app/apps/discord/dist apps/discord/dist
+COPY apps/discord/resources apps/discord/resources
 RUN mkdir -p /app/data && chown node:node /app/data && chmod 700 /app/data
 ENV DATA_DIRECTORY=/app/data
 USER node
@@ -94,6 +95,7 @@ COPY --from=build /app/apps/api/package.json apps/api/
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY apps/api/drizzle apps/api/drizzle
 COPY apps/api/openapi apps/api/openapi
+COPY apps/api/resources apps/api/resources
 USER node
 EXPOSE 3333
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s --retries=3 \

@@ -1,7 +1,7 @@
 import type { Interaction } from "discord.js";
 import { replyWithError, type BotContext, type ComponentHandler, type SlashCommand } from "../Commands/Command.js";
 import { docsCommand, helpCommand, statusCommand } from "../Commands/InfoCommands.js";
-import { assignRoleCommand, blacklistCommand } from "../Commands/ModerationCommands.js";
+import { blacklistCommand } from "../Commands/ModerationCommands.js";
 import { reminderCommand } from "../Commands/ReminderCommands.js";
 import { entryPageHandler, roundCommands, roundSelectHandler } from "../Commands/RoundCommands.js";
 import {
@@ -14,13 +14,10 @@ import {
 import {
     availableTasksCommand,
     claimTaskButtonHandler,
-    createTaskCommand,
     deliverablesButtonHandler,
     releaseTaskCommand,
     reviewButtonHandler,
     reviewModalHandler,
-    submitTaskCommand,
-    syncTaskCommand,
     takeTaskCommand
 } from "../Commands/TaskCommands.js";
 import { Accent, notice } from "../Discord/Ui.js";
@@ -50,13 +47,9 @@ export const slashCommands: readonly SlashCommand[] = [
     docsCommand,
     ...roundCommands,
     blacklistCommand,
-    assignRoleCommand,
     availableTasksCommand,
-    createTaskCommand,
     takeTaskCommand,
     releaseTaskCommand,
-    submitTaskCommand,
-    syncTaskCommand,
     botSetupCommand,
     testLogsCommand,
     testLoggingCommand,
@@ -105,7 +98,7 @@ export class InteractionRouter {
             if (interaction.isChatInputCommand()) {
                 if (interaction.commandName !== "ban-apology") {
                     await interaction
-                        .reply(notice("Only the /ban-apology command is accessible in Direct Messages.", Accent.Warning))
+                        .reply(notice("Only the /ban-apology command is accessible in Direct Messages.", Accent.Amber))
                         .catch(() => undefined);
                     return;
                 }
@@ -135,7 +128,7 @@ export class InteractionRouter {
 
             if (interaction.isRepliable()) {
                 await interaction
-                    .reply(notice("Commands are only accessible inside the Project Stairway server.", Accent.Warning))
+                    .reply(notice("Commands are only accessible inside the Project Stairway server.", Accent.Amber))
                     .catch(() => undefined);
             }
             return;
@@ -144,7 +137,7 @@ export class InteractionRouter {
         // reject foreign guilds
         if (interaction.guildId !== this.context.configuration.guildId) {
             if (interaction.isRepliable()) {
-                await interaction.reply(notice("This bot only works in its home server.", Accent.Warning)).catch(() => undefined);
+                await interaction.reply(notice("This bot only works in its home server.", Accent.Amber)).catch(() => undefined);
             }
             return;
         }

@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction } from "discord.js";
 import { parseReminderTime } from "../Common/TimeParser.js";
-import { Accent, ephemeral, panel, truncate, when } from "../Discord/Ui.js";
+import { Accent, card, notice, truncate, when } from "../Discord/Ui.js";
 import { UserFacingError, type BotContext, type SlashCommand } from "./Command.js";
 
 export const reminderCommand: SlashCommand = {
@@ -47,11 +47,10 @@ export const reminderCommand: SlashCommand = {
             context.reminderScheduler.reschedule();
 
             await interaction.reply(
-                ephemeral(
-                    panel(
-                        Accent.Success,
-                        `## Reminder set\n${truncate(reminder.message, 200)}\n\nFires ${when(reminder.fireAt)} - I'll DM you.`
-                    )
+                card(
+                    Accent.Emerald,
+                    ["## Reminder Set", truncate(reminder.message, 200), `Fires ${when(reminder.fireAt)} - I will DM you.`],
+                    { ephemeral: true }
                 )
             );
             return;
@@ -60,12 +59,12 @@ export const reminderCommand: SlashCommand = {
         if (sub === "list") {
             const reminders = context.reminders.forUser(interaction.user.id);
             if (reminders.length === 0) {
-                await interaction.reply(ephemeral(panel(null, "You don't have any active reminders.")));
+                await interaction.reply(notice("You don't have any active reminders.", Accent.Slate));
                 return;
             }
 
-            const lines = reminders.map((r, i) => `**${i + 1}.** ${truncate(r.message, 100)} - ${when(r.fireAt)}`);
-            await interaction.reply(ephemeral(panel(null, `## Your reminders\n${lines.join("\n")}`)));
+            const lines = reminders.map((r, i) => `**${i + 1}.** ${truncate(r.message, 100)} · ${when(r.fireAt)}`);
+            await interaction.reply(card(Accent.Cyan, ["## Your Reminders", lines.join("\n")], { ephemeral: true }));
             return;
         }
 
@@ -76,7 +75,7 @@ export const reminderCommand: SlashCommand = {
                 throw new UserFacingError("Reminder not found or it already fired.");
             }
             context.reminderScheduler.reschedule();
-            await interaction.reply(ephemeral(panel(Accent.Success, "Reminder cancelled.")));
+            await interaction.reply(notice("Reminder cancelled.", Accent.Emerald));
         }
     },
 

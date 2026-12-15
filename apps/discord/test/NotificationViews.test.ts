@@ -81,13 +81,10 @@ describe("telemetry alerts", () => {
             reason: "Suspected botting script"
         });
         expect(purpose).toBe(ChannelPurpose.VotingLogs);
-        expect(text).toBe(
-            [
-                "**Blocked vote in Binary Test Round**",
-                "<@215537065863938049> is banned from voting.",
-                "-# Reason: Suspected botting script"
-            ].join("\n")
-        );
+        expect(text).toContain("## Ballot Blocked");
+        expect(text).toContain("<@215537065863938049>");
+        expect(text).toContain("[Binary Test Round](https://dev-app.projectstairway.net/voting/");
+        expect(text).toContain("-# Reason: Suspected botting script");
     });
 
     it("renders a rejected entry without calling it a quarantine", () => {
@@ -100,7 +97,9 @@ describe("telemetry alerts", () => {
             author: null,
             actor: supervisor
         });
-        expect(text).toBe(["**Entry rejected**", "Option Beta in Binary Test Round", "-# By <@364539598942240768>"].join("\n"));
+        expect(text).toContain("## Entry Rejected");
+        expect(text).toContain("**Option Beta** in [Binary Test Round]");
+        expect(text).toContain("-# By <@364539598942240768>");
     });
 
     it("renders a ballot as a single sentence with mention when in server", () => {
@@ -111,7 +110,8 @@ describe("telemetry alerts", () => {
             voter,
             isChange: false
         });
-        expect(text).toBe(["**Vote in Binary Test Round**", "<@215537065863938049> cast a ballot."].join("\n"));
+        expect(text).toContain("## Ballot Cast");
+        expect(text).toContain("<@215537065863938049> voted in [Binary Test Round]");
     });
 
     it("renders a ballot with plain name when voter is not in server", () => {
@@ -130,7 +130,9 @@ describe("telemetry alerts", () => {
         if (first === undefined) {
             throw new Error("nothing rendered");
         }
-        expect(texts(first.message).join("\n")).toBe(["**Vote in Binary Test Round**", "TestVoterBL cast a ballot."].join("\n"));
+        const renderedText = texts(first.message).join("\n");
+        expect(renderedText).toContain("## Ballot Cast");
+        expect(renderedText).toContain("TestVoterBL voted in [Binary Test Round]");
     });
 
     it("renders changed votes without revealing individual picks", () => {
@@ -141,7 +143,8 @@ describe("telemetry alerts", () => {
             voter,
             isChange: true
         });
-        expect(text).toBe(["**Vote in Binary Test Round**", "<@215537065863938049> updated their ballot."].join("\n"));
+        expect(text).toContain("## Ballot Updated");
+        expect(text).toContain("<@215537065863938049> updated their vote in [Binary Test Round]");
         expect(text).not.toMatch(/rank|pick|option|entry/iu);
     });
 
@@ -153,9 +156,9 @@ describe("telemetry alerts", () => {
             actor: admin,
             reason: "Suspected botting script"
         });
-        expect(text).toBe(
-            ["**Banned from voting**", "<@215537065863938049>, by <@212401207694721024>", "-# Reason: Suspected botting script"].join("\n")
-        );
+        expect(text).toContain("## Voting Ban Issued");
+        expect(text).toContain("<@215537065863938049> banned by <@212401207694721024>");
+        expect(text).toContain("-# Reason: Suspected botting script");
     });
 
     it("renders user role updates, promotions, and demotions", () => {
@@ -167,11 +170,9 @@ describe("telemetry alerts", () => {
             specialties: [Specialty.Animator, Specialty.Rigger],
             actor: admin
         });
-        expect(update.text).toBe(
-            ["**User Role Updated**", "<@215537065863938049> is now **Contributor** (Animator, Rigger), by <@212401207694721024>"].join(
-                "\n"
-            )
-        );
+        expect(update.text).toContain("## Role Updated");
+        expect(update.text).toContain("<@215537065863938049>: **Contributor** (Animator, Rigger)");
+        expect(update.text).toContain("-# By <@212401207694721024>");
 
         const demotion = only({
             type: NotificationType.UserRoleChanged,
@@ -182,9 +183,9 @@ describe("telemetry alerts", () => {
             specialties: [],
             actor: admin
         });
-        expect(demotion.text).toBe(
-            ["**User Demoted**", "<@215537065863938049> was demoted from **Contributor** to **Voter**, by <@212401207694721024>"].join("\n")
-        );
+        expect(demotion.text).toContain("## Role Demoted");
+        expect(demotion.text).toContain("<@215537065863938049>: **Contributor** -> **Voter**");
+        expect(demotion.text).toContain("-# By <@212401207694721024>");
 
         const promotion = only({
             type: NotificationType.UserRoleChanged,
@@ -195,12 +196,9 @@ describe("telemetry alerts", () => {
             specialties: [Specialty.Animator],
             actor: admin
         });
-        expect(promotion.text).toBe(
-            [
-                "**User Promoted**",
-                "<@215537065863938049> was promoted from **Voter** to **Contributor** (Animator), by <@212401207694721024>"
-            ].join("\n")
-        );
+        expect(promotion.text).toContain("## Role Promoted");
+        expect(promotion.text).toContain("<@215537065863938049>: **Voter** -> **Contributor** (Animator)");
+        expect(promotion.text).toContain("-# By <@212401207694721024>");
     });
 
     it("omits empty reasons instead of printing placeholders", () => {
@@ -219,12 +217,9 @@ describe("telemetry alerts", () => {
             velocityZScore: 4.24,
             quarantined: true
         });
-        expect(text).toBe(
-            [
-                "**Quarantined Option Beta**",
-                "In Binary Test Round. Flagged because votes are coming in 4.2σ above the past hour. It is off the ballot until someone reinstates it."
-            ].join("\n")
-        );
+        expect(text).toContain("## Entry Auto-Quarantined");
+        expect(text).toContain("**Option Beta** in [Binary Test Round]");
+        expect(text).toContain("Flagged because votes arrived 4.2σ above the past hour. Off the ballot until reinstated by an admin.");
     });
 
     it("renders AI detection telemetry alerts", () => {
@@ -239,10 +234,10 @@ describe("telemetry alerts", () => {
             snippet: "A high quality render of a staircase"
         });
         expect(purpose).toBe(ChannelPurpose.SecurityAlerts);
-        expect(text).toContain('**AI signatures detected:** Round Entry "Option Beta"');
-        expect(text).toContain("<@215537065863938049>");
-        expect(text).toContain("• Stable Diffusion generation parameters");
-        expect(text).toContain("• Negative prompt parameter");
+        expect(text).toContain("## AI Signatures Detected");
+        expect(text).toContain("Round Entry: **Option Beta** by <@215537065863938049>");
+        expect(text).toContain("- Stable Diffusion generation parameters");
+        expect(text).toContain("- Negative prompt parameter");
         expect(text).toContain("> A high quality render of a staircase");
     });
 
@@ -449,7 +444,7 @@ describe("every notification", () => {
         expect(sample).toBeDefined();
         const [rendered] = renderNotification(sample as PlatformNotification, context);
         expect(rendered?.purpose).toBe(ChannelPurpose.Announcements);
-        expect(texts(rendered?.message as V2Message).join("\n")).toContain("**Option Alpha** wins with 62.5% of the vote.");
+        expect(texts(rendered?.message as V2Message).join("\n")).toContain("Winner: **Option Alpha** (62.5% of votes)");
     });
 
     it("announces when a round is opened for submissions and voting", () => {
@@ -459,9 +454,8 @@ describe("every notification", () => {
         expect(votingRendered).toHaveLength(2);
         const votingAnnouncement = votingRendered.find((r) => r.purpose === ChannelPurpose.Announcements);
         expect(votingAnnouncement).toBeDefined();
-        expect(texts((votingAnnouncement as RenderedNotification).message).join("\n")).toContain(
-            "## Voting is now open for Binary Test Round!"
-        );
+        expect(texts((votingAnnouncement as RenderedNotification).message).join("\n")).toContain("# Voting Open: [Binary Test Round]");
+        expect((votingAnnouncement as RenderedNotification).message.files?.[0]?.name).toBe("stairway-wordmark.png");
 
         const openSample = samples.find((s) => s.type === NotificationType.RoundStatusChanged && s.to === RoundStatus.Open);
         expect(openSample).toBeDefined();
@@ -469,9 +463,8 @@ describe("every notification", () => {
         expect(openRendered).toHaveLength(2);
         const openAnnouncement = openRendered.find((r) => r.purpose === ChannelPurpose.Announcements);
         expect(openAnnouncement).toBeDefined();
-        expect(texts((openAnnouncement as RenderedNotification).message).join("\n")).toContain(
-            "## Submissions are now open for Binary Test Round!"
-        );
+        expect(texts((openAnnouncement as RenderedNotification).message).join("\n")).toContain("# Submissions Open: [Binary Test Round]");
+        expect((openAnnouncement as RenderedNotification).message.files?.[0]?.name).toBe("stairway-wordmark.png");
     });
 
     it("announces phase unlocks to announcements and routes step progress to telemetry", () => {
@@ -494,10 +487,11 @@ describe("every notification", () => {
         const telemetry = rendered.find((r) => r.purpose === ChannelPurpose.SystemLogs);
         expect(announcement).toBeDefined();
         expect(telemetry).toBeDefined();
-        expect(texts((announcement as RenderedNotification).message).join("\n")).toContain("## Phase 2 Unlocked: Phase 2: LookDev");
+        expect(texts((announcement as RenderedNotification).message).join("\n")).toContain("# Phase 2 Unlocked: Phase 2: LookDev");
+        expect((announcement as RenderedNotification).message.files?.[0]?.name).toBe("stairway-wordmark.png");
         expect(texts((announcement as RenderedNotification).message).join("\n")).toContain("3D Modelling");
-        expect(texts((announcement as RenderedNotification).message).join("\n")).toContain("36% overall completed");
-        expect(texts((telemetry as RenderedNotification).message).join("\n")).toContain("Pipeline update: Step 2\\.1 - 3D Modelling");
+        expect(texts((announcement as RenderedNotification).message).join("\n")).toContain("36% complete");
+        expect(texts((telemetry as RenderedNotification).message).join("\n")).toContain("Step 2\\.1 - 3D Modelling");
         expect(texts((telemetry as RenderedNotification).message).join("\n")).toContain("Phase 2: LookDev");
 
         const stepProgress = only({
@@ -514,7 +508,7 @@ describe("every notification", () => {
         expect(stepProgress.purpose).toBe(ChannelPurpose.SystemLogs);
         expect(stepProgress.text).toContain("Rigging and Deformation");
         expect(stepProgress.text).toContain("Phase 2: LookDev");
-        expect(stepProgress.text).toContain("41% completed");
+        expect(stepProgress.text).toContain("41%");
     });
 
     it("routes task lifecycle and announcement events to telemetry with clickable links", () => {
@@ -524,8 +518,8 @@ describe("every notification", () => {
             shot
         });
         expect(created.purpose).toBe(ChannelPurpose.TaskLogs);
-        expect(created.text).toContain("Task created: [SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2) - Opening pan");
-        expect(created.text).toContain("Difficulty: Hard | Scene: 1");
+        expect(created.text).toContain("[SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2) - **Opening pan**");
+        expect(created.text).toContain("Hard · Scene 1");
 
         const claimed = only({
             type: NotificationType.ShotClaimed,
@@ -535,7 +529,7 @@ describe("every notification", () => {
             deadlineAt: "2026-10-01T00:00:00.000Z"
         });
         expect(claimed.purpose).toBe(ChannelPurpose.TaskLogs);
-        expect(claimed.text).toContain("Task claimed: [SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2) - Opening pan");
+        expect(claimed.text).toContain("[SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2) - **Opening pan**");
         expect(claimed.text).toContain("Claimed by <@215537065863938049>");
 
         const released = only({
@@ -546,7 +540,7 @@ describe("every notification", () => {
             reason: "Hardware issue"
         });
         expect(released.purpose).toBe(ChannelPurpose.TaskLogs);
-        expect(released.text).toContain("Task released: [SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2)");
+        expect(released.text).toContain("[SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2)");
         expect(released.text).toContain("Hardware issue");
 
         const reviewed = only({
@@ -561,10 +555,9 @@ describe("every notification", () => {
             notes: "Looks clean"
         });
         expect(reviewed.purpose).toBe(ChannelPurpose.TaskLogs);
-        expect(reviewed.text).toContain(
-            "Deliverable approved: [SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2) - Opening pan (v2)"
-        );
-        expect(reviewed.text).toContain("Reviewed by <@364539598942240768>");
+        expect(reviewed.text).toContain("## Deliverable Approved (v2)");
+        expect(reviewed.text).toContain("[SC01\\_A1B2](https://dev-app.projectstairway.net/grabbox/SC01_A1B2) - **Opening pan**");
+        expect(reviewed.text).toContain("Reviewer: <@364539598942240768>");
 
         const announcement = only({
             type: NotificationType.AnnouncementPublished,
@@ -575,14 +568,17 @@ describe("every notification", () => {
             channels: ["1100000000000000001"]
         });
         expect(announcement.purpose).toBe(ChannelPurpose.SystemLogs);
-        expect(announcement.text).toContain("Announcement published: Production Milestone");
+        expect(announcement.text).toContain("## Announcement Published: Production Milestone");
         expect(announcement.text).toContain("Target: 1100000000000000001");
         expect(announcement.text).toContain("Published by <@364539598942240768>");
     });
 
-    it("shows entry and winner media as a components v2 gallery", () => {
-        const hasGallery = (payload: V2Message): boolean =>
-            payload.components.some((c) => ((c.toJSON() as ComponentJson).components ?? []).some((child) => child.type === 12));
+    it("shows entry and winner media as a components v2 gallery alongside the header banner", () => {
+        const galleryCount = (payload: V2Message): number =>
+            payload.components.reduce(
+                (total, c) => total + ((c.toJSON() as ComponentJson).components ?? []).filter((child) => child.type === 12).length,
+                0
+            );
         const entry = only({
             type: NotificationType.EntrySubmitted,
             occurredAt,
@@ -591,8 +587,9 @@ describe("every notification", () => {
             status: EntryStatus.PendingReview,
             author: voter
         });
-        expect(hasGallery(entry.payload)).toBe(true);
+        expect(galleryCount(entry.payload)).toBe(2);
         expect(entry.payload).not.toHaveProperty("embeds");
+        expect(entry.payload.files?.length).toBe(1);
         expect(entry.text).toContain("Hero Design");
 
         const winner = only({
@@ -610,7 +607,7 @@ describe("every notification", () => {
             },
             actor: admin
         });
-        expect(hasGallery(winner.payload)).toBe(true);
+        expect(galleryCount(winner.payload)).toBe(2);
 
         const noMedia = only({
             type: NotificationType.EntrySubmitted,
@@ -620,7 +617,7 @@ describe("every notification", () => {
             status: EntryStatus.PendingReview,
             author: voter
         });
-        expect(hasGallery(noMedia.payload)).toBe(false);
+        expect(galleryCount(noMedia.payload)).toBe(1);
     });
 });
 
@@ -640,7 +637,11 @@ describe("task views", () => {
         );
         const json = card.components.map((component) => component.toJSON() as ComponentJson & { components?: { custom_id?: string }[] });
         const customIds = json
-            .flatMap((component) => (component.components ?? []).map((child) => (child as { custom_id?: string }).custom_id))
+            .flatMap((component) =>
+                (component.components ?? []).flatMap((child) =>
+                    (child.components ?? [child]).map((inner) => (inner as { custom_id?: string }).custom_id)
+                )
+            )
             .filter(Boolean);
         expect(customIds).toHaveLength(3);
         for (const id of customIds) {
@@ -648,7 +649,7 @@ describe("task views", () => {
         }
     });
 
-    it("tells contributors what to do after a revision request", () => {
+    it("tells contributors what to do after a revision request without mentioning removed /submit-task", () => {
         const update = threadUpdate({
             type: NotificationType.SubmissionReviewed,
             occurredAt,
@@ -660,13 +661,12 @@ describe("task views", () => {
             reviewer: supervisor,
             notes: "Tighten the timing"
         });
-        expect(texts(update).join("\n")).toBe(
-            [
-                "<@364539598942240768> asked for changes to version 1.",
-                "> Tighten the timing",
-                "-# Upload a new version with /submit-task when it's ready."
-            ].join("\n")
-        );
+        const rendered = texts(update).join("\n");
+        expect(rendered).toContain("## Revisions Requested (v1)");
+        expect(rendered).toContain("<@364539598942240768> asked for changes to version 1.");
+        expect(rendered).toContain("> Tighten the timing");
+        expect(rendered).toContain("Upload a new version from the Grab-Box task page or Blender Sync when ready.");
+        expect(rendered).not.toContain("/submit-task");
     });
 });
 
@@ -754,7 +754,7 @@ describe("optional video links", () => {
             },
             "22222222-2222-4222-8222-222222222222"
         );
-        expect(texts(links).join("\n")).toContain("version 1");
+        expect(texts(links).join("\n")).toContain("Deliverables (v1)");
     });
 
     it("preserves italics and bold in task descriptions and review notes while blocking pings", () => {
