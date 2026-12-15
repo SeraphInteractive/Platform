@@ -41,18 +41,19 @@ async function renderRound(
 ): Promise<V2Message> {
     const api = actingAs(interaction, context);
     const round = await api.getRound(roundId);
+    const webAppUrl = context.configuration.webAppUrl;
     switch (view) {
         case RoundView.Detail:
-            return roundDetail(round, context.configuration.webAppUrl);
+            return roundDetail(round, webAppUrl);
         case RoundView.Entries:
-            return entryPage(round, await api.listEntries(roundId), 0);
+            return entryPage(round, await api.listEntries(roundId), 0, webAppUrl);
         case RoundView.Leaderboard:
-            return leaderboard(round, await api.getLeaderboard(roundId));
+            return leaderboard(round, await api.getLeaderboard(roundId), webAppUrl);
         case RoundView.Results:
-            return results(round, await api.getResults(roundId));
+            return results(round, await api.getResults(roundId), webAppUrl);
         case RoundView.Telemetry: {
             const [snapshots, entries] = await Promise.all([api.getTelemetry(roundId), api.listEntries(roundId)]);
-            return telemetry(round, snapshots, entries);
+            return telemetry(round, snapshots, entries, webAppUrl);
         }
     }
 }
@@ -83,12 +84,15 @@ function roundCommand(name: string, description: string, view: RoundView, epheme
             const roundId = interaction.options.getString("round");
             if (roundId === null) {
                 const rounds = await actingAs(interaction, context).listRounds(status);
-                const payload = rounds.data.length === 0 ? roundList([]) : roundSelect(view, rounds.data, prompts[view]);
+                const payload =
+                    rounds.data.length === 0
+                        ? roundList([], context.configuration.webAppUrl)
+                        : roundSelect(view, rounds.data, prompts[view]);
                 await interaction.editReply(asEdit(payload));
                 return;
             }
             if (!uuidPattern.test(roundId)) {
-                await interaction.editReply(asEdit(roundList([])));
+                await interaction.editReply(asEdit(roundList([], context.configuration.webAppUrl)));
                 return;
             }
             const payload = await renderRound(view, roundId, interaction, context);
@@ -121,7 +125,7 @@ export const roundsCommand: SlashCommand = {
         await interaction.deferReply();
         const status = interaction.options.getString("status") as RoundStatus | null;
         const rounds = await actingAs(interaction, context).listRounds(status ?? undefined);
-        const payload = roundList(rounds.data);
+        const payload = roundList(rounds.data, context.configuration.webAppUrl);
         await interaction.editReply(asEdit(payload));
     }
 };
@@ -168,7 +172,7 @@ export const entryPageHandler: ComponentHandler = {
         await button.deferUpdate();
         const api = actingAs(button, context);
         const [round, entries] = await Promise.all([api.getRound(roundId), api.listEntries(roundId)]);
-        const payload = entryPage(round, entries, Math.min(index, Math.max(0, entries.length - 1)));
+        const payload = entryPage(round, entries, Math.min(index, Math.max(0, entries.length - 1)), context.configuration.webAppUrl);
         await button.editReply(asEdit(payload));
     }
 };

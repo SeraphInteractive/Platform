@@ -11,7 +11,7 @@ import {
 import { ChannelType, type Client, type ForumChannel, type ThreadChannel } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
-import type { V2Message } from "../Discord/Ui.js";
+import { asEdit, type V2Message } from "../Discord/Ui.js";
 import { ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
 import { threadStarter } from "../Views/TaskViews.js";
 import { forumTagNames } from "./ServerProvisioner.js";
@@ -62,7 +62,8 @@ export class TaskForum {
         private readonly guildId: string,
         private readonly settings: SettingsStore,
         private readonly api: PlatformApiClient,
-        private readonly logger: Logger
+        private readonly logger: Logger,
+        private readonly webAppUrl?: string
     ) {}
 
     public async load(): Promise<void> {
@@ -158,7 +159,7 @@ export class TaskForum {
         const tag = forumTag?.id ?? this.settings.forumTag(status);
         const thread = await forum.threads.create({
             name: this.threadName(shot),
-            message: threadStarter(shot, description),
+            message: threadStarter(shot, description, this.webAppUrl),
             appliedTags: tag === undefined ? [] : [tag],
             reason: `Task ${shot.code}`
         });
@@ -194,16 +195,18 @@ export class TaskForum {
             await thread.setLocked(false, "Task reopened");
         }
 
-        // remove claim buttons from starter post once claimed or completed
-        if (status !== TaskStatus.Available) {
-            try {
-                const starter = await thread.fetchStarterMessage().catch(() => null);
-                if (starter !== null && starter.components.length > 0) {
-                    await starter.edit({ components: [] }).catch(() => undefined);
-                }
-            } catch {
-                // ignore transient starter message edit failure
+        // toggle the claim button in-place without wiping the branded task card
+        try {
+            const [starter, shot] = await Promise.all([
+                thread.fetchStarterMessage().catch(() => null),
+                this.api.getShot(shotId).catch(() => null)
+            ]);
+            if (starter !== null && shot !== null) {
+                const updatedStarter = threadStarter(referenceOf(shot), shot.description, this.webAppUrl, status === TaskStatus.Available);
+                await starter.edit(asEdit(updatedStarter)).catch(() => undefined);
             }
+        } catch {
+            // ignore transient starter message edit failure
         }
     }
 

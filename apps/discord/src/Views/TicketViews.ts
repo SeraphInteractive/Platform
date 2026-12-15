@@ -24,10 +24,10 @@ import {
 import {
     Accent,
     actionButton,
+    brandedPanel,
     buttons,
+    card,
     divider,
-    ephemeral,
-    linkButton,
     message,
     panel,
     plain,
@@ -35,10 +35,17 @@ import {
     quote,
     truncate,
     when,
-    type Block,
+    type CardBlock,
     type TopLevelComponent,
+    type V2Attachment,
     type V2Message
 } from "../Discord/Ui.js";
+
+const defaultWebAppUrl = "https://dev-app.projectstairway.net";
+
+function baseUrl(webAppUrl?: string): string {
+    return (webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
+}
 
 export const ticketCategoryPrefix = "tkcat";
 export const ticketHubPrefix = "tkhub";
@@ -103,14 +110,14 @@ function categoryLine(category: TicketCategoryDto): string {
 
 export function hubMessage(hub: TicketHubDto, categories: readonly TicketCategoryDto[]): V2Message {
     const visible = hubCategories(hub, categories).slice(0, 20);
-    const accent = hub.color ?? Accent.Info;
-    const blocks: Block[] = [`## ${plain(hub.title, 100)}`];
+    const accent = hub.color ?? Accent.Cyan;
+    const blocks: CardBlock[] = [`## ${plain(hub.title, 100)}`];
     if (hub.description.trim().length > 0) {
         blocks.push(hub.description.trim());
     }
     if (visible.length === 0) {
         blocks.push("-# Tickets are not open right now.");
-        return message(panel(accent, ...blocks));
+        return card(accent, blocks);
     }
     blocks.push(divider(), visible.map(categoryLine).join("\n\n"));
     if (hub.style === TicketHubStyle.Menu) {
@@ -125,9 +132,10 @@ export function hubMessage(hub: TicketHubDto, categories: readonly TicketCategor
                     emoji: componentEmoji(category.emoji)
                 }))
             );
-        blocks.push(row(menu));
-        return message(panel(accent, ...blocks));
+        blocks.push(divider(), row(menu));
+        return card(accent, blocks);
     }
+    blocks.push(divider());
     for (const group of chunk(visible, 5)) {
         blocks.push(
             row(
@@ -139,7 +147,7 @@ export function hubMessage(hub: TicketHubDto, categories: readonly TicketCategor
             )
         );
     }
-    return message(panel(accent, ...blocks));
+    return card(accent, blocks);
 }
 
 function availabilityNote(type: TicketTypeDto): string {
@@ -160,10 +168,10 @@ function seats(type: TicketTypeDto): string | null {
 export function typePicker(category: TicketCategoryDto): V2Message {
     const listed = category.types.filter((type) => type.availability !== TicketAvailability.Disabled);
     const available = listed.filter((type) => type.availability === TicketAvailability.Available);
-    const blocks: Block[] = [`### ${prefixEmoji(category.emoji)}${plain(category.name, 80)}`];
+    const blocks: CardBlock[] = [`### ${prefixEmoji(category.emoji)}${plain(category.name, 80)}`];
     if (listed.length === 0) {
         blocks.push("Nothing here is open right now.");
-        return ephemeral(panel(null, ...blocks));
+        return card(Accent.Slate, blocks, { ephemeral: true });
     }
     blocks.push(
         listed
@@ -179,7 +187,7 @@ export function typePicker(category: TicketCategoryDto): V2Message {
     );
     if (available.length === 0) {
         blocks.push("-# None of these are taking requests right now.");
-        return ephemeral(panel(null, ...blocks));
+        return card(Accent.Slate, blocks, { ephemeral: true });
     }
     const menu = new StringSelectMenuBuilder()
         .setCustomId(`${ticketTypePrefix}:${category.id}`)
@@ -193,7 +201,7 @@ export function typePicker(category: TicketCategoryDto): V2Message {
             }))
         );
     blocks.push(row(menu));
-    return ephemeral(panel(null, ...blocks));
+    return card(Accent.Cyan, blocks, { ephemeral: true });
 }
 
 function bulletList(items: readonly string[]): string {
@@ -215,20 +223,23 @@ function listingText(name: string, listing: TicketListingDto): string {
 
 export function listingView(type: TicketTypeDto, fullListingUrl: string): V2Message {
     const listing = type.listing ?? { overview: "", requirements: [], responsibilities: [], process: "", about: "" };
-    const text = listingText(type.name, listing);
+    const body = listingText(type.name, listing);
     const facts = [availabilityNote(type), seats(type)].filter((fact): fact is string => fact !== null && fact.length > 0);
-    const blocks: Block[] = [text.length <= listingBudget ? text : `${text.slice(0, listingBudget).trimEnd()}…`];
-    if (facts.length > 0) {
-        blocks.push(`-# ${facts.join(" | ")}`);
-    }
+    const blocks: CardBlock[] = [
+        body.length <= listingBudget ? body : `${body.slice(0, listingBudget).trimEnd()}…`,
+        facts.length > 0 ? `-# ${facts.join(" · ")}` : null
+    ];
     const apply = actionButton(
         `${ticketApplyPrefix}:${type.id}`,
         type.kind === TicketKind.Application ? "Apply" : "Open ticket",
         ButtonStyle.Success,
         type.availability !== TicketAvailability.Available
     );
-    blocks.push(divider(), buttons(apply, linkButton("Full listing", fullListingUrl)));
-    return ephemeral(panel(Accent.Info, ...blocks));
+    return card(Accent.Cyan, blocks, {
+        ephemeral: true,
+        actions: [apply],
+        link: { label: "Full listing", url: fullListingUrl }
+    });
 }
 
 export function stageLine(ticket: TicketDto): string {
@@ -240,12 +251,12 @@ export function stageLine(ticket: TicketDto): string {
 
 function accentOf(ticket: TicketDto): Accent {
     if (ticket.stage === ApplicationStage.Accepted) {
-        return Accent.Success;
+        return Accent.Emerald;
     }
     if (ticket.stage === ApplicationStage.Rejected) {
-        return Accent.Danger;
+        return Accent.Crimson;
     }
-    return ticket.status === TicketStatus.Closed ? Accent.Neutral : Accent.Info;
+    return ticket.status === TicketStatus.Closed ? Accent.Slate : Accent.Cyan;
 }
 
 export function ticketControls(ticket: TicketDto): ActionRowBuilder<MessageActionRowComponentBuilder> | null {
@@ -283,13 +294,10 @@ function assigneeLine(ticket: TicketDto): string {
 }
 
 export function ticketIntro(ticket: TicketDto): V2Message {
-    const blocks: Block[] = [
-        `## #${ticket.number} | ${plain(ticket.typeName, 80)}`,
-        [
-            `Opened by <@${ticket.opener.discordId}> ${when(ticket.createdAt)} in **${plain(ticket.categoryName, 80)}**`,
-            `**Status:** ${stageLine(ticket)}`,
-            `**Handled by:** ${assigneeLine(ticket)}`
-        ].join("\n")
+    const blocks: CardBlock[] = [
+        `## #${ticket.number} - ${plain(ticket.typeName, 80)}`,
+        `Opened by <@${ticket.opener.discordId}> ${when(ticket.createdAt)} in **${plain(ticket.categoryName, 80)}**`,
+        `**Status:** ${stageLine(ticket)} · **Handled by:** ${assigneeLine(ticket)}`
     ];
     const answers = answerBlocks(ticket, 650);
     if (answers !== null) {
@@ -307,24 +315,26 @@ export function ticketIntro(ticket: TicketDto): V2Message {
     if (controls !== null) {
         blocks.push(controls);
     }
-    return message(panel(accentOf(ticket), ...blocks));
+    return card(accentOf(ticket), blocks);
 }
 
 export interface StaffCardPayload {
     readonly flags: number;
     readonly components: TopLevelComponent[];
     readonly allowedMentions: { readonly parse: []; readonly roles: string[] };
+    readonly files?: readonly V2Attachment[];
 }
 
-export function staffCard(ticket: TicketDto, mentionRoleIds: readonly string[]): StaffCardPayload {
+export function staffCard(ticket: TicketDto, mentionRoleIds: readonly string[], webAppUrl?: string): StaffCardPayload {
     const isOpen = ticket.status === TicketStatus.Open;
-    const blocks: Block[] = [
-        `**${ticket.kind === TicketKind.Application ? "Application" : "Ticket"} #${ticket.number} | ${plain(ticket.typeName, 80)}**`,
-        `From <@${ticket.opener.discordId}> ${when(ticket.createdAt)}\n**Status:** ${stageLine(ticket)} | **Handled by:** ${assigneeLine(ticket)}`
+    const url = `${baseUrl(webAppUrl)}/studio/tickets/${encodeURIComponent(ticket.id)}`;
+    const blocks: CardBlock[] = [
+        `## [${ticket.kind === TicketKind.Application ? "Application" : "Ticket"} #${ticket.number} - ${plain(ticket.typeName, 80)}](${url})`,
+        `From <@${ticket.opener.discordId}> ${when(ticket.createdAt)}\n**Status:** ${stageLine(ticket)} · **Handled by:** ${assigneeLine(ticket)}`
     ];
     const answers = answerBlocks(ticket, 200);
     if (answers !== null) {
-        blocks.push(answers);
+        blocks.push(divider(), answers);
     }
     if (ticket.decidedBy !== null) {
         blocks.push(`-# Decided by <@${ticket.decidedBy.discordId}>${ticket.decidedAt === null ? "" : ` ${when(ticket.decidedAt)}`}`);
@@ -336,7 +346,7 @@ export function staffCard(ticket: TicketDto, mentionRoleIds: readonly string[]):
     if (mentionRoleIds.length > 0 && isOpen) {
         blocks.push(`-# ${mentionRoleIds.map((id) => `<@&${id}>`).join(" ")}`);
     }
-    const controls = [
+    const controls: ButtonBuilder[] = [
         actionButton(
             `${ticketJoinPrefix}:${ticket.id}`,
             isOpen ? "Join ticket" : "Closed",
@@ -347,23 +357,22 @@ export function staffCard(ticket: TicketDto, mentionRoleIds: readonly string[]):
     if (isOpen && ticket.assignee === null) {
         controls.push(actionButton(`${ticketActionPrefix}:${TicketAction.Claim}:${ticket.id}`, "Claim", ButtonStyle.Secondary));
     }
-    blocks.push(buttons(...controls));
+    const { container, files } = brandedPanel(accentOf(ticket), blocks, {
+        actions: controls,
+        link: { label: "Open Ticket", url }
+    });
     return {
         flags: MessageFlags.IsComponentsV2,
-        components: [panel(accentOf(ticket), ...blocks)],
+        components: [container],
+        ...(files.length > 0 ? { files } : {}),
         allowedMentions: { parse: [], roles: isOpen ? [...mentionRoleIds] : [] }
     };
 }
 
-export function threadEvent(accent: Accent | null, title: string, body: string | null, note: string | null): V2Message {
-    const blocks: Block[] = [title];
-    if (body !== null) {
-        blocks.push(body);
-    }
-    if (note !== null) {
-        blocks.push(quote(note, 1000));
-    }
-    return message(panel(accent, ...blocks));
+export function threadEvent(accent: Accent | null, title: string, body: string | null, note: string | null, ticketUrl?: string): V2Message {
+    return card(accent ?? Accent.Cyan, [title, body, note === null ? null : quote(note, 1000)], {
+        link: ticketUrl === undefined ? undefined : { label: "Open Ticket", url: ticketUrl }
+    });
 }
 
 export function fillTemplate(
@@ -377,18 +386,13 @@ export function fillTemplate(
 }
 
 export function applicantNotice(accent: Accent, title: string, body: string, note: string | null, threadUrl: string | null): V2Message {
-    const blocks: Block[] = [`**${title}**`, body];
-    if (note !== null) {
-        blocks.push(quote(note, 1000));
-    }
-    if (threadUrl !== null) {
-        blocks.push(buttons(linkButton("Open your ticket", threadUrl)));
-    }
-    return message(panel(accent, ...blocks));
+    return card(accent, [`## ${title}`, body, note === null ? null : quote(note, 1000)], {
+        link: threadUrl === null ? undefined : { label: "Open your ticket", url: threadUrl }
+    });
 }
 
 export function webReply(username: string, content: string): V2Message {
-    return message(panel(null, `**${plain(username, 64)}** | staff`, content));
+    return message(panel(Accent.Cyan, `**${plain(username, 64)}** · staff`, content));
 }
 
 export interface TranscriptLine {

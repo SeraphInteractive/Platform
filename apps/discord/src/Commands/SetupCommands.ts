@@ -1,9 +1,15 @@
 import { Role } from "@platform/contracts";
 import { MessageFlags, PermissionFlagsBits, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
-import { Accent, asEdit, ephemeral, panel, pluralize } from "../Discord/Ui.js";
+import { Accent, asEdit, card, notice, pluralize } from "../Discord/Ui.js";
 import { ChannelPurpose } from "../State/SettingsStore.js";
 import { normalizeName } from "../Services/StudioRoles.js";
 import { requireManageGuild, requirePlatformRole, UserFacingError, type BotContext, type SlashCommand } from "./Command.js";
+
+const defaultWebAppUrl = "https://dev-app.projectstairway.net";
+
+function studioBaseUrl(webAppUrl?: string): string {
+    return (webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
+}
 
 export const botSetupCommand: SlashCommand = {
     definition: new SlashCommandBuilder()
@@ -112,14 +118,22 @@ export const botSetupCommand: SlashCommand = {
                 lines.push("- All channel webhooks synced with zero residual webhooks.");
             }
 
-            await interaction.editReply(asEdit(ephemeral(panel(null, lines.join("\n").trim()))));
+            const base = studioBaseUrl(context.configuration.webAppUrl);
+            await interaction.editReply(
+                asEdit(
+                    card(Accent.Cyan, [lines.join("\n").trim()], {
+                        ephemeral: true,
+                        link: { label: "Open Studio", url: `${base}/studio` }
+                    })
+                )
+            );
         } catch (error: unknown) {
             context.logger.error({ err: error }, "bot-setup command failed");
             const messageText =
                 error instanceof UserFacingError
                     ? error.message
                     : "Server setup failed. Verify the bot has Manage Channels, Manage Roles, and Manage Webhooks permissions.";
-            await interaction.editReply(asEdit(ephemeral(panel(Accent.Danger, `## Server Setup Failed\n${messageText}`))));
+            await interaction.editReply(asEdit(notice(`Server Setup Failed: ${messageText}`, Accent.Crimson)));
         }
     }
 };
@@ -148,8 +162,15 @@ export const syncRolesCommand: SlashCommand = {
             summary.errors.length > 0 ? `Encountered ${summary.errors.length} error(s) during sync.` : null
         ].filter((line): line is string => line !== null);
 
-        const accent = summary.errors.length > 0 ? Accent.Warning : Accent.Success;
-        await interaction.editReply(asEdit(ephemeral(panel(accent, lines.join("\n")))));
+        const base = studioBaseUrl(context.configuration.webAppUrl);
+        await interaction.editReply(
+            asEdit(
+                card(summary.errors.length > 0 ? Accent.Amber : Accent.Emerald, [lines.join("\n")], {
+                    ephemeral: true,
+                    link: { label: "Manage People", url: `${base}/studio/people` }
+                })
+            )
+        );
     }
 };
 
@@ -166,7 +187,11 @@ export const setAnnouncementsCommand: SlashCommand = {
         await context.settings.update((settings) => {
             settings.channels[ChannelPurpose.Announcements] = channel.id;
         });
-        await interaction.reply(ephemeral(panel(Accent.Success, `Announcements channel bound to <#${channel.id}>.`)));
+        await interaction.reply(
+            card(Accent.Emerald, ["## Announcements Channel Bound", `Public announcements will post in <#${channel.id}>.`], {
+                ephemeral: true
+            })
+        );
     }
 };
 
@@ -194,13 +219,21 @@ async function executeTestLogs(interaction: ChatInputCommandInteraction, context
     for (const res of results) {
         lines.push(`• **${res.name}:** ${res.success ? "Delivered" : `Failed (${res.error ?? "unresolved"})`}`);
     }
-    await interaction.editReply(asEdit(ephemeral(panel(Accent.Info, lines.join("\n")))));
+    const base = studioBaseUrl(context.configuration.webAppUrl);
+    await interaction.editReply(
+        asEdit(
+            card(Accent.Cyan, [lines.join("\n")], {
+                ephemeral: true,
+                link: { label: "Open Studio", url: `${base}/studio` }
+            })
+        )
+    );
 }
 
 export const testLogsCommand: SlashCommand = {
     definition: new SlashCommandBuilder()
         .setName("test-logs")
-        .setDescription("Send a test message titled 'test' to staff logging webhooks")
+        .setDescription("Send a verification probe to staff logging webhooks")
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addStringOption((option) =>
             option
@@ -224,7 +257,7 @@ export const testLogsCommand: SlashCommand = {
 export const testLoggingCommand: SlashCommand = {
     definition: new SlashCommandBuilder()
         .setName("test-logging")
-        .setDescription("Send a test message titled 'test' to staff logging webhooks")
+        .setDescription("Send a verification probe to staff logging webhooks")
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .addStringOption((option) =>
             option

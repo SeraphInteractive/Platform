@@ -146,7 +146,7 @@ async function startTicket(
     }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const result = await openTicket(interaction, context, placement, []);
-    await interaction.editReply(asEdit(ephemeral(panel(Accent.Success, result))));
+    await interaction.editReply(asEdit(ephemeral(panel(Accent.Emerald, result))));
 }
 
 async function showCategory(
@@ -157,7 +157,7 @@ async function showCategory(
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const category = await context.tickets.category(categoryId);
     if (category === null || !category.isEnabled) {
-        await interaction.editReply(asEdit(notice("This ticket category is not available any more.", Accent.Warning)));
+        await interaction.editReply(asEdit(notice("This ticket category is not available any more.", Accent.Amber)));
         return;
     }
     await interaction.editReply(asEdit(typePicker(category)));
@@ -195,7 +195,7 @@ export const ticketTypeHandler: ComponentHandler = {
         }
         const placement = await context.tickets.placement(typeId, false);
         if (placement === null) {
-            await interaction.reply(notice("That option is not available any more.", Accent.Warning));
+            await interaction.reply(notice("That option is not available any more.", Accent.Amber));
             return;
         }
         if (placement.type.listing !== null) {
@@ -217,7 +217,7 @@ export const ticketApplyHandler: ComponentHandler = {
         }
         const placement = await context.tickets.placement(typeId, false);
         if (placement === null) {
-            await interaction.reply(notice("That option is not available any more.", Accent.Warning));
+            await interaction.reply(notice("That option is not available any more.", Accent.Amber));
             return;
         }
         await startTicket(interaction, context, placement);
@@ -241,7 +241,7 @@ export const ticketFormHandler: ComponentHandler = {
             return value.length === 0 ? [] : [{ questionId: question.id, value }];
         });
         const result = await openTicket(interaction, context, placement, answers);
-        await interaction.editReply(asEdit(ephemeral(panel(Accent.Success, result))));
+        await interaction.editReply(asEdit(ephemeral(panel(Accent.Emerald, result))));
     }
 };
 
@@ -266,7 +266,7 @@ export const ticketJoinHandler: ComponentHandler = {
             await thread.setArchived(false, "Staff joined the ticket");
         }
         await thread.members.add(interaction.user.id);
-        await interaction.editReply(asEdit(ephemeral(panel(Accent.Success, `You joined <#${thread.id}>.`))));
+        await interaction.editReply(asEdit(ephemeral(panel(Accent.Emerald, `You joined <#${thread.id}>.`))));
     }
 };
 
@@ -320,7 +320,7 @@ export const ticketActionHandler: ComponentHandler = {
         if (parsed.action === TicketAction.Interview || parsed.action === TicketAction.Claim) {
             await interaction.deferReply({ flags: MessageFlags.Ephemeral });
             const result = await perform(context, ticket, parsed.action, interaction.user, null);
-            await interaction.editReply(asEdit(ephemeral(panel(Accent.Success, result))));
+            await interaction.editReply(asEdit(ephemeral(panel(Accent.Emerald, result))));
             return;
         }
         await interaction.showModal(noteForm(parsed.action, ticket));
@@ -339,7 +339,7 @@ export const ticketNoteHandler: ComponentHandler = {
         await requireActor(context, ticket, parsed.action, interaction);
         const note = interaction.fields.getTextInputValue(noteInputId).trim();
         const result = await perform(context, ticket, parsed.action, interaction.user, note.length === 0 ? null : note);
-        await interaction.editReply(asEdit(ephemeral(panel(Accent.Success, result))));
+        await interaction.editReply(asEdit(ephemeral(panel(Accent.Emerald, result))));
     }
 };
 
@@ -380,7 +380,7 @@ export const ticketCommand: SlashCommand = {
         const subcommand = interaction.options.getSubcommand();
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const done = async (text: string): Promise<void> => {
-            await interaction.editReply(asEdit(ephemeral(panel(Accent.Success, text))));
+            await interaction.editReply(asEdit(ephemeral(panel(Accent.Emerald, text))));
         };
         if (subcommand === "refresh") {
             if (interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) !== true || interaction.guild === null) {

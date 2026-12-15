@@ -126,18 +126,26 @@ describe("announcements API", () => {
             const lastCallArgs = mockFetch.mock.lastCall;
             expect(lastCallArgs).toBeDefined();
             const init = lastCallArgs?.[1];
-            expect(typeof init?.body).toBe("string");
-            const sentPayload = JSON.parse(init!.body as string) as {
+            expect(init?.body).toBeInstanceOf(FormData);
+            const form = init!.body as FormData;
+            const rawJson = form.get("payload_json");
+            expect(typeof rawJson).toBe("string");
+            expect(form.get("files[0]")).toBeInstanceOf(Blob);
+            const sentPayload = JSON.parse(rawJson as string) as {
                 username?: string;
                 avatar_url?: string;
                 content?: string;
-                components?: { type: number; content?: string }[];
+                components?: { type: number; content?: string; components?: { type: number; spacing?: number }[] }[];
                 allowed_mentions?: { parse?: string[]; roles?: string[]; users?: string[] };
             };
             expect(sentPayload.username).toBe("Project Stairway");
             expect(sentPayload.avatar_url).toBeUndefined();
             expect(sentPayload.content).toBeUndefined();
             expect(sentPayload.components?.[0]?.content).toBe("@everyone <@&100000000000000014> <@100000000000000015>");
+            const container = sentPayload.components?.[1];
+            expect(container?.components?.some((child) => child.type === 14 && child.spacing === 1)).toBe(true);
+            expect(container?.components?.some((child) => child.type === 14 && child.spacing === 2)).toBe(false);
+            expect(container?.components?.some((child) => child.type === 1)).toBe(true);
             expect(sentPayload.allowed_mentions?.parse).toContain("everyone");
             expect(sentPayload.allowed_mentions?.parse).not.toContain("roles");
             expect(sentPayload.allowed_mentions?.parse).not.toContain("users");

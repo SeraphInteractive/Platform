@@ -12,8 +12,24 @@ import { optionalUser, requireRole } from "../../Common/Security/Authorization.j
 import type { ServiceContainer } from "../../Composition/ServiceContainer.js";
 import { Role } from "../../Domain/Roles.js";
 import { departmentDiscordMaps, departments, discordSettings } from "../../Infrastructure/Database/Schema.js";
+import { wordmarkBuffer, wordmarkFileName } from "./Wordmark.js";
 
-const embedColor = 0x3498db; // clean stairway blue accent
+const embedColor = 0x2cd7f2;
+
+function announcementLinkFor(target: string, corsOrigins: readonly string[]): { readonly label: string; readonly url: string } {
+    const base = (
+        process.env.WEB_APP_URL?.replace(/\/+$/u, "") ??
+        corsOrigins.find((origin) => origin.startsWith("https://")) ??
+        "https://app.projectstairway.net"
+    ).replace(/\/+$/u, "");
+    if (target === "production") {
+        return { label: "View Roadmap", url: `${base}/roadmap` };
+    }
+    if (target === "all_departments" || target.startsWith("department:")) {
+        return { label: "Open Grab-box", url: `${base}/grabbox` };
+    }
+    return { label: "Open Platform", url: base };
+}
 
 export const announcementsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }> = async (application, { services }) => {
     const { database } = services;
@@ -71,6 +87,7 @@ export const announcementsRoutes: FastifyPluginAsyncZod<{ services: ServiceConta
                 allowedMentions.users = pings.userIds;
             }
 
+            const link = announcementLinkFor(target, services.configuration.security.corsOrigins);
             const components: { type: number; accent_color?: number; content?: string; components?: unknown[] }[] = [];
             if (pingText.length > 0) {
                 // components v2 rejects top-level content, mentions must live in text display
@@ -84,6 +101,15 @@ export const announcementsRoutes: FastifyPluginAsyncZod<{ services: ServiceConta
                 accent_color: embedColor,
                 components: [
                     {
+                        type: 12,
+                        items: [{ media: { url: `attachment://${wordmarkFileName}` } }]
+                    },
+                    {
+                        type: 14,
+                        divider: true,
+                        spacing: 1
+                    },
+                    {
                         type: 10,
                         content: `# ${title.trim()}`
                     },
@@ -94,6 +120,15 @@ export const announcementsRoutes: FastifyPluginAsyncZod<{ services: ServiceConta
                     {
                         type: 10,
                         content: `-# ~ ${authorName}`
+                    },
+                    {
+                        type: 14,
+                        divider: true,
+                        spacing: 1
+                    },
+                    {
+                        type: 1,
+                        components: [{ type: 2, style: 5, label: link.label, url: link.url }]
                     }
                 ]
             });
@@ -187,10 +222,12 @@ export const announcementsRoutes: FastifyPluginAsyncZod<{ services: ServiceConta
                             return;
                         }
                         const targetUrl = item.url.includes("?") ? `${item.url}&with_components=true` : `${item.url}?with_components=true`;
+                        const form = new FormData();
+                        form.append("payload_json", JSON.stringify(webhookPayload));
+                        form.append("files[0]", new Blob([wordmarkBuffer], { type: "image/png" }), wordmarkFileName);
                         const response = await fetch(targetUrl, {
                             method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify(webhookPayload),
+                            body: form,
                             signal: AbortSignal.timeout(10_000)
                         });
                         if (response.ok || response.status === 204) {

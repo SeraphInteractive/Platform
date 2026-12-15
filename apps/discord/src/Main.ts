@@ -5,7 +5,8 @@ import { PlatformApiClient } from "./Api/PlatformApiClient.js";
 import type { BotContext } from "./Commands/Command.js";
 import { createLogger } from "./Common/Logger.js";
 import { ConfigurationError, loadBotConfiguration } from "./Configuration/BotConfiguration.js";
-import { Accent, message, panel } from "./Discord/Ui.js";
+import { Accent, card } from "./Discord/Ui.js";
+import { roleOverrideBlockedCard, roleOverrideBlockedDm } from "./Views/NotificationViews.js";
 import { discordRest, discordRestOptions } from "./Discord/Rest.js";
 import { InteractionRouter, slashCommands } from "./Interactions/InteractionRouter.js";
 import { NotificationDispatcher } from "./Services/NotificationDispatcher.js";
@@ -14,12 +15,7 @@ import { RoleReconciliationService } from "./Services/RoleReconciliationService.
 import { RoleSyncScheduler } from "./Services/RoleSyncScheduler.js";
 import { ProfanityFilter } from "./Services/ProfanityFilter.js";
 import { ServerProvisioner } from "./Services/ServerProvisioner.js";
-import {
-    isStudioOrLegacyRole,
-    recentlyManagedMemberIds,
-    studioRoleAndSpecialtiesOf,
-    syncMemberStudioRoles
-} from "./Services/StudioRoles.js";
+import { isStudioOrLegacyRole, recentlyManagedMemberIds, syncMemberStudioRoles } from "./Services/StudioRoles.js";
 import { TaskForum } from "./Services/TaskForum.js";
 import { TicketDesk } from "./Services/TicketDesk.js";
 import { CrewCheckIns } from "./Services/CrewCheckIns.js";
@@ -54,7 +50,7 @@ async function main(): Promise<void> {
         ],
         ...discordRestOptions
     });
-    const forum = new TaskForum(client, configuration.guildId, settings, api, logger);
+    const forum = new TaskForum(client, configuration.guildId, settings, api, logger, configuration.webAppUrl);
     const webhookUrls = {
         telemetry: configuration.telemetryWebhookUrl ?? settings.webhook("telemetry"),
         securityAlerts: settings.webhook("securityAlerts") ?? settings.webhook("telemetry"),
@@ -75,7 +71,7 @@ async function main(): Promise<void> {
         configuration.webAppUrl
     );
     const tickets = new TicketDesk(client, configuration.guildId, api, logger, configuration.webAppUrl);
-    const checkIns = new CrewCheckIns(client, configuration.guildId, api, logger);
+    const checkIns = new CrewCheckIns(client, configuration.guildId, api, logger, configuration.webAppUrl);
     const consumer = new NotificationConsumer(
         api,
         settings,
@@ -103,9 +99,9 @@ async function main(): Promise<void> {
     const reminders = new ReminderStore(configuration.dataDirectory);
     await reminders.load();
     const reminderScheduler = new ReminderScheduler(client, reminders, logger);
-    const roleReconciler = new RoleReconciliationService(api, provisioner, settings, client, logger);
+    const roleReconciler = new RoleReconciliationService(api, provisioner, settings, client, logger, configuration.webAppUrl);
     const roleScheduler = new RoleSyncScheduler(roleReconciler, configuration.guildId, client, logger);
-    const profanityFilter = new ProfanityFilter(client, configuration.guildId, settings, warnings, logger, api);
+    const profanityFilter = new ProfanityFilter(client, configuration.guildId, settings, warnings, logger, api, configuration.webAppUrl);
     const context: BotContext = {
         configuration,
         api,
@@ -236,14 +232,15 @@ async function main(): Promise<void> {
                         if (ch !== null && ch.isSendable() && !ch.isDMBased()) {
                             await (ch as SendableChannels)
                                 .send(
-                                    message(
-                                        panel(
-                                            Accent.Info,
-                                            "**Timeout Removed in Discord Client**",
+                                    card(
+                                        Accent.Cyan,
+                                        [
+                                            "## Timeout Removed in Discord Client",
                                             `**Member:** <@${newMember.id}>\n` +
                                                 `**Status:** Built-in timeout removed. Offence level stepped down to Stage ${updated.offenceLevel}.\n` +
-                                                `**Stage Warnings:** Reset to 0`
-                                        )
+                                                "**Stage Warnings:** Reset to 0"
+                                        ],
+                                        { link: { label: "Manage People", url: `${configuration.webAppUrl}/studio/people` } }
                                     )
                                 )
                                 .catch(() => undefined);
@@ -252,7 +249,7 @@ async function main(): Promise<void> {
                 }
             }
 
-            // sync manual role edits from discord back to platform
+            // revert manual discord studio role edits back to authoritative platform /people state
             const oldRoleIds = new Set(oldMember.roles.cache.keys());
             const newRoleIds = new Set(newMember.roles.cache.keys());
             const addedRoleIds = [...newRoleIds].filter((id) => !oldRoleIds.has(id));
@@ -283,25 +280,40 @@ async function main(): Promise<void> {
                     }
 
                     try {
-                        const mapped = studioRoleAndSpecialtiesOf(newMember);
-                        const executorUser = entry?.executor;
-                        const executor =
-                            executorUser !== null && executorUser !== undefined
-                                ? {
-                                      id: executorUser.id,
-                                      username: executorUser.globalName ?? executorUser.username ?? "Unknown",
-                                      avatar: executorUser.avatar ?? null
-                                  }
-                                : undefined;
-                        const clientToUse = executor !== undefined ? api.as(executor) : api;
-                        await clientToUse.setRole(
-                            newMember.id,
-                            mapped.role,
-                            mapped.specialties,
-                            newMember.user.globalName ?? newMember.user.username
+                        const dbUser = await api.getUserByDiscordId(newMember.id);
+                        const targetRole = dbUser?.role ?? Role.Member;
+                        const targetSpecialties = dbUser?.specialties ?? [];
+                        const syncResult = await syncMemberStudioRoles(
+                            newMember,
+                            targetRole,
+                            targetSpecialties,
+                            "Reverted manual Discord role edit; platform /people is authoritative",
+                            { preserveAssignedRoles: false }
                         );
+                        if (syncResult.modified) {
+                            const actorUser = isRecent && isTargetMember ? (entry?.executor ?? null) : null;
+                            if (actorUser !== null && !actorUser.bot) {
+                                await actorUser.send(roleOverrideBlockedDm(newMember.id, configuration.webAppUrl)).catch(() => undefined);
+                            }
+                            const modChannelId = settings.channel(ChannelPurpose.ModerationLogs);
+                            if (modChannelId !== undefined) {
+                                const ch = await client.channels.fetch(modChannelId).catch(() => null);
+                                if (ch !== null && ch.isSendable() && !ch.isDMBased()) {
+                                    const summaryParts = [
+                                        syncResult.removed.length > 0 ? `stripped ${syncResult.removed.length}` : null,
+                                        syncResult.added.length > 0 ? `restored ${syncResult.added.length}` : null
+                                    ].filter((part): part is string => part !== null);
+                                    const summary = `Reverted to platform role **${targetRole}**${summaryParts.length > 0 ? ` (${summaryParts.join(", ")})` : ""}.`;
+                                    await (ch as SendableChannels)
+                                        .send(
+                                            roleOverrideBlockedCard(newMember.id, actorUser?.id ?? null, summary, configuration.webAppUrl)
+                                        )
+                                        .catch(() => undefined);
+                                }
+                            }
+                        }
                     } catch (err: unknown) {
-                        logger.warn({ err, memberId: newMember.id }, "failed to sync manual discord role update to api");
+                        logger.warn({ err, memberId: newMember.id }, "failed to revert manual discord role edit");
                     }
                 }
             }

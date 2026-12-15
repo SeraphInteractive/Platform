@@ -53,10 +53,10 @@ describe("crew check-in views", () => {
     it("only messages the supervisor when there is something to send", () => {
         expect(outcomeMessage(survey({ outcome: FeedbackOutcome.NoAction }))).toBeNull();
         const steps = serialized(outcomeMessage(survey({ outcome: FeedbackOutcome.Mitigation, outcomeMessage: "Post weekly deadlines." })));
-        expect(steps).toContain("Next steps from project leadership");
+        expect(steps).toContain("Next Steps from Leadership");
         expect(steps).toContain("Post weekly deadlines.");
         expect(serialized(outcomeMessage(survey({ outcome: FeedbackOutcome.Acknowledged, outcomeMessage: "Good job!" })))).toContain(
-            "A note from project leadership"
+            "Leadership Check-in Note"
         );
     });
 });

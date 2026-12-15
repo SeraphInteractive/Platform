@@ -1,5 +1,6 @@
 import type { Client } from "discord.js";
 import type { Logger } from "pino";
+import { Accent, card } from "../Discord/Ui.js";
 import type { ReminderStore } from "../State/ReminderStore.js";
 
 export class ReminderScheduler {
@@ -58,7 +59,7 @@ export class ReminderScheduler {
         for (const reminder of fired) {
             try {
                 const user = await this.client.users.fetch(reminder.userId);
-                await user.send(`**Reminder:** ${reminder.message}`);
+                await user.send(card(Accent.Cyan, ["## Reminder", reminder.message]));
             } catch (error: unknown) {
                 this.logger.warn({ err: error, userId: reminder.userId, reminderId: reminder.id }, "failed to DM reminder");
             }

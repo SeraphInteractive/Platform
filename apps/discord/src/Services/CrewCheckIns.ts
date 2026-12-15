@@ -9,7 +9,8 @@ export class CrewCheckIns {
         private readonly client: Client,
         private readonly guildId: string,
         private readonly api: PlatformApiClient,
-        private readonly logger: Logger
+        private readonly logger: Logger,
+        private readonly webAppUrl?: string
     ) {}
 
     public async start(): Promise<void> {
@@ -43,7 +44,12 @@ export class CrewCheckIns {
         }
         const payload = checkInMessage(survey, false);
         await posted
-            .edit({ components: payload.components, flags: payload.flags, allowedMentions: { parse: [] } })
+            .edit({
+                components: payload.components,
+                flags: payload.flags,
+                allowedMentions: { parse: [] },
+                ...(payload.files && payload.files.length > 0 ? { files: [...payload.files] } : {})
+            })
             .catch((error: unknown) => {
                 this.logger.warn({ err: error, survey: surveyId }, "failed to mark a crew check-in closed");
             });
@@ -51,7 +57,7 @@ export class CrewCheckIns {
 
     public async outcome(surveyId: string): Promise<void> {
         const survey = await this.load(surveyId);
-        const payload = survey === null ? null : outcomeMessage(survey);
+        const payload = survey === null ? null : outcomeMessage(survey, this.webAppUrl);
         if (survey === null || payload === null) {
             return;
         }

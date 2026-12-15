@@ -12,23 +12,33 @@ import {
     TextDisplayBuilder,
     type MessageActionRowComponentBuilder
 } from "discord.js";
+import { bannerAttachment, bannerGallery, wordmarkAttachment, wordmarkGallery } from "./Banner.js";
 
 export enum Accent {
-    Neutral = 0x4f545c,
-    Info = 0x3b82f6,
-    Success = 0x22a55b,
-    Warning = 0xe0a030,
-    Danger = 0xd83c3e
+    Cyan = 0x2cd7f2,
+    Violet = 0x7c3aed,
+    Emerald = 0x22c55e,
+    Amber = 0xf59e0b,
+    Crimson = 0xef4444,
+    Slate = 0x64748b
 }
 
 export type Block = string | SeparatorBuilder | MediaGalleryBuilder | ActionRowBuilder<MessageActionRowComponentBuilder>;
 
+export type CardBlock = Block | null;
+
 export type TopLevelComponent = ContainerBuilder | TextDisplayBuilder | ActionRowBuilder<MessageActionRowComponentBuilder>;
+
+export interface V2Attachment {
+    readonly attachment: Buffer;
+    readonly name: string;
+}
 
 export interface V2Message {
     readonly flags: number;
     readonly components: TopLevelComponent[];
     readonly allowedMentions: { readonly parse: [] };
+    readonly files?: readonly V2Attachment[];
     readonly withComponents?: boolean;
     readonly username?: string;
     readonly avatarURL?: string;
@@ -102,6 +112,78 @@ export function ephemeral(...components: readonly TopLevelComponent[]): V2Messag
     return {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
         components: [...components],
+        allowedMentions: { parse: [] },
+        withComponents: true
+    };
+}
+
+export interface CardLink {
+    readonly label: string;
+    readonly url: string;
+}
+
+export type CardBannerMode = boolean | "compact" | "wordmark";
+
+export interface CardOptions {
+    readonly ephemeral?: boolean;
+    readonly link?: CardLink;
+    readonly actions?: readonly ButtonBuilder[];
+    readonly banner?: CardBannerMode;
+}
+
+// merge consecutive text blocks so card layout stays compact inside one text display
+function compactBlocks(items: readonly CardBlock[]): Block[] {
+    const blocks: Block[] = [];
+    for (const item of items) {
+        if (item === null) {
+            continue;
+        }
+        const previous = blocks.at(-1);
+        if (typeof item === "string" && typeof previous === "string") {
+            blocks[blocks.length - 1] = `${previous}\n${item}`;
+        } else {
+            blocks.push(item);
+        }
+    }
+    return blocks;
+}
+
+export function brandedPanel(
+    accent: Accent | number | null,
+    items: readonly CardBlock[],
+    options: Omit<CardOptions, "ephemeral"> = {}
+): { readonly container: ContainerBuilder; readonly files: readonly V2Attachment[] } {
+    const bannerMode = options.banner ?? "compact";
+    const headerBlocks: Block[] = bannerMode === false ? [] : [bannerMode === "wordmark" ? wordmarkGallery() : bannerGallery(), divider()];
+    const headerFiles: readonly V2Attachment[] =
+        bannerMode === false ? [] : [bannerMode === "wordmark" ? wordmarkAttachment() : bannerAttachment()];
+
+    const footerButtons: ButtonBuilder[] = [...(options.actions ?? [])];
+    if (options.link !== undefined) {
+        footerButtons.push(linkButton(options.link.label, options.link.url));
+    }
+
+    const bodyBlocks = compactBlocks(items);
+    const fullBlocks: Block[] = [...headerBlocks, ...bodyBlocks];
+    if (footerButtons.length > 0) {
+        fullBlocks.push(divider());
+        for (let i = 0; i < footerButtons.length; i += 5) {
+            fullBlocks.push(buttons(...footerButtons.slice(i, i + 5)));
+        }
+    }
+
+    return {
+        container: panel(accent, ...fullBlocks),
+        files: headerFiles
+    };
+}
+
+export function card(accent: Accent | number | null, items: readonly CardBlock[], options: CardOptions = {}): V2Message {
+    const { container, files } = brandedPanel(accent, items, options);
+    return {
+        flags: options.ephemeral ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral : MessageFlags.IsComponentsV2,
+        components: [container],
+        ...(files.length > 0 ? { files: [...files] } : {}),
         allowedMentions: { parse: [] },
         withComponents: true
     };
@@ -209,6 +291,12 @@ export function asEdit(payload: V2Message): {
     components: TopLevelComponent[];
     flags: MessageFlags.IsComponentsV2;
     allowedMentions: { parse: [] };
+    files?: V2Attachment[];
 } {
-    return { components: payload.components, flags: MessageFlags.IsComponentsV2, allowedMentions: payload.allowedMentions };
+    return {
+        components: payload.components,
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: payload.allowedMentions,
+        ...(payload.files && payload.files.length > 0 ? { files: [...payload.files] } : {})
+    };
 }

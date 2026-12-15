@@ -1,5 +1,4 @@
 import {
-    ActionRowBuilder,
     ButtonBuilder,
     ButtonStyle,
     type Client,
@@ -10,10 +9,12 @@ import {
 } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
-import { Accent, message, panel, plain } from "../Discord/Ui.js";
+import { Accent, card, plain } from "../Discord/Ui.js";
 import { ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
 import { type InfractionPenalty, type WarningStore } from "../State/WarningStore.js";
 import { isExecutive, isLeadership, studioRoles } from "./StudioRoles.js";
+
+const defaultWebAppUrl = "https://dev-app.projectstairway.net";
 
 // word boundaries and exact root patterns for banned profanity & slurs
 const profanityPatterns: readonly RegExp[] = Object.freeze([
@@ -149,8 +150,13 @@ export class ProfanityFilter {
         private readonly settings: SettingsStore,
         private readonly warningStore: WarningStore,
         private readonly logger: Logger,
-        private readonly api?: PlatformApiClient
+        private readonly api?: PlatformApiClient,
+        private readonly webAppUrl?: string
     ) {}
+
+    private rulesUrl(): string {
+        return `${(this.webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "")}/rules`;
+    }
 
     public start(): void {
         if (this.api !== undefined) {
@@ -247,27 +253,29 @@ export class ProfanityFilter {
             "profanity detected by automod"
         );
 
+        const rulesLink = this.rulesUrl();
         switch (penalty.type) {
             case "warning": {
                 const stageLabel = penalty.offenceLevel === 0 ? "1st offence stage" : "2nd offence stage";
                 await author
                     .send(
-                        message(
-                            panel(
-                                Accent.Warning,
-                                `**Warning: Prohibited Language (${penalty.current}/${penalty.max})**`,
-                                `Your message in <#${channel.id}> was removed by AutoMod for prohibited language.\n\n` +
-                                    `**Removed content:**\n> ${snippet}\n\n` +
-                                    `*Current progress:* **${penalty.current}/${penalty.max} warnings** (${stageLabel}).\n` +
-                                    `Please keep discussions respectful and PG-13 in accordance with our [Discord Rules](https://dev-api.projectstairway.net/rules).`
-                            )
+                        card(
+                            Accent.Amber,
+                            [
+                                `## Warning: Prohibited Language (${penalty.current}/${penalty.max})`,
+                                `Your message in <#${channel.id}> was removed by AutoMod for prohibited language.`,
+                                `**Removed content:**\n> ${snippet}`,
+                                `*Current progress:* **${penalty.current}/${penalty.max} warnings** (${stageLabel}).\n` +
+                                    `Please keep discussions respectful and PG-13 in accordance with our [Discord Rules](${rulesLink}).`
+                            ],
+                            { link: { label: "Discord Rules", url: rulesLink } }
                         )
                     )
                     .catch(() => undefined);
 
                 await this.logToModChannel(
-                    Accent.Warning,
-                    `**AutoMod Warning (${penalty.current}/${penalty.max})**`,
+                    Accent.Amber,
+                    `## AutoMod Warning (${penalty.current}/${penalty.max})`,
                     `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                         `**Channel:** <#${channel.id}>\n` +
                         `**Warning count:** **${penalty.current}/${penalty.max}** (${stageLabel})\n` +
@@ -282,22 +290,23 @@ export class ProfanityFilter {
                 if (isStaff) {
                     await author
                         .send(
-                            message(
-                                panel(
-                                    Accent.Warning,
-                                    `**1st Offence Reached: 5 Warnings**`,
-                                    `You have reached **5 warnings** for prohibited language in Project Stairway.\n\n` +
-                                        `**Violation snippet:**\n> ${snippet}\n\n` +
-                                        `Staff notice: Timeouts are bypassed for staff roles. Next penalty threshold is 3 additional warnings (2nd offence).\n` +
-                                        `Please review our [Discord Rules](https://dev-api.projectstairway.net/rules).`
-                                )
+                            card(
+                                Accent.Amber,
+                                [
+                                    "## 1st Offence Reached: 5 Warnings",
+                                    "You have reached **5 warnings** for prohibited language in Project Stairway.",
+                                    `**Violation snippet:**\n> ${snippet}`,
+                                    `Staff notice: Timeouts are bypassed for staff roles. Next penalty threshold is 3 additional warnings (2nd offence).\n` +
+                                        `Please review our [Discord Rules](${rulesLink}).`
+                                ],
+                                { link: { label: "Discord Rules", url: rulesLink } }
                             )
                         )
                         .catch(() => undefined);
 
                     await this.logToModChannel(
-                        Accent.Warning,
-                        `**1st Offence: Staff Warning Reached (Timeout Bypassed)**`,
+                        Accent.Amber,
+                        "## 1st Offence: Staff Warning Reached (Timeout Bypassed)",
                         `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                             `**Channel:** <#${channel.id}>\n` +
                             `**Status:** Reached 5 warnings (Staff role: 24h timeout bypassed)\n` +
@@ -316,22 +325,23 @@ export class ProfanityFilter {
 
                 await author
                     .send(
-                        message(
-                            panel(
-                                Accent.Danger,
-                                `**1st Offence: You have been timed out for 24 hours**`,
-                                `You have reached **5 warnings** for prohibited language in Project Stairway.\n\n` +
-                                    `**Violation snippet:**\n> ${snippet}\n\n` +
-                                    `*Next penalty:* 3 more warnings will trigger a **1-week timeout (2nd offence)**.\n` +
-                                    `Please review our [Discord Rules](https://dev-api.projectstairway.net/rules) before returning to chat.`
-                            )
+                        card(
+                            Accent.Crimson,
+                            [
+                                "## 1st Offence: 24-Hour Timeout",
+                                "You have reached **5 warnings** for prohibited language in Project Stairway.",
+                                `**Violation snippet:**\n> ${snippet}`,
+                                `*Next penalty:* 3 more warnings will trigger a **1-week timeout (2nd offence)**.\n` +
+                                    `Please review our [Discord Rules](${rulesLink}) before returning to chat.`
+                            ],
+                            { link: { label: "Discord Rules", url: rulesLink } }
                         )
                     )
                     .catch(() => undefined);
 
                 await this.logToModChannel(
-                    Accent.Danger,
-                    `**1st Offence: 24-Hour Timeout Applied**`,
+                    Accent.Crimson,
+                    "## 1st Offence: 24-Hour Timeout Applied",
                     `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                         `**Channel:** <#${channel.id}>\n` +
                         `**Status:** Reached 5 warnings (24h timeout executed)\n` +
@@ -346,22 +356,23 @@ export class ProfanityFilter {
                 if (isStaff) {
                     await author
                         .send(
-                            message(
-                                panel(
-                                    Accent.Danger,
-                                    `**2nd Offence Reached: 3 Additional Warnings**`,
-                                    `You have reached **3 additional warnings** after your previous offence threshold.\n\n` +
-                                        `**Violation snippet:**\n> ${snippet}\n\n` +
-                                        `Staff notice: 1-week timeout was bypassed for staff roles.\n` +
-                                        `Final warning: Exceeding this stage will alert Executive Leadership for administrative review.`
-                                )
+                            card(
+                                Accent.Crimson,
+                                [
+                                    "## 2nd Offence Reached: 3 Additional Warnings",
+                                    "You have reached **3 additional warnings** after your previous offence threshold.",
+                                    `**Violation snippet:**\n> ${snippet}`,
+                                    "Staff notice: 1-week timeout was bypassed for staff roles.\n" +
+                                        "Final warning: Exceeding this stage will alert Executive Leadership for administrative review."
+                                ],
+                                { link: { label: "Discord Rules", url: rulesLink } }
                             )
                         )
                         .catch(() => undefined);
 
                     await this.logToModChannel(
-                        Accent.Danger,
-                        `**2nd Offence: Staff Warning Reached (Timeout Bypassed)**`,
+                        Accent.Crimson,
+                        "## 2nd Offence: Staff Warning Reached (Timeout Bypassed)",
                         `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                             `**Channel:** <#${channel.id}>\n` +
                             `**Status:** Reached 2nd offence stage (Staff role: 1-week timeout bypassed)\n` +
@@ -380,22 +391,23 @@ export class ProfanityFilter {
 
                 await author
                     .send(
-                        message(
-                            panel(
-                                Accent.Danger,
-                                `**2nd Offence: You have been timed out for 1 week**`,
-                                `You have reached **3 additional warnings** after your previous timeout.\n\n` +
-                                    `**Violation snippet:**\n> ${snippet}\n\n` +
-                                    `**Final Warning:** 1 more violation will result in a **1-month server ban**.\n` +
-                                    `Please review our [Discord Rules](https://dev-api.projectstairway.net/rules).`
-                            )
+                        card(
+                            Accent.Crimson,
+                            [
+                                "## 2nd Offence: 1-Week Timeout",
+                                "You have reached **3 additional warnings** after your previous timeout.",
+                                `**Violation snippet:**\n> ${snippet}`,
+                                `**Final Warning:** 1 more violation will result in a **1-month server ban**.\n` +
+                                    `Please review our [Discord Rules](${rulesLink}).`
+                            ],
+                            { link: { label: "Discord Rules", url: rulesLink } }
                         )
                     )
                     .catch(() => undefined);
 
                 await this.logToModChannel(
-                    Accent.Danger,
-                    `**2nd Offence: 1-Week Timeout Applied**`,
+                    Accent.Crimson,
+                    "## 2nd Offence: 1-Week Timeout Applied",
                     `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                         `**Channel:** <#${channel.id}>\n` +
                         `**Status:** Reached 2nd offence (1-week timeout executed)\n` +
@@ -421,21 +433,18 @@ export class ProfanityFilter {
 
                     await author
                         .send(
-                            message(
-                                panel(
-                                    Accent.Danger,
-                                    `**Staff Escalation: Stage 2 Offences Exceeded**`,
-                                    `You have exceeded Stage 2 offences for prohibited language in Project Stairway.\n\n` +
-                                        `**Violation snippet:**\n> ${snippet}\n\n` +
-                                        `Staff notice: Automatic server bans are bypassed for staff roles. Executive Leadership has been notified for administrative review.`
-                                )
-                            )
+                            card(Accent.Crimson, [
+                                "## Staff Escalation: Stage 2 Offences Exceeded",
+                                "You have exceeded Stage 2 offences for prohibited language in Project Stairway.",
+                                `**Violation snippet:**\n> ${snippet}`,
+                                "Staff notice: Automatic server bans are bypassed for staff roles. Executive Leadership has been notified for administrative review."
+                            ])
                         )
                         .catch(() => undefined);
 
                     await this.logToModChannel(
-                        Accent.Danger,
-                        `**Staff Escalation: Supervisor Exceeded Stage 2 Offences**`,
+                        Accent.Crimson,
+                        "## Staff Escalation: Supervisor Exceeded Stage 2 Offences",
                         `${execPings}\n` +
                             `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                             `**Channel:** <#${channel.id}>\n` +
@@ -447,21 +456,29 @@ export class ProfanityFilter {
                     return;
                 }
 
-                const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-                    new ButtonBuilder().setCustomId("apology_request").setLabel("Request Ban Apology Review").setStyle(ButtonStyle.Primary)
-                );
+                const apologyButton = new ButtonBuilder()
+                    .setCustomId("apology_request")
+                    .setLabel("Request Ban Apology Review")
+                    .setStyle(ButtonStyle.Primary);
 
                 // send DM with apology review request button before banning
                 await author
-                    .send({
-                        content:
-                            `**3rd Offence: You have been banned from Project Stairway**\n\n` +
-                            `You have accumulated repeated profanity violations after multiple timeouts.\n` +
-                            `**Violation snippet:**\n> ${snippet}\n\n` +
-                            `Only banned members who submit a sincere apology may be reviewed by leadership for unbanning.\n` +
-                            `Use the **/ban-apology** command or click the button below to submit your apology for supervisor review:`,
-                        components: [row]
-                    })
+                    .send(
+                        card(
+                            Accent.Crimson,
+                            [
+                                "## 3rd Offence: Server Ban",
+                                "You have accumulated repeated profanity violations after multiple timeouts.",
+                                `**Violation snippet:**\n> ${snippet}`,
+                                "Only banned members who submit a sincere apology may be reviewed by leadership for unbanning.\n" +
+                                    "Use `/ban-apology` or click the button below to submit your apology for supervisor review:"
+                            ],
+                            {
+                                actions: [apologyButton],
+                                link: { label: "Discord Rules", url: rulesLink }
+                            }
+                        )
+                    )
                     .catch(() => undefined);
 
                 if (guild !== null) {
@@ -475,8 +492,8 @@ export class ProfanityFilter {
                 }
 
                 await this.logToModChannel(
-                    Accent.Danger,
-                    `**3rd Offence: User Banned from Server**`,
+                    Accent.Crimson,
+                    "## 3rd Offence: User Banned from Server",
                     `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                         `**Channel:** <#${channel.id}>\n` +
                         `**Status:** Reached 3rd offence (Server ban executed)\n` +
@@ -496,9 +513,11 @@ export class ProfanityFilter {
         }
         const ch = await this.client.channels.fetch(modChannelId).catch(() => null);
         if (ch !== null && ch.isSendable() && !ch.isDMBased()) {
-            await (ch as SendableChannels).send(message(panel(accent, title, body))).catch((err) => {
-                this.logger.warn({ err }, "failed to post to moderation-logs channel");
-            });
+            await (ch as SendableChannels)
+                .send(card(accent, [title, body], { link: { label: "Discord Rules", url: this.rulesUrl() } }))
+                .catch((err) => {
+                    this.logger.warn({ err }, "failed to post to moderation-logs channel");
+                });
         }
     }
 }

@@ -104,7 +104,7 @@ export async function replyWithError(
     error: unknown,
     logger: Logger
 ): Promise<void> {
-    const payload = notice(describeError(error, logger), Accent.Danger);
+    const payload = notice(describeError(error, logger), Accent.Crimson);
     if (interaction.deferred && !interaction.replied) {
         // edit existing deferred placeholder so the spinner terminates
         await interaction.editReply(payload).catch(() => undefined);

@@ -9,22 +9,14 @@ import {
     shotTypeToDepartment,
     type PlatformNotification
 } from "@platform/contracts";
-import {
-    ChannelType,
-    WebhookClient,
-    type Client,
-    type Collection,
-    type ContainerBuilder,
-    type SendableChannels,
-    type Webhook
-} from "discord.js";
+import { ChannelType, WebhookClient, type Client, type Collection, type SendableChannels, type Webhook } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
-import { BoundRole, ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
+import { ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
 import { resolveBotAvatarUrl } from "../Discord/BotAvatar.js";
-import { Accent, capitalize, message, panel, person, plain, richQuote, when } from "../Discord/Ui.js";
+import { Accent, card, type V2Message } from "../Discord/Ui.js";
 import { discordRestOptions, isSafeDiscordWebhookUrl } from "../Discord/Rest.js";
-import { renderNotification } from "../Views/NotificationViews.js";
+import { entryApprovedDm, renderDepartmentLog, renderNotification, submissionReviewedDm } from "../Views/NotificationViews.js";
 import { reviewCard, threadUpdate } from "../Views/TaskViews.js";
 import { normalizeName, syncMemberStudioRoles } from "./StudioRoles.js";
 import type { TaskForum } from "./TaskForum.js";
@@ -149,14 +141,18 @@ export class NotificationDispatcher {
         return resolveBotAvatarUrl(this.client);
     }
 
-    private async sendDepartmentLogBySlug(deptSlug: string, panelContent: ContainerBuilder, failureMessage: string): Promise<void> {
+    private async sendDepartmentLogBySlug(deptSlug: string, payload: V2Message, failureMessage: string): Promise<void> {
         const hook = await this.getLogsWebhookForDeptSlug(deptSlug);
         if (hook === null) {
             return;
         }
         await hook
             .send({
-                ...message(panelContent),
+                flags: payload.flags,
+                components: payload.components,
+                allowedMentions: payload.allowedMentions,
+                withComponents: true,
+                ...(payload.files && payload.files.length > 0 ? { files: [...payload.files] } : {}),
                 username: this.departmentWebhookNameBySlug(deptSlug),
                 avatarURL: this.avatarUrl()
             })
@@ -165,11 +161,7 @@ export class NotificationDispatcher {
             });
     }
 
-    private async sendDepartmentLog(
-        shotType: ShotType | null | undefined,
-        panelContent: ContainerBuilder,
-        failureMessage: string
-    ): Promise<void> {
+    private async sendDepartmentLog(shotType: ShotType | null | undefined, payload: V2Message, failureMessage: string): Promise<void> {
         if (!shotType) {
             return;
         }
@@ -177,7 +169,7 @@ export class NotificationDispatcher {
         if (!deptSlug) {
             return;
         }
-        await this.sendDepartmentLogBySlug(deptSlug, panelContent, failureMessage);
+        await this.sendDepartmentLogBySlug(deptSlug, payload, failureMessage);
     }
 
     private async resolveWebhook(purpose: ChannelPurpose, channel: SendableChannels | null): Promise<WebhookClient | null> {
@@ -318,6 +310,7 @@ export class NotificationDispatcher {
                         components: rendered.message.components,
                         allowedMentions: rendered.message.allowedMentions,
                         withComponents: true,
+                        ...(rendered.message.files && rendered.message.files.length > 0 ? { files: [...rendered.message.files] } : {}),
                         username:
                             webhook === this.webhookClients[ChannelPurpose.Telemetry] ||
                             (channel !== null && (channel as { name?: string }).name === "telemetry-alerts")
@@ -388,11 +381,7 @@ export class NotificationDispatcher {
                 await this.forum.ensureThreadFor(notification.shot.id);
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
-                    panel(
-                        Accent.Info,
-                        "**Task Created**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}**\nDifficulty: ${capitalize(notification.shot.difficulty)} | ${notification.shot.sceneNumber === null ? "Entity Task" : `Scene: ${notification.shot.sceneNumber}`}`
-                    ),
+                    renderDepartmentLog(notification, this.webAppUrl),
                     "failed to post task created to department logs"
                 );
                 return;
@@ -405,103 +394,59 @@ export class NotificationDispatcher {
                 return;
             case NotificationType.ShotClaimed: {
                 await this.forum.setStatus(notification.shot.id, TaskStatus.Claimed);
-                await this.forum.post(notification.shot.id, threadUpdate(notification));
+                await this.forum.post(notification.shot.id, threadUpdate(notification, this.webAppUrl));
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
-                    panel(
-                        Accent.Info,
-                        "**Task Claimed**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}**\nClaimed by ${person(notification.claimant)}.\nDue: ${when(notification.deadlineAt, "f")} (${when(notification.deadlineAt)}).`
-                    ),
+                    renderDepartmentLog(notification, this.webAppUrl),
                     "failed to post task claimed to department logs"
                 );
                 return;
             }
             case NotificationType.ShotReleased: {
                 await this.forum.setStatus(notification.shot.id, TaskStatus.Available);
-                await this.forum.post(notification.shot.id, threadUpdate(notification));
-                const reasonLine = notification.reason ? `\n${richQuote(notification.reason)}` : "";
+                await this.forum.post(notification.shot.id, threadUpdate(notification, this.webAppUrl));
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
-                    panel(
-                        Accent.Warning,
-                        "**Task Released**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}**\nReleased by ${person(notification.actor)}. The task is open again.${reasonLine}`
-                    ),
+                    renderDepartmentLog(notification, this.webAppUrl),
                     "failed to post task released to department logs"
                 );
                 return;
             }
             case NotificationType.ShotExpired: {
                 await this.forum.setStatus(notification.shot.id, TaskStatus.Available);
-                await this.forum.post(notification.shot.id, threadUpdate(notification));
-                const who = notification.claimant ? ` Claim by ${person(notification.claimant)} expired.` : "";
+                await this.forum.post(notification.shot.id, threadUpdate(notification, this.webAppUrl));
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
-                    panel(
-                        Accent.Warning,
-                        "**Task Claim Expired**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}**\n${who} The task is open again.`
-                    ),
+                    renderDepartmentLog(notification, this.webAppUrl),
                     "failed to post task expired to department logs"
                 );
                 return;
             }
             case NotificationType.SubmissionCreated: {
                 await this.forum.setStatus(notification.shot.id, TaskStatus.Submitted);
-                await this.forum.post(notification.shot.id, threadUpdate(notification));
+                await this.forum.post(notification.shot.id, threadUpdate(notification, this.webAppUrl));
                 const reviews = await this.channel(ChannelPurpose.TaskSubmissions);
-                await reviews?.send(reviewCard(notification, this.forum.threadFor(notification.shot.id)));
+                await reviews?.send(reviewCard(notification, this.forum.threadFor(notification.shot.id), this.webAppUrl));
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
-                    panel(
-                        Accent.Info,
-                        "**Deliverable Submitted**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}** (v${notification.version})\nSubmitted by ${person(notification.contributor)} for supervisor review.`
-                    ),
+                    renderDepartmentLog(notification, this.webAppUrl),
                     "failed to post submission created to department logs"
                 );
                 return;
             }
             case NotificationType.SubmissionReviewed: {
                 const approved = notification.decision === ReviewDecision.Approved;
-                await this.forum.post(notification.shot.id, threadUpdate(notification));
+                await this.forum.post(notification.shot.id, threadUpdate(notification, this.webAppUrl));
                 await this.forum.setStatus(notification.shot.id, approved ? TaskStatus.Approved : TaskStatus.Retake);
-                const noteLine = notification.notes ? `\n${richQuote(notification.notes)}` : "";
                 await this.sendDepartmentLog(
                     notification.shot.shotType,
-                    panel(
-                        approved ? Accent.Success : Accent.Warning,
-                        approved ? "**Deliverable Approved**" : "**Changes Requested**",
-                        `**${plain(notification.shot.code)} - ${plain(notification.shot.title)}** (v${notification.version})\nReviewed by ${person(notification.reviewer)}.${noteLine}`
-                    ),
+                    renderDepartmentLog(notification, this.webAppUrl),
                     "failed to post submission review to department logs"
                 );
                 if (notification.contributor.discordId !== null) {
                     try {
                         const user = await this.client.users.fetch(notification.contributor.discordId);
-                        const note = notification.notes ? `\n\n${richQuote(notification.notes)}` : "";
-                        if (approved) {
-                            await user.send(
-                                message(
-                                    panel(
-                                        Accent.Success,
-                                        `**Your deliverable has been approved!**`,
-                                        `Your submission for **${plain(notification.shot.code)} - ${plain(notification.shot.title)}** (v${notification.version}) was approved by ${person(notification.reviewer, false)}.${note}`
-                                    )
-                                )
-                            );
-                        } else {
-                            await user.send(
-                                message(
-                                    panel(
-                                        Accent.Warning,
-                                        `**Changes requested on your deliverable**`,
-                                        `Your submission for **${plain(notification.shot.code)} - ${plain(notification.shot.title)}** (v${notification.version}) was reviewed by ${person(notification.reviewer, false)} with changes requested.${note}\n\n-# Upload a new version with /submit-task when ready.`
-                                    )
-                                )
-                            );
-                        }
+                        await user.send(submissionReviewedDm(notification, this.webAppUrl));
                     } catch (error: unknown) {
                         this.logger.warn(
                             { err: error, discordId: notification.contributor.discordId },
@@ -584,22 +529,9 @@ export class NotificationDispatcher {
                     notification.author !== null &&
                     notification.author.discordId !== null
                 ) {
-                    await this.grantRole(
-                        notification.author.discordId,
-                        BoundRole.Contributor,
-                        `Entry "${notification.entry.title}" approved`
-                    );
                     try {
                         const user = await this.client.users.fetch(notification.author.discordId);
-                        await user.send(
-                            message(
-                                panel(
-                                    Accent.Success,
-                                    `**Your entry has been approved!**`,
-                                    `Your submission **${plain(notification.entry.title)}** for **${plain(notification.round.title)}** has been approved and is now on the ballot.`
-                                )
-                            )
-                        );
+                        await user.send(entryApprovedDm(notification.round, notification.entry.title, this.webAppUrl));
                     } catch (error: unknown) {
                         this.logger.warn({ err: error, discordId: notification.author.discordId }, "failed to DM user on entry approval");
                     }
@@ -611,18 +543,6 @@ export class NotificationDispatcher {
             }
             default:
                 return;
-        }
-    }
-
-    private async grantRole(discordId: string, role: BoundRole, reason: string): Promise<void> {
-        const roleId = this.settings.role(role);
-        if (roleId === undefined) {
-            return;
-        }
-        const guild = await this.client.guilds.fetch(this.guildId);
-        const member = await guild.members.fetch(discordId).catch(() => null);
-        if (member !== null && !member.roles.cache.has(roleId)) {
-            await member.roles.add(roleId, reason.slice(0, 400));
         }
     }
 
@@ -722,7 +642,10 @@ export class NotificationDispatcher {
 
         const testPurposes = targetPurpose !== undefined ? allPurposes.filter(([purpose]) => purpose === targetPurpose) : allPurposes;
 
-        const testContent = message(panel(Accent.Info, "### test", "Verification probe across staff logging channels."));
+        const base = (this.webAppUrl ?? "https://dev-app.projectstairway.net").replace(/\/+$/u, "");
+        const testContent = card(Accent.Cyan, ["## Staff Logging Probe", "Verification probe across staff logging channels."], {
+            link: { label: "Open Studio", url: `${base}/studio` }
+        });
 
         const results: { name: string; success: boolean; error?: string }[] = [];
 
@@ -736,6 +659,7 @@ export class NotificationDispatcher {
                         components: testContent.components,
                         allowedMentions: { parse: [] },
                         withComponents: true,
+                        ...(testContent.files && testContent.files.length > 0 ? { files: [...testContent.files] } : {}),
                         username: this.displayNameFor(purpose),
                         avatarURL: this.avatarUrl()
                     });

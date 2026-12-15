@@ -250,7 +250,7 @@ describe("RoleReconciliationService", () => {
         expect(memberRoles.has("98")).toBe(true);
     });
 
-    it("preserves manually created roles and manual assignments for registered users", async () => {
+    it("reverts manual studio role edits back to platform DB state while keeping custom non-platform roles", async () => {
         const guildRoles = new Map<string, DiscordRole>([
             ["1", createMockDiscordRole("1", "Supervisor")],
             ["2", createMockDiscordRole("2", "General Contributors")],
@@ -309,9 +309,11 @@ describe("RoleReconciliationService", () => {
         const summary = await service.reconcile(mockGuild, "scheduled");
 
         expect(summary.totalUsersChecked).toBe(1);
-        expect(memberRoles.has("1")).toBe(true);
+        expect(summary.driftedMembersSynced).toBe(1);
+        expect(memberRoles.has("1")).toBe(false);
+        expect(memberRoles.has("2")).toBe(true);
         expect(memberRoles.has("98")).toBe(true);
-        expect(setRoleSpy).toHaveBeenCalledWith("111222333444555666", Role.Supervisor, [], "Test User");
+        expect(setRoleSpy).not.toHaveBeenCalled();
     });
 
     it("remains silent when scheduled reconciliation finds 0 drifts and 0 reordered roles", async () => {
@@ -371,7 +373,7 @@ describe("RoleReconciliationService", () => {
         );
     });
 
-    it("syncs manual External Developers assignment back to API and grants missing External Developers role from API", async () => {
+    it("reverts manual External Developers role on Member user and grants External Developers when set on API", async () => {
         const guildRoles = new Map<string, DiscordRole>([
             ["1", createMockDiscordRole("1", "External Developers")],
             ["2", createMockDiscordRole("2", "Members")]
@@ -438,11 +440,10 @@ describe("RoleReconciliationService", () => {
         const summary = await service.reconcile(mockGuild, "scheduled");
 
         expect(summary.totalUsersChecked).toBe(2);
-        expect(summary.driftedMembersSynced).toBe(1);
-        expect(setRoleSpy).toHaveBeenCalledTimes(1);
-        expect(setRoleSpy).toHaveBeenCalledWith("111222333444555666", Role.ExternalDeveloper, [], "Test User");
-        expect(manualMemberRoles.has("1")).toBe(true);
-        expect(manualMemberRoles.has("2")).toBe(false);
+        expect(summary.driftedMembersSynced).toBe(2);
+        expect(setRoleSpy).not.toHaveBeenCalled();
+        expect(manualMemberRoles.has("1")).toBe(false);
+        expect(manualMemberRoles.has("2")).toBe(true);
         expect(apiMemberRoles.has("1")).toBe(true);
     });
 });

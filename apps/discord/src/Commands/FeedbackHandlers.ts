@@ -82,7 +82,7 @@ export const feedbackAnswerHandler: ComponentHandler = {
             assertCanAnswer(survey, interaction.user.id, roleIdsOf(interaction));
         } catch (error: unknown) {
             if (error instanceof UserFacingError) {
-                await interaction.reply(notice(error.message, Accent.Warning));
+                await interaction.reply(notice(error.message, Accent.Amber));
                 return;
             }
             throw error;
@@ -123,7 +123,7 @@ export const feedbackFormHandler: ComponentHandler = {
             asEdit(
                 ephemeral(
                     panel(
-                        Accent.Success,
+                        Accent.Emerald,
                         `${lead}\n-# They are anonymous and only project leadership reads them. Answer again any time before the check-in closes to change them.`
                     )
                 )

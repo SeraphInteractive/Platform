@@ -1,11 +1,12 @@
-import { rankOfRole, Role } from "@platform/contracts";
 import type { Client, Guild, SendableChannels } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
-import { Accent, message, panel, pluralize } from "../Discord/Ui.js";
+import { Accent, card, pluralize } from "../Discord/Ui.js";
 import { ChannelPurpose, type SettingsStore } from "../State/SettingsStore.js";
 import type { ServerProvisioner } from "./ServerProvisioner.js";
-import { studioRoleAndSpecialtiesOf, syncMemberStudioRoles } from "./StudioRoles.js";
+import { syncMemberStudioRoles } from "./StudioRoles.js";
+
+const defaultWebAppUrl = "https://dev-app.projectstairway.net";
 
 export interface ReconciliationSummary {
     readonly reorderedRoles: number;
@@ -27,7 +28,8 @@ export class RoleReconciliationService {
         private readonly provisioner: ServerProvisioner,
         private readonly settings: SettingsStore,
         private readonly client: Client,
-        private readonly logger: Logger
+        private readonly logger: Logger,
+        private readonly webAppUrl?: string
     ) {}
 
     public async reconcile(guild: Guild, trigger: "scheduled" | "manual"): Promise<ReconciliationSummary> {
@@ -59,37 +61,13 @@ export class RoleReconciliationService {
                         continue;
                     }
 
-                    // sync manual discord role assignments back to api if member holds extra or higher studio roles
-                    const mapped = studioRoleAndSpecialtiesOf(member);
-                    const hasHigherRole =
-                        rankOfRole(mapped.role) > rankOfRole(user.role) ||
-                        // external developer shares rank 0 with member, still treat manual role grant as an upgrade
-                        (mapped.role === Role.ExternalDeveloper && user.role === Role.Member);
-                    const hasAdditionalSpecialties = mapped.specialties.some((s) => !user.specialties.includes(s));
-                    let effectiveRole = user.role;
-                    let effectiveSpecialties = user.specialties;
-                    if (hasHigherRole || hasAdditionalSpecialties) {
-                        const mergedRole = hasHigherRole ? mapped.role : user.role;
-                        const mergedSpecialties = Array.from(new Set([...user.specialties, ...mapped.specialties]));
-                        const syncedToApi = await this.api
-                            .setRole(member.id, mergedRole, mergedSpecialties, member.user.globalName ?? member.user.username)
-                            .then(() => true)
-                            .catch((err: unknown) => {
-                                this.logger.warn({ err, memberId: member.id }, "failed to sync manual discord roles to api");
-                                return false;
-                            });
-                        if (syncedToApi) {
-                            effectiveRole = mergedRole;
-                            effectiveSpecialties = mergedSpecialties;
-                        }
-                    }
-
+                    // platform /people is authoritative: revert any manual discord studio role drift back to db state
                     const result = await syncMemberStudioRoles(
                         member,
-                        effectiveRole,
-                        effectiveSpecialties,
+                        user.role,
+                        user.specialties,
                         trigger === "scheduled" ? "Scheduled role reconciliation" : "Manual role hierarchy sync",
-                        { preserveAssignedRoles: true }
+                        { preserveAssignedRoles: false }
                     );
                     if (result.modified) {
                         driftedMembersSynced++;
@@ -150,9 +128,12 @@ export class RoleReconciliationService {
             `*Duration: ${(summary.durationMs / 1000).toFixed(1)}s*`
         ].filter((line): line is string => line !== null);
 
-        const accent = summary.errors.length > 0 ? Accent.Danger : summary.driftedMembersSynced > 0 ? Accent.Warning : Accent.Success;
-        await (channel as SendableChannels).send(message(panel(accent, lines.join("\n")))).catch((err: unknown) => {
-            this.logger.warn({ err }, "failed to post scheduled reconciliation report to telemetry channel");
-        });
+        const accent = summary.errors.length > 0 ? Accent.Crimson : summary.driftedMembersSynced > 0 ? Accent.Amber : Accent.Emerald;
+        const base = (this.webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
+        await (channel as SendableChannels)
+            .send(card(accent, [lines.join("\n")], { link: { label: "Manage People", url: `${base}/studio/people` } }))
+            .catch((err: unknown) => {
+                this.logger.warn({ err }, "failed to post scheduled reconciliation report to telemetry channel");
+            });
     }
 }
