@@ -79,7 +79,7 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
             config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
             schema: {
                 tags: ["Entries"],
-                summary: "Propose an entry. Staff submissions are approved immediately.",
+                summary: "Propose an entry for an open ranked round. Non-admins get one active entry; admins can submit multiple.",
                 security,
                 params: roundParams,
                 body: z.object({

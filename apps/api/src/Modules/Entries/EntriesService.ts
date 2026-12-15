@@ -177,7 +177,20 @@ export class EntriesService {
             if (!submissionStatuses.includes(lockedRound.status)) {
                 throw new ConflictError("Entries can only be submitted once the round is open.", ErrorCode.RoundNotOpen);
             }
-            if (!hasAtLeast(author.role, Role.Admin)) {
+            // lock the author row so parallel requests from the same user serialize and read a fresh role
+            const [lockedAuthor] = await transaction
+                .select({ id: users.id, role: users.role, isBlacklisted: users.isBlacklisted })
+                .from(users)
+                .where(eq(users.id, author.id))
+                .limit(1)
+                .for("update");
+            if (lockedAuthor === undefined) {
+                throw new NotFoundError("User");
+            }
+            if (lockedAuthor.isBlacklisted) {
+                throw new ForbiddenError("Your account is blacklisted from participating in rounds.", ErrorCode.UserBlacklisted);
+            }
+            if (!hasAtLeast(lockedAuthor.role, Role.Admin)) {
                 const [existingActive] = await transaction
                     .select({ id: entries.id })
                     .from(entries)
