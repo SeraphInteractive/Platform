@@ -1,4 +1,4 @@
-import { validateRoundWindow } from "@platform/contracts";
+import { finalistLimits, validateFinalistLimits, validateRoundWindow } from "@platform/contracts";
 import { and, asc, count, desc, eq, inArray, isNotNull, lte, ne, type SQL } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError, UnprocessableError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, toIso, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
@@ -46,6 +46,8 @@ export interface CreateRoundInput {
     readonly title: string;
     readonly description?: string | null;
     readonly pollType: PollType;
+    readonly minFinalists?: number;
+    readonly maxFinalists?: number;
     readonly opensAt: Date | null;
     readonly closesAt: Date | null;
     readonly binaryEntries?: readonly [BinaryEntryInput, BinaryEntryInput];
@@ -55,6 +57,8 @@ export interface UpdateRoundInput {
     readonly title?: string;
     readonly description?: string | null;
     readonly pollType?: PollType;
+    readonly minFinalists?: number;
+    readonly maxFinalists?: number;
     readonly status?: RoundStatus;
     readonly opensAt?: Date | null;
     readonly closesAt?: Date | null;
@@ -195,7 +199,7 @@ export class RoundsService {
             if (round.status !== RoundStatus.Voting && round.status !== RoundStatus.Finalized) {
                 return { round, previewEntries: [], previewBallotCount: null };
             }
-            const limit = round.pollType === PollType.Binary ? 2 : 5;
+            const limit = round.pollType === PollType.Binary ? 2 : round.maxFinalists;
             const roundEntries = entriesByRound.get(round.id) ?? [];
             const certified = round.status === RoundStatus.Finalized ? resultsByRound.get(round.id) : undefined;
             if (certified === undefined) {
@@ -259,17 +263,24 @@ export class RoundsService {
             !canSeeDrafts(viewer);
         const eligibleEntryCount = hidePreVotingEntries ? 0 : (entryTotals[0]?.total ?? 0);
         const warnings =
-            eligibleEntryCount > recommendedMaximumEntries
-                ? [
-                      `Round has more than ${recommendedMaximumEntries} options. Community guidelines recommend ${recommendedMaximumEntries} or fewer.`
-                  ]
-                : [];
+            round.pollType === PollType.RankedChoice && eligibleEntryCount > round.maxFinalists
+                ? [`Round has more than ${round.maxFinalists} options. Community guidelines recommend ${round.maxFinalists} or fewer.`]
+                : eligibleEntryCount > recommendedMaximumEntries && round.maxFinalists <= recommendedMaximumEntries
+                  ? [
+                        `Round has more than ${recommendedMaximumEntries} options. Community guidelines recommend ${recommendedMaximumEntries} or fewer.`
+                    ]
+                  : [];
         return { round, eligibleEntryCount, ballotCount: ballotTotals[0]?.total ?? 0, warnings };
     }
 
     public async create(actor: UserActor, input: CreateRoundInput): Promise<VotingRoundRecord> {
         this.assertCanInitiate(actor, input.pollType);
         this.assertWindow(input.opensAt, input.closesAt, true);
+        const minFinalists =
+            input.pollType === PollType.Binary ? finalistLimits.defaultCount : (input.minFinalists ?? finalistLimits.defaultCount);
+        const maxFinalists =
+            input.pollType === PollType.Binary ? finalistLimits.defaultCount : (input.maxFinalists ?? finalistLimits.defaultCount);
+        this.assertFinalistBounds(minFinalists, maxFinalists);
         if (input.pollType === PollType.Binary) {
             if (!input.binaryEntries || input.binaryEntries.length !== 2) {
                 throw new UnprocessableError("Binary rounds require exactly 2 entries upon creation.", ErrorCode.ValidationFailed);
@@ -288,6 +299,8 @@ export class RoundsService {
                     title: input.title,
                     description: input.description ?? null,
                     pollType: input.pollType,
+                    minFinalists,
+                    maxFinalists,
                     opensAt: input.opensAt,
                     closesAt: input.closesAt,
                     createdBy: actor.userId
@@ -348,25 +361,49 @@ export class RoundsService {
                     );
                 }
             }
+            const nextMinFinalists = input.minFinalists ?? current.minFinalists;
+            const nextMaxFinalists = input.maxFinalists ?? current.maxFinalists;
+            if ((input.minFinalists !== undefined || input.maxFinalists !== undefined) && current.status !== RoundStatus.Draft) {
+                if (!hasAtLeast(actor.role, Role.Admin)) {
+                    throw new ConflictError(
+                        "Finalist limits cannot be modified once a round leaves draft.",
+                        ErrorCode.InvalidStatusTransition
+                    );
+                }
+            }
+            this.assertFinalistBounds(nextMinFinalists, nextMaxFinalists);
             if (current.status === RoundStatus.Finalized && input.status !== undefined && input.status !== RoundStatus.Finalized) {
                 // remove stale certified results when un-finalizing
                 await transaction.delete(roundResults).where(eq(roundResults.roundId, roundId));
             }
+            const effectiveStatus = input.status ?? current.status;
+            const effectivePollType = input.pollType ?? current.pollType;
             if (
-                input.status === RoundStatus.Voting &&
-                (current.status === RoundStatus.Open || current.status === RoundStatus.UnderReview || current.status === RoundStatus.Draft)
+                effectiveStatus === RoundStatus.Voting &&
+                (input.status === RoundStatus.Voting ||
+                    current.status === RoundStatus.Voting ||
+                    input.minFinalists !== undefined ||
+                    input.maxFinalists !== undefined) &&
+                (current.status === RoundStatus.Open ||
+                    current.status === RoundStatus.UnderReview ||
+                    current.status === RoundStatus.Draft ||
+                    current.status === RoundStatus.Voting)
             ) {
                 const [approvedCount] = await transaction
                     .select({ total: count() })
                     .from(entries)
                     .where(and(eq(entries.roundId, roundId), eq(entries.status, EntryStatus.Approved), eq(entries.isQuarantined, false)));
                 const totalApproved = approvedCount?.total ?? 0;
-                if (current.pollType === PollType.Binary && totalApproved !== 2) {
+                if (effectivePollType === PollType.Binary && totalApproved !== 2) {
                     throw new ConflictError("A binary round requires exactly 2 approved entries to proceed to voting.", ErrorCode.Conflict);
                 }
-                if (current.pollType === PollType.RankedChoice && totalApproved !== 5) {
+                if (effectivePollType === PollType.RankedChoice && (totalApproved < nextMinFinalists || totalApproved > nextMaxFinalists)) {
+                    const requirement =
+                        nextMinFinalists === nextMaxFinalists
+                            ? `exactly ${nextMinFinalists}`
+                            : `between ${nextMinFinalists} and ${nextMaxFinalists}`;
                     throw new ConflictError(
-                        "A ranked-choice round requires exactly 5 approved entries to proceed to voting.",
+                        `A ranked-choice round requires ${requirement} approved entries to proceed to voting.`,
                         ErrorCode.Conflict
                     );
                 }
@@ -458,6 +495,8 @@ export class RoundsService {
                     ...(input.title === undefined ? {} : { title: input.title }),
                     ...(input.description === undefined ? {} : { description: input.description }),
                     ...(input.pollType === undefined ? {} : { pollType: input.pollType }),
+                    minFinalists: nextMinFinalists,
+                    maxFinalists: nextMaxFinalists,
                     ...(input.status === undefined ? {} : { status: input.status }),
                     opensAt,
                     closesAt
@@ -585,6 +624,13 @@ export class RoundsService {
         const problem = validateRoundWindow(opensAt, closesAt, { isDraft });
         if (problem !== null) {
             throw new UnprocessableError(problem, ErrorCode.ValidationFailed, [{ path: "body.closesAt", message: problem }]);
+        }
+    }
+
+    private assertFinalistBounds(minFinalists: number, maxFinalists: number): void {
+        const problem = validateFinalistLimits(minFinalists, maxFinalists);
+        if (problem !== null) {
+            throw new UnprocessableError(problem, ErrorCode.ValidationFailed, [{ path: "body.maxFinalists", message: problem }]);
         }
     }
 }

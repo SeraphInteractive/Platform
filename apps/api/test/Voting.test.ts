@@ -984,4 +984,75 @@ describe("voting rounds", () => {
         expect(detail.statusCode).toBe(200);
         expect(json<Envelope<{ description: string | null }>>(detail).data.description).toBeNull();
     });
+
+    it("enforces configurable ranked finalist limits and dynamic scoring", async () => {
+        const invalidMin = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/rounds",
+            headers: supervisor.headers,
+            payload: { title: "Too small", pollType: PollType.RankedChoice, minFinalists: 2, maxFinalists: 4 }
+        });
+        expect(invalidMin.statusCode).toBe(400);
+
+        const inverted = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/rounds",
+            headers: supervisor.headers,
+            payload: { title: "Inverted", pollType: PollType.RankedChoice, minFinalists: 6, maxFinalists: 4 }
+        });
+        expect(inverted.statusCode).toBe(400);
+
+        const created = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/rounds",
+            headers: supervisor.headers,
+            payload: { title: "Custom Finalists", pollType: PollType.RankedChoice, minFinalists: 3, maxFinalists: 4 }
+        });
+        expect(created.statusCode).toBe(201);
+        const createdData = json<Envelope<{ id: string; minFinalists: number; maxFinalists: number }>>(created).data;
+        expect(createdData.minFinalists).toBe(3);
+        expect(createdData.maxFinalists).toBe(4);
+        const roundId = createdData.id;
+
+        expect(await setRoundStatus(roundId, RoundStatus.Open)).toBe(200);
+        const entryIds: string[] = [];
+        for (let i = 1; i <= 5; i++) {
+            const author = await context.createUser(Role.Voter);
+            entryIds.push(await addEntry(roundId, author, `Finalist Candidate ${i}`));
+        }
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+
+        for (const id of entryIds.slice(0, 2)) {
+            await approveEntry(roundId, supervisor, id);
+        }
+        // below minFinalists (3) cannot open voting
+        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(409);
+
+        await approveEntry(roundId, supervisor, entryIds[2]!);
+        await approveEntry(roundId, supervisor, entryIds[3]!);
+
+        // 5th approval exceeds maxFinalists (4)
+        const fifthApprove = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entryIds[4]!}/status`,
+            headers: supervisor.headers,
+            payload: { status: EntryStatus.Approved }
+        });
+        expect(fifthApprove.statusCode).toBe(409);
+
+        // voting starts cleanly with 4 finalists inside [3, 4]
+        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(200);
+
+        const v1 = await context.createUser(Role.Voter);
+        const v2 = await context.createUser(Role.Voter);
+        expect(await vote(v1, roundId, [entryIds[0]!, entryIds[1]!, entryIds[2]!])).toBe(200);
+        expect(await vote(v2, roundId, [entryIds[0]!, entryIds[3]!, entryIds[1]!])).toBe(200);
+
+        const finalizeRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/rounds/${roundId}/finalize`,
+            headers: supervisor.headers
+        });
+        expect(finalizeRes.statusCode).toBe(200);
+    });
 });

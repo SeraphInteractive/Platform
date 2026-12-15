@@ -1,0 +1,3 @@
+ALTER TABLE "voting_rounds" ADD COLUMN "min_finalists" integer DEFAULT 5 NOT NULL;--> statement-breakpoint
+ALTER TABLE "voting_rounds" ADD COLUMN "max_finalists" integer DEFAULT 5 NOT NULL;--> statement-breakpoint
+ALTER TABLE "voting_rounds" ADD CONSTRAINT "voting_rounds_finalist_bounds" CHECK ("voting_rounds"."min_finalists" >= 3 AND "voting_rounds"."max_finalists" >= "voting_rounds"."min_finalists");

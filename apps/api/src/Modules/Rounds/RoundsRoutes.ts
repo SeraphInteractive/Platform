@@ -1,4 +1,4 @@
-import { fieldRules } from "@platform/contracts";
+import { fieldRules, finalistLimits, validateFinalistLimits } from "@platform/contracts";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import {
@@ -126,6 +126,8 @@ export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
                         title: fieldRules.roundTitle,
                         description: fieldRules.roundDescription.default(null),
                         pollType: z.enum(PollType).default(PollType.RankedChoice),
+                        minFinalists: z.number().int().min(finalistLimits.minimum).max(finalistLimits.maximum).optional(),
+                        maxFinalists: z.number().int().min(finalistLimits.minimum).max(finalistLimits.maximum).optional(),
                         opensAt: dateInput.nullable().default(null),
                         closesAt: dateInput.nullable().default(null),
                         binaryEntries: z.tuple([createBinaryChoiceSchema, createBinaryChoiceSchema]).optional()
@@ -137,6 +139,12 @@ export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
                                 message: "Binary rounds require exactly two choices (Option A and Option B).",
                                 path: ["binaryEntries"]
                             });
+                        }
+                        const min = data.minFinalists ?? finalistLimits.defaultCount;
+                        const max = data.maxFinalists ?? finalistLimits.defaultCount;
+                        const problem = validateFinalistLimits(min, max);
+                        if (problem !== null) {
+                            ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem, path: ["maxFinalists"] });
                         }
                     }),
                 response: { 201: dataEnvelope(roundSchema), ...errorResponses }
@@ -162,6 +170,8 @@ export const roundsRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }>
                         title: fieldRules.roundTitle.optional(),
                         description: fieldRules.roundDescription.optional(),
                         pollType: z.enum(PollType).optional(),
+                        minFinalists: z.number().int().min(finalistLimits.minimum).max(finalistLimits.maximum).optional(),
+                        maxFinalists: z.number().int().min(finalistLimits.minimum).max(finalistLimits.maximum).optional(),
                         status: editableStatus.optional(),
                         opensAt: dateInput.nullable().optional(),
                         closesAt: dateInput.nullable().optional(),

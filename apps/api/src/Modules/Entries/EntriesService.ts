@@ -47,7 +47,6 @@ export interface UpdateEntryInput {
 }
 
 const submissionStatuses: readonly RoundStatus[] = [RoundStatus.Open];
-const maxApprovedEntriesPerRound = 5;
 
 export interface EntryAuthor {
     readonly id: string;
@@ -363,16 +362,14 @@ export class EntriesService {
                     ErrorCode.Conflict
                 );
             }
+            const maxApproved = lockedRound.pollType === PollType.Binary ? 2 : lockedRound.maxFinalists;
             if (status === EntryStatus.Approved) {
                 const [approvedCount] = await transaction
                     .select({ total: count() })
                     .from(entries)
                     .where(and(eq(entries.roundId, roundId), eq(entries.status, EntryStatus.Approved), ne(entries.id, entryId)));
-                if ((approvedCount?.total ?? 0) >= maxApprovedEntriesPerRound) {
-                    throw new ConflictError(
-                        `A round can have a maximum of ${maxApprovedEntriesPerRound} approved entries.`,
-                        ErrorCode.Conflict
-                    );
+                if ((approvedCount?.total ?? 0) >= maxApproved) {
+                    throw new ConflictError(`A round can have a maximum of ${maxApproved} approved entries.`, ErrorCode.Conflict);
                 }
             }
             const [updated] = await transaction.update(entries).set({ status }).where(eq(entries.id, entryId)).returning();
@@ -393,16 +390,14 @@ export class EntriesService {
     }
 
     public async reinstate(actor: Actor, roundId: string, entryId: string): Promise<EntryWithAuthor> {
-        const { entry, round } = await this.mutate(roundId, entryId, async (transaction) => {
+        const { entry, round } = await this.mutate(roundId, entryId, async (transaction, lockedRound) => {
+            const maxApproved = lockedRound.pollType === PollType.Binary ? 2 : lockedRound.maxFinalists;
             const [approvedCount] = await transaction
                 .select({ total: count() })
                 .from(entries)
                 .where(and(eq(entries.roundId, roundId), eq(entries.status, EntryStatus.Approved), ne(entries.id, entryId)));
-            if ((approvedCount?.total ?? 0) >= maxApprovedEntriesPerRound) {
-                throw new ConflictError(
-                    `A round can have a maximum of ${maxApprovedEntriesPerRound} approved entries.`,
-                    ErrorCode.Conflict
-                );
+            if ((approvedCount?.total ?? 0) >= maxApproved) {
+                throw new ConflictError(`A round can have a maximum of ${maxApproved} approved entries.`, ErrorCode.Conflict);
             }
             const [updated] = await transaction
                 .update(entries)

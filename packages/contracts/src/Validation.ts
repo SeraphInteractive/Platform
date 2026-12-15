@@ -128,6 +128,25 @@ export const scheduleLimits = {
     maximumAdvanceDays: 28
 } as const;
 
+export const finalistLimits = {
+    minimum: 3,
+    maximum: 20,
+    defaultCount: 5
+} as const;
+
+export function validateFinalistLimits(minFinalists: number, maxFinalists: number): string | null {
+    if (!Number.isInteger(minFinalists) || minFinalists < finalistLimits.minimum) {
+        return `Minimum finalists must be at least ${finalistLimits.minimum}.`;
+    }
+    if (!Number.isInteger(maxFinalists) || maxFinalists > finalistLimits.maximum) {
+        return `Maximum finalists cannot exceed ${finalistLimits.maximum}.`;
+    }
+    if (maxFinalists < minFinalists) {
+        return "Maximum finalists must be at least the minimum finalists.";
+    }
+    return null;
+}
+
 export function validateRoundWindow(
     opensAt: Date | string | null,
     closesAt: Date | string | null,

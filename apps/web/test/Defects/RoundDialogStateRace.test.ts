@@ -19,6 +19,8 @@ function mockRound(title: string): RoundDetailDto {
         description: null,
         status: RoundStatus.Draft,
         pollType: PollType.Binary,
+        minFinalists: 5,
+        maxFinalists: 5,
         opensAt: "2026-10-21T10:00:00.000Z",
         closesAt: "2026-10-28T10:00:00.000Z",
         isAcceptingVotes: false,

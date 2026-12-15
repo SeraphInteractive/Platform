@@ -107,6 +107,8 @@ export const roundSchema = z
         description: z.string().nullable(),
         status: z.enum(RoundStatus),
         pollType: z.enum(PollType),
+        minFinalists: z.number().int().min(3).default(5),
+        maxFinalists: z.number().int().min(3).default(5),
         opensAt: timestampSchema.nullable(),
         closesAt: timestampSchema.nullable(),
         isAcceptingVotes: z.boolean(),
