@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
     NotificationType,
     announcementPublishResultSchema,
@@ -12,9 +14,10 @@ import { optionalUser, requireRole } from "../../Common/Security/Authorization.j
 import type { ServiceContainer } from "../../Composition/ServiceContainer.js";
 import { Role } from "../../Domain/Roles.js";
 import { departmentDiscordMaps, departments, discordSettings } from "../../Infrastructure/Database/Schema.js";
-import { wordmarkBuffer, wordmarkFileName } from "./Wordmark.js";
 
 const embedColor = 0x2cd7f2;
+const wordmarkFileName = "stairway-wordmark.png";
+const wordmarkBuffer = readFileSync(fileURLToPath(new URL("../../../resources/stairway-wordmark.png", import.meta.url)));
 
 function announcementLinkFor(target: string, corsOrigins: readonly string[]): { readonly label: string; readonly url: string } {
     const base = (

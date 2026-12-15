@@ -19,13 +19,6 @@ const helpText = [
     "`/bot-setup` · `/set-announcements` · `/test-logs` · `/sync-roles` · `/bot-status` · `/help` · `/docs`"
 ].join("\n");
 
-const docsText = [
-    "## How Voting Works",
-    "**Binary rounds** have two options. Each ballot is one vote, and results show each option's share.",
-    "**Ranked choice rounds** take your top three: 3 points for first, 2 for second, 1 for third. Scores are smoothed so an entry with only a few votes cannot jump to the top.",
-    "**Fair play.** Accounts caught botting or brigading are banned from voting and their ballots stop counting. Entries under a suspected raid are pulled from the ballot until staff review them."
-].join("\n\n");
-
 function baseUrl(webAppUrl?: string): string {
     return (webAppUrl ?? defaultWebAppUrl).replace(/\/+$/u, "");
 }
@@ -44,12 +37,12 @@ export const helpCommand: SlashCommand = {
 };
 
 export const docsCommand: SlashCommand = {
-    definition: new SlashCommandBuilder().setName("docs").setDescription("How voting and scoring work").toJSON(),
+    definition: new SlashCommandBuilder().setName("docs").setDescription("Link to project guidelines and voting docs").toJSON(),
     async execute(interaction: ChatInputCommandInteraction, context: BotContext): Promise<void> {
-        const base = baseUrl(context.configuration.webAppUrl);
+        const guidelinesUrl = `${baseUrl(context.configuration.webAppUrl)}/guidelines`;
         await interaction.reply(
-            card(Accent.Cyan, [docsText], {
-                link: { label: "Full Guidelines", url: `${base}/guidelines` }
+            card(Accent.Cyan, [`## Guidelines\nRead how voting, contributing, and fair play work in the [Guidelines](${guidelinesUrl}).`], {
+                link: { label: "Open Guidelines", url: guidelinesUrl }
             })
         );
     }
