@@ -2,7 +2,7 @@
 
 import { EntryStatus, fieldRules, PollType, problemOf, Role, RoundStatus, textLimits, type EntryDto } from "@platform/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Eye, Pencil } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Eye, Pencil } from "lucide-react";
 import { useId, useState, type ReactNode, type SubmitEvent } from "react";
 import { toast } from "sonner";
 import { describeError } from "@/Api/ApiClient";
@@ -21,6 +21,8 @@ import { Button } from "@/Components/Ui/button";
 import { Card } from "@/Components/Ui/card";
 import { Checkbox } from "@/Components/Ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/Components/Ui/dialog";
+import { Label } from "@/Components/Ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/Components/Ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/Components/Ui/tabs";
 import { EntryMedia } from "@/Features/Voting/EntryMedia";
 import { useSession } from "@/Hooks/UseSession";
@@ -32,6 +34,97 @@ function refreshEntryQueries(queryClient: QueryClient, roundId: string): void {
     void queryClient.invalidateQueries({ queryKey: queryKeys.round(roundId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.entriesAll(roundId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.myEntries });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.leaderboard(roundId) });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.telemetry(roundId) });
+}
+
+function SwapFinalistDialog({ roundId, entry }: { readonly roundId: string; readonly entry: EntryDto }): ReactNode {
+    const selectId = useId();
+    const queryClient = useQueryClient();
+    const [open, setOpen] = useState(false);
+    const [replacementId, setReplacementId] = useState("");
+    const candidatesQuery = useQuery({
+        queryKey: queryKeys.entries(roundId, { page: 1, perPage: 100 }),
+        queryFn: () => platformApi.entries(roundId, { page: 1, perPage: 100 }),
+        enabled: open
+    });
+    const candidates = (candidatesQuery.data?.data ?? []).filter(
+        (candidate) => candidate.id !== entry.id && candidate.status !== EntryStatus.Approved && !candidate.isQuarantined
+    );
+    const swap = useMutation({
+        mutationFn: () => platformApi.swapEntry(roundId, entry.id, replacementId),
+        onSuccess: (updated) => {
+            refreshEntryQueries(queryClient, roundId);
+            toast.success(`Swapped "${entry.title}" with "${updated.title}". Voting restarted from a clean slate.`);
+            setOpen(false);
+        },
+        onError: (error) => {
+            toast.error(describeError(error));
+        }
+    });
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                if (swap.isPending) {
+                    return;
+                }
+                if (next) {
+                    setReplacementId("");
+                }
+                setOpen(next);
+            }}
+        >
+            <DialogTrigger asChild>
+                <Button size="xs" variant="outline">
+                    <ArrowLeftRight className="size-3.5" />
+                    Swap
+                </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader className="pr-8 text-left">
+                    <DialogTitle className="pr-8">Swap finalist</DialogTitle>
+                    <DialogDescription>
+                        Replacing &quot;{entry.title}&quot; clears all cast votes on this round and notifies Discord that voting restarted.
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-2 py-1">
+                    <Label htmlFor={selectId}>Replacement candidate</Label>
+                    {candidatesQuery.isPending ? (
+                        <LoadingRows rows={2} />
+                    ) : candidates.length === 0 ? (
+                        <p className="text-muted-foreground text-xs">No eligible non-approved entries exist in this round.</p>
+                    ) : (
+                        <Select value={replacementId} onValueChange={setReplacementId}>
+                            <SelectTrigger id={selectId} className="w-full">
+                                <SelectValue placeholder="Choose a replacement entry" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {candidates.map((candidate) => (
+                                    <SelectItem key={candidate.id} value={candidate.id}>
+                                        {candidate.title} ({entryStatusLabels[candidate.status]})
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                </div>
+                <DialogFooter>
+                    <Button
+                        type="button"
+                        variant="destructive"
+                        disabled={swap.isPending || replacementId.length === 0}
+                        onClick={() => {
+                            swap.mutate();
+                        }}
+                    >
+                        {swap.isPending ? "Swapping…" : "Swap & restart voting"}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
 }
 
 function submitterFallbackLabel(entry: EntryDto): string {
@@ -305,12 +398,16 @@ export function ExamineEntryDialog({
 function EntryCard({
     roundId,
     entry,
+    roundStatus,
+    pollType,
     selected = false,
     reviewLocked = false,
     onToggleSelect
 }: {
     readonly roundId: string;
     readonly entry: EntryDto;
+    readonly roundStatus?: RoundStatus;
+    readonly pollType?: PollType;
     readonly selected?: boolean;
     readonly reviewLocked?: boolean;
     readonly onToggleSelect?: (id: string) => void;
@@ -402,6 +499,10 @@ function EntryCard({
                 <div className="flex flex-wrap items-center gap-1.5">
                     <ExamineEntryDialog roundId={roundId} entry={entry} />
                     {isAdmin && <EditEntryDialog key={entry.updatedAt} roundId={roundId} entry={entry} />}
+                    {isAdmin &&
+                        roundStatus === RoundStatus.Voting &&
+                        pollType === PollType.RankedChoice &&
+                        entry.status === EntryStatus.Approved && <SwapFinalistDialog roundId={roundId} entry={entry} />}
                     {isAdmin && entry.isQuarantined && (
                         <ConfirmButton
                             title="Lift the quarantine?"
@@ -491,7 +592,9 @@ export function EntryModeration({
         placeholderData: keepPreviousData
     });
 
-    const reviewLocked = pollType === PollType.RankedChoice && (roundStatus === RoundStatus.Open || roundStatus === RoundStatus.Draft);
+    const reviewLocked =
+        roundStatus === RoundStatus.Voting ||
+        (pollType === PollType.RankedChoice && (roundStatus === RoundStatus.Open || roundStatus === RoundStatus.Draft));
     const canReview = !reviewLocked && hasAtLeast(user, Role.Supervisor);
     const isAdmin = hasAtLeast(user, Role.Admin);
 
@@ -591,8 +694,9 @@ export function EntryModeration({
             {reviewLocked && (
                 <Alert>
                     <AlertDescription>
-                        Submissions are still open - contributors can continue editing their pitches. Approve and Reject controls unlock
-                        once you move this round to Under Review.
+                        {roundStatus === RoundStatus.Voting
+                            ? "Voting is live - Approve and Reject are locked so finalist counts cannot drop below the minimum. Administrators can use Swap on an approved finalist to replace it from a clean slate."
+                            : "Submissions are still open - contributors can continue editing their pitches. Approve and Reject controls unlock once you move this round to Under Review."}
                     </AlertDescription>
                 </Alert>
             )}
@@ -679,6 +783,8 @@ export function EntryModeration({
                                 <EntryCard
                                     roundId={roundId}
                                     entry={entry}
+                                    roundStatus={roundStatus}
+                                    pollType={pollType}
                                     selected={selectedIds.has(entry.id)}
                                     reviewLocked={reviewLocked}
                                     onToggleSelect={canReview || isAdmin ? toggleSelect : undefined}

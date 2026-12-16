@@ -1,5 +1,5 @@
 import { finalistLimits, validateFinalistLimits, validateRoundWindow } from "@platform/contracts";
-import { and, asc, count, desc, eq, inArray, isNotNull, lte, ne, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, type SQL } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError, UnprocessableError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, toIso, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { Actor, AuthenticatedUser, UserActor } from "../../Common/Security/Principal.js";
@@ -11,6 +11,7 @@ import {
     ballots,
     deletedStorageObjects,
     entries,
+    raidTelemetry,
     roundResults,
     users,
     votingRounds,
@@ -341,6 +342,7 @@ export class RoundsService {
             await this.assertOptionCaptions(actor, input.binaryEntries);
         }
         const orphanedCaptionsKeys: string[] = [];
+        let restartedVoting = false;
         const { before, after } = await this.database.transaction(async (transaction) => {
             const [current] = await transaction.select().from(votingRounds).where(eq(votingRounds.id, roundId)).limit(1).for("update");
             if (current === undefined) {
@@ -348,6 +350,9 @@ export class RoundsService {
             }
             if (current.status === RoundStatus.Finalized && !hasAtLeast(actor.role, Role.Admin)) {
                 throw new ConflictError("Finalized rounds cannot be modified.", ErrorCode.RoundFinalized);
+            }
+            if (input.status === RoundStatus.Finalized && current.status !== RoundStatus.Finalized) {
+                throw new ConflictError("Use the finalize endpoint to certify voting results.", ErrorCode.InvalidStatusTransition);
             }
             if (
                 input.status !== undefined &&
@@ -438,15 +443,26 @@ export class RoundsService {
             const rawOpensAt = clearingSubmissionSchedule ? null : input.opensAt === undefined ? current.opensAt : input.opensAt;
             // auto-anchor opensAt when leads transition Under Review -> Voting with a new closing time
             const opensAt = startingVotingFromReview && closesAt !== null && rawOpensAt === null ? new Date() : rawOpensAt;
+            const openingExistingScheduledDraft =
+                current.status === RoundStatus.Draft &&
+                input.opensAt === undefined &&
+                input.status !== undefined &&
+                input.status !== RoundStatus.Draft &&
+                opensAt !== null &&
+                opensAt.getTime() <= Date.now();
             this.assertWindow(
                 opensAt,
                 closesAt,
-                current.status === RoundStatus.Draft || startingVotingFromReview || hasAtLeast(actor.role, Role.Admin)
+                !openingExistingScheduledDraft &&
+                    (current.status === RoundStatus.Draft || startingVotingFromReview || hasAtLeast(actor.role, Role.Admin))
             );
 
             if (input.binaryEntries !== undefined) {
                 if (current.pollType !== PollType.Binary) {
                     throw new ConflictError("Option pairs can only be updated for binary rounds.", ErrorCode.Conflict);
+                }
+                if (current.status === RoundStatus.Voting && !hasAtLeast(actor.role, Role.Admin)) {
+                    throw new ForbiddenError("Binary round options cannot be edited once voting has started.", ErrorCode.Forbidden);
                 }
                 if (current.status === RoundStatus.Finalized && !hasAtLeast(actor.role, Role.Admin)) {
                     throw new ConflictError("Finalized rounds cannot be modified.", ErrorCode.RoundFinalized);
@@ -457,6 +473,7 @@ export class RoundsService {
                     .where(eq(entries.roundId, roundId))
                     .orderBy(entries.createdAt, entries.id);
 
+                let binaryChanged = false;
                 if (currentEntries.length === 2) {
                     for (let i = 0; i < 2; i++) {
                         const entryRecord = currentEntries[i];
@@ -464,6 +481,7 @@ export class RoundsService {
                         if (entryRecord && updateItem) {
                             // only options of this round can be edited; an unknown id falls back to the option in this position
                             const target = currentEntries.find((candidate) => candidate.id === updateItem.id) ?? entryRecord;
+                            const nextDescription = updateItem.description ?? null;
                             const mediaReplaced = updateItem.mediaKey !== undefined && updateItem.mediaKey !== target.mediaKey;
                             const nextMediaKey = updateItem.mediaKey === undefined ? target.mediaKey : updateItem.mediaKey;
                             // captions belong to one video, so replacing or removing the video drops them unless new captions come with it
@@ -475,17 +493,31 @@ export class RoundsService {
                             if (target.captionsKey !== null && target.captionsKey !== nextCaptionsKey) {
                                 orphanedCaptionsKeys.push(target.captionsKey);
                             }
+                            if (
+                                updateItem.title !== target.title ||
+                                nextDescription !== target.description ||
+                                nextMediaKey !== target.mediaKey ||
+                                nextCaptionsKey !== target.captionsKey
+                            ) {
+                                binaryChanged = true;
+                            }
                             await transaction
                                 .update(entries)
                                 .set({
                                     title: updateItem.title,
-                                    description: updateItem.description ?? null,
+                                    description: nextDescription,
                                     ...(updateItem.mediaKey !== undefined ? { mediaKey: updateItem.mediaKey } : {}),
                                     ...(nextCaptionsKey === target.captionsKey ? {} : { captionsKey: nextCaptionsKey })
                                 })
                                 .where(eq(entries.id, target.id));
                         }
                     }
+                }
+                if (binaryChanged && (input.status ?? current.status) === RoundStatus.Voting) {
+                    // reset existing ballots and telemetry so voting restarts cleanly under the new options
+                    await transaction.delete(ballots).where(eq(ballots.roundId, roundId));
+                    await transaction.delete(raidTelemetry).where(eq(raidTelemetry.roundId, roundId));
+                    restartedVoting = true;
                 }
             }
 
@@ -542,6 +574,14 @@ export class RoundsService {
                 actor: personOfActor(actor)
             });
         }
+        if (restartedVoting) {
+            this.notifier.notify({
+                type: NotificationType.RoundVotingRestarted,
+                round: roundReferenceOf(after),
+                actor: personOfActor(actor),
+                reason: "Binary ballot options were replaced by an administrator."
+            });
+        }
         return after;
     }
 
@@ -558,6 +598,9 @@ export class RoundsService {
                     ErrorCode.RoundFinalized
                 );
             }
+            if (current.status !== RoundStatus.Draft && !hasAtLeast(actor.role, Role.Admin)) {
+                throw new ForbiddenError("Only administrators can delete a round after it has left draft.", ErrorCode.Forbidden);
+            }
             await transaction.delete(votingRounds).where(eq(votingRounds.id, roundId));
             deletedRound = current;
         });
@@ -569,6 +612,40 @@ export class RoundsService {
                 actor: personOfActor(actor)
             });
         }
+    }
+
+    public async openDue(): Promise<{ openedCount: number; roundIds: string[] }> {
+        const now = new Date();
+        const due = await this.database
+            .select({ id: votingRounds.id, pollType: votingRounds.pollType, createdBy: votingRounds.createdBy })
+            .from(votingRounds)
+            .where(
+                and(
+                    eq(votingRounds.status, RoundStatus.Draft),
+                    isNotNull(votingRounds.opensAt),
+                    lte(votingRounds.opensAt, now),
+                    or(isNull(votingRounds.closesAt), gt(votingRounds.closesAt, now))
+                )
+            );
+
+        const openedRoundIds: string[] = [];
+        for (const round of due) {
+            try {
+                const systemActor: UserActor = {
+                    userId: round.createdBy,
+                    role: Role.Admin,
+                    specialties: [],
+                    displayName: "System",
+                    discordId: "0"
+                };
+                const nextStatus = round.pollType === PollType.Binary ? RoundStatus.Voting : RoundStatus.Open;
+                await this.update(systemActor, round.id, { status: nextStatus });
+                openedRoundIds.push(round.id);
+            } catch {
+                // skip if already transitioned concurrently
+            }
+        }
+        return { openedCount: openedRoundIds.length, roundIds: openedRoundIds };
     }
 
     public async closeExpiredSubmissions(): Promise<{ closedCount: number; roundIds: string[] }> {

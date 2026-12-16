@@ -294,6 +294,13 @@ describe("every notification", () => {
             actor: admin
         },
         {
+            type: NotificationType.RoundVotingRestarted,
+            occurredAt,
+            round,
+            actor: admin,
+            reason: "Finalist swapped after voting started"
+        },
+        {
             type: NotificationType.RoundFinalized,
             occurredAt,
             round,

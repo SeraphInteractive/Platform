@@ -189,6 +189,8 @@ export interface CreateRoundInput {
     readonly title: string;
     readonly description?: string | null;
     readonly pollType: PollType;
+    readonly minFinalists?: number;
+    readonly maxFinalists?: number;
     readonly opensAt: string | null;
     readonly closesAt: string | null;
     readonly binaryEntries?: readonly [BinaryChoiceInput, BinaryChoiceInput];
@@ -198,6 +200,8 @@ export interface UpdateRoundInput {
     readonly title?: string;
     readonly description?: string | null;
     readonly pollType?: PollType;
+    readonly minFinalists?: number;
+    readonly maxFinalists?: number;
     readonly status?: RoundStatus;
     readonly opensAt?: string | null;
     readonly closesAt?: string | null;
@@ -331,6 +335,11 @@ export class PlatformApi {
     public async reinstateEntry(roundId: string, entryId: string): Promise<EntryDto> {
         const path = `/rounds/${segment(roundId)}/entries/${segment(entryId)}/reinstate`;
         return (await request(path, dataEnvelope(entrySchema), { method: "POST" })).data;
+    }
+
+    public async swapEntry(roundId: string, entryId: string, replacementEntryId: string): Promise<EntryDto> {
+        const path = `/rounds/${segment(roundId)}/entries/${segment(entryId)}/swap`;
+        return (await request(path, dataEnvelope(entrySchema), { method: "POST", body: { replacementEntryId } })).data;
     }
 
     public async deleteEntry(roundId: string, entryId: string): Promise<void> {

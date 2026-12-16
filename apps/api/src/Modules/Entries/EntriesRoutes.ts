@@ -162,13 +162,38 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
         })
     );
 
-    application.delete(
-        "/rounds/:roundId/entries/:entryId",
+    application.post(
+        "/rounds/:roundId/entries/:entryId/swap",
         {
             preHandler: requireRole(Role.Admin),
             schema: {
                 tags: ["Entries"],
-                summary: "Delete an entry that has not received votes.",
+                summary: "Replace an approved ranked finalist during voting and restart voting from a clean slate.",
+                security,
+                params: entryParams,
+                body: z.object({ replacementEntryId: uuidSchema }),
+                response: { 200: dataEnvelope(entrySchema), ...errorResponses }
+            }
+        },
+        async (request) => ({
+            data: present(
+                await entriesService.swapFinalist(
+                    actorOf(request),
+                    request.params.roundId,
+                    request.params.entryId,
+                    request.body.replacementEntryId
+                )
+            )
+        })
+    );
+
+    application.delete(
+        "/rounds/:roundId/entries/:entryId",
+        {
+            preHandler: requireUser(),
+            schema: {
+                tags: ["Entries"],
+                summary: "Withdraw a pending entry while open, or delete an unvoted entry as admin.",
                 security,
                 params: entryParams,
                 response: { 204: z.null().describe("Deleted"), ...errorResponses }
