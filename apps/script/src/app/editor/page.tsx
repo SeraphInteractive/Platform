@@ -1834,7 +1834,7 @@ function ScreenplayEditorContent() {
                 onImportFile={handleImportFile}
             />
 
-            <div className="flex flex-1 overflow-hidden relative">
+            <div className="flex flex-1 min-h-0 overflow-hidden relative">
                 {/* Left Scenes Outline Navigator */}
                 {!isFocusMode && layoutMode !== "beatboard" && layoutMode !== "outline" && (
                     <SceneNavigator
@@ -1852,7 +1852,7 @@ function ScreenplayEditorContent() {
 
                 {/* Center Main Stage */}
                 {layoutMode === "outline" && !isFocusMode ? (
-                    <main id="main" tabIndex={-1} className="flex-1 overflow-hidden outline-none">
+                    <main id="main" tabIndex={-1} className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden outline-none">
                         <OutlineView
                             scriptId={scriptId || undefined}
                             onInsertBeatToScript={handleInsertBeat}
@@ -1865,7 +1865,7 @@ function ScreenplayEditorContent() {
                         />
                     </main>
                 ) : layoutMode === "beatboard" && !isFocusMode ? (
-                    <main id="main" tabIndex={-1} className="flex-1 overflow-hidden outline-none">
+                    <main id="main" tabIndex={-1} className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden outline-none">
                         <BeatBoard
                             scriptId={scriptId || undefined}
                             onInsertBeatToScript={handleInsertBeat}
@@ -1873,9 +1873,9 @@ function ScreenplayEditorContent() {
                         />
                     </main>
                 ) : layoutMode === "split" && !isFocusMode ? (
-                    <div className="flex flex-1 overflow-hidden">
+                    <div className="flex flex-1 min-w-0 min-h-0 overflow-hidden">
                         {/* Left half: Screenplay Canvas */}
-                        <div className="flex-1 flex flex-col relative overflow-hidden bg-[#1a1c1f] border-r border-[#33353a]">
+                        <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden bg-[#1a1c1f] border-r border-[#33353a]">
                             <main
                                 id="main"
                                 tabIndex={-1}
@@ -2114,7 +2114,7 @@ function ScreenplayEditorContent() {
                         </div>
 
                         {/* Right half: Arc Studio Plot Board */}
-                        <aside className="w-1/2 overflow-hidden bg-[#16171a]">
+                        <aside className="w-1/2 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#16171a]">
                             <BeatBoard
                                 scriptId={scriptId || undefined}
                                 onInsertBeatToScript={handleInsertBeat}
@@ -2124,7 +2124,7 @@ function ScreenplayEditorContent() {
                     </div>
                 ) : (
                     /* Script Full Mode */
-                    <div className="flex-1 flex flex-col relative overflow-hidden bg-[#1a1c1f]">
+                    <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden bg-[#1a1c1f]">
                         <main
                             id="main"
                             tabIndex={-1}
