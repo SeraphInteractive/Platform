@@ -540,6 +540,30 @@ export function renderNotification(notification: PlatformNotification, context: 
             }
             return posts;
         }
+        case NotificationType.RoundVotingRestarted:
+            return [
+                notifyCard(
+                    votingLogs,
+                    Accent.Amber,
+                    [
+                        "## Voting Restarted",
+                        `${roundLink(notification.round, base)} reset to a clean slate.`,
+                        reasonLine(notification.reason),
+                        `-# By ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Manage Round", url: roundStudioUrl(notification.round.id, base) }
+                ),
+                announcementCard(
+                    Accent.Amber,
+                    [
+                        `# Voting Restarted: ${roundLink(notification.round, base)}`,
+                        "A ballot option was replaced, so previous votes were cleared. Please cast your vote again.",
+                        reasonLine(notification.reason),
+                        `-# Updated by ${person(notification.actor, isMember)}`
+                    ],
+                    { label: "Vote Now", url: roundPublicUrl(notification.round.id, base) }
+                )
+            ];
         case NotificationType.RoundFinalized:
             return [
                 announcementCard(

@@ -63,6 +63,10 @@ export class MaintenanceScheduler {
                 intervalMs: 60 * 1000,
                 run: async (): Promise<void> => {
                     if (roundsService !== undefined) {
+                        const opened = await roundsService.openDue();
+                        if (opened.openedCount > 0) {
+                            this.logger.info({ opened: opened.roundIds }, "auto-opened scheduled rounds");
+                        }
                         const closed = await roundsService.closeExpiredSubmissions();
                         if (closed.closedCount > 0) {
                             this.logger.info({ closed: closed.roundIds }, "auto-moved expired open rounds to under review");

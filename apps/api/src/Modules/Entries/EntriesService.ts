@@ -7,8 +7,10 @@ import { hasAtLeast, Role } from "../../Domain/Roles.js";
 import type { StorageConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import { isForeignKeyViolation, type Database, type Transaction } from "../../Infrastructure/Database/Database.js";
 import {
+    ballots,
     deletedStorageObjects,
     entries,
+    raidTelemetry,
     users,
     votingRounds,
     type EntryRecord,
@@ -353,6 +355,12 @@ export class EntriesService {
 
     public async setStatus(actor: Actor, roundId: string, entryId: string, status: EntryStatus): Promise<EntryWithAuthor> {
         const { entry, round } = await this.mutate(roundId, entryId, async (transaction, lockedRound) => {
+            if (lockedRound.status === RoundStatus.Voting) {
+                throw new ConflictError(
+                    "Entries cannot be approved or rejected once voting starts. Use finalist swap instead.",
+                    ErrorCode.Conflict
+                );
+            }
             if (
                 lockedRound.pollType === PollType.RankedChoice &&
                 (lockedRound.status === RoundStatus.Draft || lockedRound.status === RoundStatus.Open)
@@ -417,16 +425,111 @@ export class EntriesService {
         return { entry, author: await this.authorOf(entry) };
     }
 
+    public async swapFinalist(actor: Actor, roundId: string, entryId: string, replacementEntryId: string): Promise<EntryWithAuthor> {
+        if (actor.userId !== null && !hasAtLeast(actor.role, Role.Admin)) {
+            throw new ForbiddenError("Only administrators can swap finalists once voting starts.", ErrorCode.Forbidden);
+        }
+        if (entryId === replacementEntryId) {
+            throw new ConflictError("Choose a different candidate entry to swap in.", ErrorCode.Conflict);
+        }
+        const { round, outgoing, updatedIncoming } = await this.database.transaction(async (transaction) => {
+            const [lockedRound] = await transaction.select().from(votingRounds).where(eq(votingRounds.id, roundId)).limit(1).for("update");
+            if (lockedRound === undefined) {
+                throw new NotFoundError("Round");
+            }
+            if (lockedRound.pollType !== PollType.RankedChoice) {
+                throw new ConflictError("Finalist swap applies only to ranked-choice rounds.", ErrorCode.Conflict);
+            }
+            if (lockedRound.status !== RoundStatus.Voting) {
+                throw new ConflictError("Finalist swap is only available while voting is active.", ErrorCode.Conflict);
+            }
+            const outgoingEntry = await this.requireEntry(transaction, roundId, entryId);
+            const incomingEntry = await this.requireEntry(transaction, roundId, replacementEntryId);
+            if (outgoingEntry.status !== EntryStatus.Approved) {
+                throw new ConflictError("Only an approved finalist can be swapped out.", ErrorCode.Conflict);
+            }
+            if (incomingEntry.status === EntryStatus.Approved) {
+                throw new ConflictError("Replacement entry is already an approved finalist.", ErrorCode.Conflict);
+            }
+            if (incomingEntry.isQuarantined) {
+                throw new ConflictError("Quarantined entries cannot be swapped onto the ballot.", ErrorCode.Conflict);
+            }
+            await transaction
+                .update(entries)
+                .set({ status: EntryStatus.Rejected, isQuarantined: false })
+                .where(eq(entries.id, outgoingEntry.id));
+            const [approvedIncoming] = await transaction
+                .update(entries)
+                .set({ status: EntryStatus.Approved, isQuarantined: false })
+                .where(eq(entries.id, incomingEntry.id))
+                .returning();
+            if (approvedIncoming === undefined) {
+                throw new NotFoundError("Entry");
+            }
+            const [eligibleAfter] = await transaction
+                .select({ total: count() })
+                .from(entries)
+                .where(and(eq(entries.roundId, roundId), eq(entries.status, EntryStatus.Approved), eq(entries.isQuarantined, false)));
+            const totalEligible = eligibleAfter?.total ?? 0;
+            if (totalEligible < lockedRound.minFinalists || totalEligible > lockedRound.maxFinalists) {
+                throw new ConflictError(
+                    `Swapped finalists must remain within ${lockedRound.minFinalists} to ${lockedRound.maxFinalists} approved entries.`,
+                    ErrorCode.Conflict
+                );
+            }
+            // clear votes and raid velocity history so restarted voting begins cleanly
+            await transaction.delete(ballots).where(eq(ballots.roundId, roundId));
+            await transaction.delete(raidTelemetry).where(eq(raidTelemetry.roundId, roundId));
+            return { round: lockedRound, outgoing: outgoingEntry, updatedIncoming: approvedIncoming };
+        });
+
+        await this.leaderboardCache.invalidateRound(roundId);
+        this.notifier.notify({
+            type: NotificationType.RoundVotingRestarted,
+            round: roundReferenceOf(round),
+            actor: personOfActor(actor),
+            reason: `Finalist "${outgoing.title}" replaced by "${updatedIncoming.title}".`
+        });
+        return { entry: updatedIncoming, author: await this.authorOf(updatedIncoming) };
+    }
+
     public async delete(actor: Actor, roundId: string, entryId: string): Promise<void> {
+        const isAdmin = actor.userId === null || hasAtLeast(actor.role, Role.Admin);
         let deletedEntry: EntryRecord | undefined;
         let parentRound: VotingRoundRecord | undefined;
         try {
-            const result = await this.mutate(roundId, entryId, async (transaction, round) => {
+            const result = await this.mutate(roundId, entryId, async (transaction, round, existing) => {
                 if (round.pollType === PollType.Binary) {
                     throw new ConflictError(
                         "Entries cannot be individually deleted from binary rounds. Edit the options or delete the round.",
                         ErrorCode.Conflict
                     );
+                }
+                if (!isAdmin) {
+                    const actorUserId = actor.userId;
+                    if (actorUserId === null) {
+                        throw new ForbiddenError("Only entry authors can withdraw their submission.", ErrorCode.Forbidden);
+                    }
+                    const [authorRow] = await transaction
+                        .select({ isBlacklisted: users.isBlacklisted })
+                        .from(users)
+                        .where(eq(users.id, actorUserId))
+                        .limit(1);
+                    if (authorRow?.isBlacklisted) {
+                        throw new ForbiddenError("Your account is blacklisted from participating in rounds.", ErrorCode.UserBlacklisted);
+                    }
+                    if (existing.submittedBy !== actorUserId) {
+                        throw new ForbiddenError("You can only withdraw your own entry.", ErrorCode.Forbidden);
+                    }
+                    if (round.status !== RoundStatus.Open) {
+                        throw new ConflictError(
+                            "Entries can only be withdrawn while the round is open for submissions.",
+                            ErrorCode.Conflict
+                        );
+                    }
+                    if (existing.status !== EntryStatus.PendingReview || existing.isQuarantined) {
+                        throw new ConflictError("This entry can no longer be withdrawn.", ErrorCode.Conflict);
+                    }
                 }
                 const [target] = await transaction.select().from(entries).where(eq(entries.id, entryId)).limit(1);
                 const [deleted] = await transaction.delete(entries).where(eq(entries.id, entryId)).returning();

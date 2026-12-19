@@ -98,10 +98,10 @@ export function SceneNavigator({
                         setIsOpen(false);
                     }
                 }}
-                className="no-print fixed inset-y-0 left-0 z-50 w-full max-w-xs md:max-w-none md:static md:flex flex-col md:w-72 h-full md:h-[calc(100vh-42px)] bg-[#16171a] border-r border-[#33353a] text-xs select-none shrink-0 shadow-2xl md:shadow-none animate-in slide-in-from-left duration-200"
+                className="no-print fixed inset-y-0 left-0 z-50 w-full max-w-xs md:max-w-none md:static flex flex-col min-h-0 md:w-72 h-full bg-[#16171a] border-r border-[#33353a] text-xs select-none shrink-0 shadow-2xl md:shadow-none animate-in slide-in-from-left duration-200"
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-4 py-3 border-b border-[#33353a] bg-[#16171a]">
+                <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-[#33353a] bg-[#16171a]">
                     <h2
                         id="scene-navigator-title"
                         className="flex items-center gap-2 font-medium text-zinc-200 uppercase tracking-wider text-xs"
@@ -134,7 +134,7 @@ export function SceneNavigator({
                 </div>
 
                 {/* Telemetry info */}
-                <div className="flex items-center justify-between px-4 py-2 border-b border-[#33353a] bg-[#1a1c1f]/40 text-xs font-mono text-zinc-400">
+                <div className="shrink-0 flex items-center justify-between px-4 py-2 border-b border-[#33353a] bg-[#1a1c1f]/40 text-xs font-mono text-zinc-400">
                     <span>
                         {totalPages} {totalPages === 1 ? "page" : "pages"} (~{totalPages} min)
                     </span>
@@ -144,7 +144,7 @@ export function SceneNavigator({
                 </div>
 
                 {/* Filter Input */}
-                <div className="p-2.5 border-b border-[#33353a]">
+                <div className="shrink-0 p-2.5 border-b border-[#33353a]">
                     <div className="flex items-center gap-2 px-2.5 py-1.5 bg-[#1a1c1f] border border-[#33353a] rounded text-zinc-300">
                         <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
                         <input
@@ -161,7 +161,7 @@ export function SceneNavigator({
                 </div>
 
                 {/* Scene Headings List with Arc Studio page markers */}
-                <nav aria-label="Scenes" className="flex-1 overflow-y-auto p-2 space-y-1">
+                <nav aria-label="Scenes" className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
                     {filteredScenes.length === 0 ? (
                         <div role="status" className="p-6 text-center text-zinc-400 text-xs font-mono">
                             {filterQuery ? "No matching scenes" : "No scenes yet."}

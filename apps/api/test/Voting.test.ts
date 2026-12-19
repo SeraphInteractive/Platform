@@ -426,8 +426,8 @@ describe("voting rounds", () => {
         });
         expect(votingTransition.statusCode).toBe(200);
 
-        // supervisor updates binary entries during Voting
-        const votingUpdate = await context.application.inject({
+        // supervisor cannot edit binary entries once voting begins; admin can override with vote reset
+        const supVotingUpdate = await context.application.inject({
             method: "PATCH",
             url: `/api/v1/rounds/${roundId}`,
             headers: supervisor.headers,
@@ -438,7 +438,20 @@ describe("voting rounds", () => {
                 ]
             }
         });
-        expect(votingUpdate.statusCode).toBe(200);
+        expect(supVotingUpdate.statusCode).toBe(403);
+
+        const adminVotingUpdate = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}`,
+            headers: admin.headers,
+            payload: {
+                binaryEntries: [
+                    { id: optA?.id, title: "Live Option A" },
+                    { id: optB?.id, title: "Live Option B" }
+                ]
+            }
+        });
+        expect(adminVotingUpdate.statusCode).toBe(200);
 
         // cannot delete single entry from binary round
         const entryDeletion = await context.application.inject({
@@ -1048,11 +1061,163 @@ describe("voting rounds", () => {
         expect(await vote(v1, roundId, [entryIds[0]!, entryIds[1]!, entryIds[2]!])).toBe(200);
         expect(await vote(v2, roundId, [entryIds[0]!, entryIds[3]!, entryIds[1]!])).toBe(200);
 
+        // PATCH /rounds/:id rejects Finalized status
+        expect(await setRoundStatus(roundId, RoundStatus.Finalized)).toBe(400);
+
         const finalizeRes = await context.application.inject({
             method: "POST",
             url: `/api/v1/rounds/${roundId}/finalize`,
             headers: supervisor.headers
         });
         expect(finalizeRes.statusCode).toBe(200);
+    });
+
+    it("locks review during voting and lets admins swap finalists or override binary options with vote reset", async () => {
+        const roundId = await createRound(PollType.RankedChoice);
+        await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}`,
+            headers: supervisor.headers,
+            payload: { minFinalists: 3, maxFinalists: 4, status: RoundStatus.Open }
+        });
+        const entriesList: string[] = [];
+        for (let i = 1; i <= 4; i++) {
+            const u = await context.createUser(Role.Voter);
+            entriesList.push(await addEntry(roundId, u, `Option ${i}`));
+        }
+        expect(await setRoundStatus(roundId, RoundStatus.UnderReview)).toBe(200);
+        for (const id of entriesList.slice(0, 3)) {
+            await approveEntry(roundId, supervisor, id);
+        }
+        expect(await setRoundStatus(roundId, RoundStatus.Voting)).toBe(200);
+
+        const voterUser = await context.createUser(Role.Voter);
+        expect(await vote(voterUser, roundId, [entriesList[0]!, entriesList[1]!, entriesList[2]!])).toBe(200);
+
+        // standard approve/reject status changes are locked once voting begins
+        const lockedReject = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${roundId}/entries/${entriesList[3]!}/status`,
+            headers: admin.headers,
+            payload: { status: EntryStatus.Approved }
+        });
+        expect(lockedReject.statusCode).toBe(409);
+
+        // supervisor cannot swap finalists once voting begins
+        const supSwap = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/rounds/${roundId}/entries/${entriesList[0]!}/swap`,
+            headers: supervisor.headers,
+            payload: { replacementEntryId: entriesList[3]! }
+        });
+        expect(supSwap.statusCode).toBe(403);
+
+        // admin swaps finalist -> wipes ballots and emits RoundVotingRestarted
+        const beforeRestart = context.notifier.notifications.length;
+        const adminSwap = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/rounds/${roundId}/entries/${entriesList[0]!}/swap`,
+            headers: admin.headers,
+            payload: { replacementEntryId: entriesList[3]! }
+        });
+        expect(adminSwap.statusCode).toBe(200);
+
+        const detailAfter = await context.application.inject({ method: "GET", url: `/api/v1/rounds/${roundId}` });
+        expect(json<Envelope<{ ballotCount: number }>>(detailAfter).data.ballotCount).toBe(0);
+        expect(context.notifier.notifications.slice(beforeRestart).some((n) => n.type === NotificationType.RoundVotingRestarted)).toBe(
+            true
+        );
+
+        // binary round override during voting: supervisor forbidden, admin resets votes
+        const binRoundId = await createRound(PollType.Binary);
+        expect(await setRoundStatus(binRoundId, RoundStatus.Voting)).toBe(200);
+        expect(await vote(voterUser, binRoundId, [])).toBe(400);
+        const binEntriesRes = await context.application.inject({ method: "GET", url: `/api/v1/rounds/${binRoundId}/entries` });
+        const binEntryIds = json<{ data: { id: string }[] }>(binEntriesRes).data.map((e) => e.id);
+        expect(await vote(voterUser, binRoundId, [binEntryIds[0]!])).toBe(200);
+
+        const supBinEdit = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${binRoundId}`,
+            headers: supervisor.headers,
+            payload: { binaryEntries: [{ title: "Hijack A" }, { title: "Hijack B" }] }
+        });
+        expect(supBinEdit.statusCode).toBe(403);
+
+        const adminBinEdit = await context.application.inject({
+            method: "PATCH",
+            url: `/api/v1/rounds/${binRoundId}`,
+            headers: admin.headers,
+            payload: { binaryEntries: [{ title: "Clean Slate A" }, { title: "Clean Slate B" }] }
+        });
+        expect(adminBinEdit.statusCode).toBe(200);
+        const binAfter = await context.application.inject({ method: "GET", url: `/api/v1/rounds/${binRoundId}` });
+        expect(json<Envelope<{ ballotCount: number }>>(binAfter).data.ballotCount).toBe(0);
+    });
+
+    it("lets authors withdraw pending entries while open, restricts supervisor deletion to drafts, and auto-opens due rounds", async () => {
+        const draftToDelete = await createRound(PollType.RankedChoice);
+        const supDeleteDraft = await context.application.inject({
+            method: "DELETE",
+            url: `/api/v1/rounds/${draftToDelete}`,
+            headers: supervisor.headers
+        });
+        expect(supDeleteDraft.statusCode).toBe(204);
+
+        const roundId = await createRound(PollType.RankedChoice);
+        expect(await setRoundStatus(roundId, RoundStatus.Open)).toBe(200);
+
+        // supervisors cannot delete active non-draft rounds
+        const supDeleteOpen = await context.application.inject({
+            method: "DELETE",
+            url: `/api/v1/rounds/${roundId}`,
+            headers: supervisor.headers
+        });
+        expect(supDeleteOpen.statusCode).toBe(403);
+
+        const author = await context.createUser(Role.Voter);
+        const other = await context.createUser(Role.Voter);
+        const entryId = await addEntry(roundId, author, "Withdrawable Pitch");
+
+        // another contributor cannot withdraw someone else's entry
+        const otherWithdraw = await context.application.inject({
+            method: "DELETE",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}`,
+            headers: other.headers
+        });
+        expect(otherWithdraw.statusCode).toBe(403);
+
+        // author withdraws their pending entry cleanly while Open
+        const ownWithdraw = await context.application.inject({
+            method: "DELETE",
+            url: `/api/v1/rounds/${roundId}/entries/${entryId}`,
+            headers: author.headers
+        });
+        expect(ownWithdraw.statusCode).toBe(204);
+
+        // admin can delete a non-draft round
+        const adminDeleteOpen = await context.application.inject({
+            method: "DELETE",
+            url: `/api/v1/rounds/${roundId}`,
+            headers: admin.headers
+        });
+        expect(adminDeleteOpen.statusCode).toBe(204);
+
+        // scheduled draft auto-opens on opensAt
+        const dueRanked = await createRound(PollType.RankedChoice);
+        const dueBinary = await createRound(PollType.Binary);
+        const past = new Date(Date.now() - 60_000);
+        const future = new Date(Date.now() + 86_400_000);
+        await context.database.update(votingRounds).set({ opensAt: past, closesAt: future }).where(eq(votingRounds.id, dueRanked));
+        await context.database.update(votingRounds).set({ opensAt: past, closesAt: future }).where(eq(votingRounds.id, dueBinary));
+
+        const opened = await context.services.roundsService.openDue();
+        expect(opened.roundIds).toContain(dueRanked);
+        expect(opened.roundIds).toContain(dueBinary);
+
+        const [rankedRow] = await context.database.select().from(votingRounds).where(eq(votingRounds.id, dueRanked));
+        const [binaryRow] = await context.database.select().from(votingRounds).where(eq(votingRounds.id, dueBinary));
+        expect(rankedRow?.status).toBe(RoundStatus.Open);
+        expect(binaryRow?.status).toBe(RoundStatus.Voting);
     });
 });

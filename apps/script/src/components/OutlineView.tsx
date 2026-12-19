@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronRight, CornerDownLeft, Search } from "lucide-react";
-import type { BeatColumn, BeatCard } from "./BeatBoard";
+import { loadBeatBoard, saveBeatBoard, type BeatColumn, type BeatCard } from "./BeatBoard";
 import { useConfirm } from "@/components/Dialog";
 import { announce } from "@/lib/a11y";
 
@@ -13,95 +13,24 @@ interface OutlineViewProps {
     sceneHeadings?: string[];
 }
 
-const DEFAULT_ACTS: BeatColumn[] = [
-    {
-        id: "act-1",
-        title: "Act I - Setup",
-        cards: [
-            {
-                id: "beat-1",
-                title: "Cold Open",
-                synopsis: "Establish tone and introduce protagonist in normal world with underlying tension.",
-                sceneHeading: "INT. WORKSHOP - NIGHT"
-            },
-            {
-                id: "beat-2",
-                title: "Inciting Incident",
-                synopsis: "An unexpected discovery disrupts the established status quo.",
-                sceneHeading: "EXT. CITY STREET - DAY"
-            }
-        ]
-    },
-    {
-        id: "act-2",
-        title: "Act II - Confrontation",
-        cards: [
-            {
-                id: "beat-3",
-                title: "Midpoint Shift",
-                synopsis: "The stakes are raised from proactive exploration to existential survival.",
-                sceneHeading: "INT. ARCHIVE VAULT - NIGHT"
-            },
-            {
-                id: "beat-4",
-                title: "All Is Lost",
-                synopsis: "The initial plan collapses. The protagonist confronts severe consequences.",
-                sceneHeading: "EXT. ABANDONED PIER - DUSK"
-            }
-        ]
-    },
-    {
-        id: "act-3",
-        title: "Act III - Resolution",
-        cards: [
-            {
-                id: "beat-5",
-                title: "Climax",
-                synopsis: "Final confrontation testing the core theme, courage, and resolve.",
-                sceneHeading: "INT. SUMMIT CHAMBER - NIGHT"
-            },
-            {
-                id: "beat-6",
-                title: "Resolution",
-                synopsis: "A new normal forms. Lingering questions answer the central dramatic premise.",
-                sceneHeading: "EXT. OVERLOOK - DAWN"
-            }
-        ]
-    }
-];
-
 const ACT_COLOR_CLASSES = ["border-l-[#4c8aec]", "border-l-amber-500", "border-l-emerald-500", "border-l-purple-500", "border-l-rose-500"];
 
 export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sceneHeadings = [] }: OutlineViewProps) {
-    const storageKey = `stairway_beatboard_${scriptId || "default"}`;
-    const [acts, setActs] = useState<BeatColumn[]>(DEFAULT_ACTS);
+    const [acts, setActs] = useState<BeatColumn[]>([]);
     const [filterQuery, setFilterQuery] = useState("");
     const [collapsedActs, setCollapsedActs] = useState<Record<string, boolean>>({});
     const { confirm, confirmDialog } = useConfirm();
 
     // load saved acts from shared storage on mount
     useEffect(() => {
-        if (typeof window !== "undefined") {
-            try {
-                const saved = localStorage.getItem(storageKey);
-                if (saved) {
-                    setActs(JSON.parse(saved));
-                    return;
-                }
-            } catch {}
-            setActs(DEFAULT_ACTS);
-        }
-    }, [storageKey]);
+        setActs(loadBeatBoard(scriptId));
+    }, [scriptId]);
 
     // persist updates to storage so beat board and outline share live state
     const updateActs = (newActs: BeatColumn[] | ((prev: BeatColumn[]) => BeatColumn[])) => {
         setActs((prev) => {
             const resolved = typeof newActs === "function" ? newActs(prev) : newActs;
-            if (typeof window !== "undefined") {
-                try {
-                    localStorage.setItem(storageKey, JSON.stringify(resolved));
-                } catch {}
-            }
+            saveBeatBoard(scriptId, resolved);
             return resolved;
         });
     };
@@ -123,7 +52,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
         const num = acts.length + 1;
         const newAct: BeatColumn = {
             id: `act-${Date.now()}`,
-            title: `Act ${num} - Sequence`,
+            title: `Act ${num}`,
             cards: []
         };
         updateActs((prev) => [...prev, newAct]);
@@ -151,9 +80,9 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
     const handleAddBeat = (actId: string) => {
         const newCard: BeatCard = {
             id: `beat-${Date.now()}`,
-            title: "New Beat",
-            synopsis: "Describe the narrative beat or turning point...",
-            sceneHeading: sceneHeadings[0] || ""
+            title: "",
+            synopsis: "",
+            sceneHeading: ""
         };
         updateActs((prev) =>
             prev.map((a) => {
@@ -213,7 +142,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
     const totalBeats = acts.reduce((acc, a) => acc + a.cards.length, 0);
 
     return (
-        <div className="flex-1 overflow-y-auto bg-[#1a1c1f] text-zinc-200 select-text">
+        <div className="flex-1 min-h-0 h-full overflow-y-auto bg-[#1a1c1f] text-zinc-200 select-text">
             {/* Top Outline Controls Sub-toolbar */}
             <div className="no-print sticky top-0 z-20 flex flex-wrap gap-2 items-center justify-between px-3 sm:px-6 py-2.5 bg-[#16171a]/95 border-b border-[#33353a] backdrop-blur-md text-xs font-mono">
                 <div className="flex items-center gap-3 min-w-0">
@@ -225,8 +154,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                             aria-label="Filter outline beats"
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
-                            placeholder="Filter outline beats..."
-                            className="pl-8 pr-3 py-1 bg-[#27292c] border border-[#33353a] rounded-lg text-xs text-zinc-200 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec] w-full max-w-48 sm:max-w-none sm:w-64 transition-colors"
+                            className="pl-8 pr-3 py-1 bg-[#27292c] border border-[#33353a] rounded-lg text-xs text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec] w-full max-w-48 sm:max-w-none sm:w-64 transition-colors"
                         />
                     </div>
                     <span className="text-zinc-400 hidden sm:inline">
@@ -353,22 +281,33 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                     aria-label={card.title || "Untitled beat"}
                                                     className={`p-3.5 rounded-xl bg-[#27292c] border border-[#33353a] border-l-4 ${colorClass} space-y-2 hover:border-[#4c8aec]/50 transition-colors group`}
                                                 >
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <input
-                                                            type="text"
-                                                            aria-label="Beat title"
-                                                            value={card.title}
-                                                            onChange={(e) => handleUpdateBeat(act.id, card.id, { title: e.target.value })}
-                                                            placeholder="Beat title..."
-                                                            className="bg-transparent font-mono font-bold text-xs text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:bg-[#1a1c1f] focus-visible:ring-2 focus-visible:ring-[#4c8aec] px-1 py-0.5 rounded flex-1 min-w-0 truncate"
-                                                        />
+                                                    <div className="flex items-start justify-between gap-2">
+                                                        <div className="flex-1 min-w-0">
+                                                            <label
+                                                                htmlFor={`outline-title-${card.id}`}
+                                                                className="block text-[10px] font-mono uppercase text-zinc-400 mb-1"
+                                                            >
+                                                                Title
+                                                            </label>
+                                                            <input
+                                                                id={`outline-title-${card.id}`}
+                                                                type="text"
+                                                                value={card.title}
+                                                                onChange={(e) =>
+                                                                    handleUpdateBeat(act.id, card.id, { title: e.target.value })
+                                                                }
+                                                                className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg px-2 py-1 font-mono font-bold text-xs text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] transition-colors"
+                                                            />
+                                                        </div>
 
                                                         {/* Actions Toolbar */}
-                                                        <div className="flex items-center gap-1 shrink-0">
+                                                        <div className="flex items-center gap-1 shrink-0 pt-4">
                                                             {onInsertBeatToScript && (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => onInsertBeatToScript(card.title, card.synopsis)}
+                                                                    onClick={() =>
+                                                                        onInsertBeatToScript(card.title || "Untitled Beat", card.synopsis)
+                                                                    }
                                                                     aria-label={`Insert ${card.title || "beat"} into screenplay`}
                                                                     className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-[#60a5fa] hover:bg-[#33353a] rounded transition-colors"
                                                                     title="Insert beat into screenplay"
@@ -409,14 +348,23 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                     </div>
 
                                                     {/* Beat Synopsis */}
-                                                    <textarea
-                                                        aria-label={`Synopsis for ${card.title || "beat"}`}
-                                                        value={card.synopsis}
-                                                        onChange={(e) => handleUpdateBeat(act.id, card.id, { synopsis: e.target.value })}
-                                                        rows={2}
-                                                        placeholder="Describe the beat narrative or character dynamic..."
-                                                        className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg p-2 text-xs font-mono text-zinc-300 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] resize-none leading-relaxed transition-colors"
-                                                    />
+                                                    <div>
+                                                        <label
+                                                            htmlFor={`outline-synopsis-${card.id}`}
+                                                            className="block text-[10px] font-mono uppercase text-zinc-400 mb-1"
+                                                        >
+                                                            Synopsis
+                                                        </label>
+                                                        <textarea
+                                                            id={`outline-synopsis-${card.id}`}
+                                                            value={card.synopsis}
+                                                            onChange={(e) =>
+                                                                handleUpdateBeat(act.id, card.id, { synopsis: e.target.value })
+                                                            }
+                                                            rows={2}
+                                                            className="w-full bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded-lg p-2 text-xs font-mono text-zinc-300 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] resize-none leading-relaxed transition-colors"
+                                                        />
+                                                    </div>
 
                                                     {/* Linked Scene Tag & Jump */}
                                                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono text-zinc-400">
