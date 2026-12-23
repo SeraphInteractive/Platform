@@ -39,6 +39,7 @@ import { uploadsRoutes } from "./Modules/Uploads/UploadsRoutes.js";
 import { documentsRoutes } from "./Modules/Documents/DocumentsRoutes.js";
 import { verificationRoutes } from "./Modules/Verification/VerificationRoutes.js";
 import { usersRoutes } from "./Modules/Users/UsersRoutes.js";
+import { accountDeletionRoutes } from "./Modules/Users/AccountDeletionRoutes.js";
 import { autoModRoutes } from "./Modules/AutoMod/AutoModRoutes.js";
 import { scriptsRoutes } from "./Modules/Scripts/ScriptsRoutes.js";
 import { claRoutes } from "./Modules/Cla/ClaRoutes.js";
@@ -286,6 +287,7 @@ export async function buildApplication(services: ServiceContainer, logger: Fasti
             await api.register(healthRoutes, { services });
             await api.register(authRoutes, { services });
             await api.register(usersRoutes, { services });
+            await api.register(accountDeletionRoutes, { services });
             await api.register(roundsRoutes, { services });
             await api.register(entriesRoutes, { services });
             await api.register(ballotsRoutes, { services });

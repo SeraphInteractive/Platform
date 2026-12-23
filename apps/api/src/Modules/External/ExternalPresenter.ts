@@ -156,7 +156,14 @@ export class ExternalPresenter {
             claimerIds.length === 0
                 ? Promise.resolve([])
                 : this.database
-                      .select({ id: users.id, username: users.discordUsername, discordId: users.discordId, avatar: users.discordAvatar })
+                      .select({
+                          id: users.id,
+                          username: users.discordUsername,
+                          discordId: users.discordId,
+                          avatar: users.discordAvatar,
+                          creditAnonymized: users.creditAnonymized,
+                          deletedAt: users.deletedAt
+                      })
                       .from(users)
                       .where(inArray(users.id, claimerIds)),
             entityIds.length === 0
@@ -247,7 +254,19 @@ export class ExternalPresenter {
                     assignee:
                         claimer === undefined
                             ? null
-                            : { id: claimer.id, username: claimer.username, avatarUrl: avatarUrlOf(claimer.discordId, claimer.avatar) },
+                            : {
+                                  id: claimer.id,
+                                  username:
+                                      claimer.deletedAt !== null || claimer.creditAnonymized
+                                          ? claimer.creditAnonymized
+                                              ? "Anonymous contributor"
+                                              : "Deleted user"
+                                          : claimer.username,
+                                  avatarUrl:
+                                      claimer.deletedAt !== null || claimer.creditAnonymized
+                                          ? null
+                                          : avatarUrlOf(claimer.discordId, claimer.avatar)
+                              },
                     claimedAt: shot.claimedAt?.toISOString() ?? null,
                     deadlineAt: shot.deadlineAt?.toISOString() ?? null,
                     seniorLockedUntil: locked ? (shot.seniorPriorityUntil?.toISOString() ?? null) : null,

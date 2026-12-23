@@ -33,6 +33,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/Components/Ui/avatar";
 import { Button } from "@/Components/Ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/Components/Ui/card";
 import { useMyShots } from "@/Features/Grabbox/UseMyShots";
+import { DeleteAccountSection } from "@/Features/Profile/DeleteAccountSection";
 import { EntryCard } from "@/Features/Voting/EntryCard";
 import { EditEntryProposalDialog } from "@/Features/Voting/SubmitEntryDialog";
 import { useSession } from "@/Hooks/UseSession";
@@ -546,6 +547,7 @@ export function ProfileView(): ReactNode {
                 <TasksSection user={user} />
                 <UserEntriesSection />
                 <ActiveAndUpcomingRoundsSection />
+                <DeleteAccountSection user={user} />
             </div>
         </>
     );

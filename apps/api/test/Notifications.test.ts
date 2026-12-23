@@ -51,14 +51,14 @@ describe("platform service integration", () => {
         const asVoter = await context.application.inject({
             method: "GET",
             url: "/api/v1/auth/me",
-            headers: { ...serviceHeaders, [actingUserHeader]: voter.record.discordId }
+            headers: { ...serviceHeaders, [actingUserHeader]: voter.record.discordId ?? "" }
         });
         expect(json<Envelope<{ id: string }>>(asVoter).data.id).toBe(voter.record.id);
 
         const voterCreatesRound = await context.application.inject({
             method: "POST",
             url: "/api/v1/rounds",
-            headers: { ...serviceHeaders, [actingUserHeader]: voter.record.discordId },
+            headers: { ...serviceHeaders, [actingUserHeader]: voter.record.discordId ?? "" },
             payload: { title: "Nope" }
         });
         expect(voterCreatesRound.statusCode).toBe(403);
@@ -66,7 +66,7 @@ describe("platform service integration", () => {
         const supervisorCreatesRound = await context.application.inject({
             method: "POST",
             url: "/api/v1/rounds",
-            headers: { ...serviceHeaders, [actingUserHeader]: supervisor.record.discordId },
+            headers: { ...serviceHeaders, [actingUserHeader]: supervisor.record.discordId ?? "" },
             payload: { title: "Via Discord" }
         });
         expect(supervisorCreatesRound.statusCode).toBe(201);
@@ -75,7 +75,7 @@ describe("platform service integration", () => {
         const userImpersonation = await context.application.inject({
             method: "GET",
             url: "/api/v1/auth/me",
-            headers: { ...voter.headers, [actingUserHeader]: supervisor.record.discordId }
+            headers: { ...voter.headers, [actingUserHeader]: supervisor.record.discordId ?? "" }
         });
         expect(userImpersonation.statusCode).toBe(403);
 
@@ -89,7 +89,7 @@ describe("platform service integration", () => {
         const logout = await context.application.inject({
             method: "DELETE",
             url: "/api/v1/auth/session",
-            headers: { ...serviceHeaders, [actingUserHeader]: voter.record.discordId }
+            headers: { ...serviceHeaders, [actingUserHeader]: voter.record.discordId ?? "" }
         });
         expect(logout.statusCode).toBe(403);
     });

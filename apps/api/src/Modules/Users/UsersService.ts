@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, ne, sql, type SQL } from "drizzle-orm";
 import { ConflictError, ErrorCode, ForbiddenError, NotFoundError } from "../../Common/Errors/ApplicationError.js";
 import { createPage, offsetOf, type Page, type PaginationQuery } from "../../Common/Http/Schemas.js";
 import type { Actor } from "../../Common/Security/Principal.js";
@@ -67,13 +67,16 @@ export class UsersService {
                 specialties: users.specialties
             })
             .from(users)
-            .where(sql`cardinality(${users.specialties}) > 0`);
+            .where(and(isNull(users.deletedAt), isNotNull(users.discordId), sql`cardinality(${users.specialties}) > 0`));
 
         const holders = Object.fromEntries(
             Object.values(Specialty).map((s) => [s, null as { id: string; username: string; discordId: string } | null])
         ) as Record<Specialty, { id: string; username: string; discordId: string } | null>;
 
         for (const row of rows) {
+            if (row.discordId === null) {
+                continue;
+            }
             for (const specialty of row.specialties) {
                 if (exclusiveSpecialties.includes(specialty)) {
                     holders[specialty] = {
@@ -88,7 +91,7 @@ export class UsersService {
     }
 
     public async list(query: UserListQuery): Promise<Page<UserRecord>> {
-        const conditions: SQL[] = [];
+        const conditions: SQL[] = [isNull(users.deletedAt)];
         if (query.role !== undefined) {
             conditions.push(eq(users.role, query.role));
         }

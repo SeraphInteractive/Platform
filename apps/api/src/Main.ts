@@ -22,7 +22,8 @@ async function main(): Promise<void> {
         services.keyValueStore,
         logger,
         services.external,
-        services.roundsService
+        services.roundsService,
+        services.accountDeletionService
     );
 
     let shuttingDown = false;

@@ -371,7 +371,9 @@ function UserRow({ actor, target, specialtyHolders }: UserRowProps): ReactNode {
                     </Avatar>
                     <div className="min-w-0">
                         <span className="truncate font-medium block">{target.username}</span>
-                        <span className="text-muted-foreground font-mono text-[11px] block truncate">{target.discordId}</span>
+                        <span className="text-muted-foreground font-mono text-[11px] block truncate">
+                            {target.discordId ?? "Deleted account"}
+                        </span>
                         {target.specialties.length > 0 && (
                             <span className="text-muted-foreground text-xs truncate block">
                                 {target.specialties.map(specialtyLabel).join(", ")}

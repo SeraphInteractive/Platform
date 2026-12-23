@@ -261,7 +261,7 @@ describe("tickets API", () => {
 
     it("stops staff from deciding their own application", async () => {
         const own = await openTicket(positionType.id, [{ questionId: "experience", value: "I would like to lead animation." }], {
-            discordId: supervisor.record.discordId,
+            discordId: supervisor.record.discordId ?? "",
             username: "sup"
         });
         expect(
@@ -280,7 +280,7 @@ describe("tickets API", () => {
         await bindThread(ticket);
 
         const assigned = await inject("POST", `/tickets/${ticket.id}/assign`, supervisor.headers, {
-            assignee: { discordId: supervisor.record.discordId, username: "sup" }
+            assignee: { discordId: supervisor.record.discordId ?? "", username: "sup" }
         });
         expect(json<{ data: TicketDto }>(assigned).data.assignee?.discordId).toBe(supervisor.record.discordId);
 

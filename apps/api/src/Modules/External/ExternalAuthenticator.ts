@@ -172,7 +172,13 @@ export class ExternalAuthenticator {
             };
         }
         const [user] = await this.database.select().from(users).where(eq(users.id, claims.userId)).limit(1);
-        if (user === undefined || user.isBlacklisted) {
+        if (
+            user === undefined ||
+            user.isBlacklisted ||
+            user.deletedAt !== null ||
+            user.discordId === null ||
+            user.deletionRequestedAt !== null
+        ) {
             throw new UnauthorizedError("The user for this token is no longer active.");
         }
         return {
@@ -190,6 +196,7 @@ export class ExternalAuthenticator {
                 role: user.role,
                 specialties: user.specialties,
                 isBlacklisted: user.isBlacklisted,
+                isPendingDeletion: false,
                 termsVersion: user.termsVersion,
                 isVerified: user.emailVerifiedAt !== null
             }

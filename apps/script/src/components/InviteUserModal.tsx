@@ -238,7 +238,7 @@ export function InviteUserModal({ isOpen, onClose, scriptId = null, scriptTitle 
         if (!userSearch.trim()) return registeredUsers;
         const q = userSearch.toLowerCase();
         return registeredUsers.filter(
-            (u) => u.username.toLowerCase().includes(q) || u.discordId.includes(q) || u.role.toLowerCase().includes(q)
+            (u) => u.username.toLowerCase().includes(q) || (u.discordId ?? "").includes(q) || u.role.toLowerCase().includes(q)
         );
     }, [registeredUsers, userSearch]);
 

@@ -83,7 +83,8 @@ export const users = pgTable(
     "users",
     {
         id: uuid("id").primaryKey().defaultRandom(),
-        discordId: varchar("discord_id", { length: 20 }).notNull().unique(),
+        // nulled after permanent deletion so signed legal records remain linked without retaining discord pii
+        discordId: varchar("discord_id", { length: 20 }).unique(),
         discordUsername: varchar("discord_username", { length: 64 }).notNull(),
         discordAvatar: varchar("discord_avatar", { length: 64 }),
         role: roleEnum("role").notNull(),
@@ -99,10 +100,17 @@ export const users = pgTable(
         termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
         verifiedEmailHash: varchar("verified_email_hash", { length: 64 }).unique(),
         emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+        deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+        deletionScheduledFor: timestamp("deletion_scheduled_for", { withTimezone: true }),
+        deletedAt: timestamp("deleted_at", { withTimezone: true }),
+        creditAnonymized: boolean("credit_anonymized").notNull().default(false),
         ...timestamps
     },
     (table) => [
         index("users_created_at_idx").on(table.createdAt),
+        index("users_deletion_scheduled_for_idx")
+            .on(table.deletionScheduledFor)
+            .where(sql`${table.deletedAt} IS NULL AND ${table.deletionScheduledFor} IS NOT NULL`),
         check("users_specialties_limit", sql`cardinality(${table.specialties}) <= 3`)
     ]
 );

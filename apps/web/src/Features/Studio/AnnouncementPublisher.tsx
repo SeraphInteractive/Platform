@@ -62,7 +62,10 @@ export function AnnouncementPublisher(): ReactNode {
                               everyone: pingEveryone || undefined,
                               here: pingHere || undefined,
                               roleIds: selectedRoleIds.length > 0 ? selectedRoleIds : undefined,
-                              userIds: selectedMembers.length > 0 ? selectedMembers.map((m) => m.discordId) : undefined
+                              userIds:
+                                  selectedMembers.length > 0
+                                      ? selectedMembers.map((m) => m.discordId).filter((id): id is string => id !== null)
+                                      : undefined
                           }
                         : undefined
                 });

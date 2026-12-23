@@ -15,7 +15,7 @@ import { canViewRound } from "../Rounds/RoundVisibility.js";
 import type { RaidMonitor } from "../Telemetry/RaidMonitor.js";
 
 export interface LedgerRow {
-    readonly discordId: string;
+    readonly discordId: string | null;
     readonly discordUsername: string;
     readonly picks: readonly string[];
     readonly castAt: Date;

@@ -29,6 +29,9 @@ function user(role: Role): UserDto {
         isOnboarded: true,
         termsVersion: null,
         isVerified: true,
+        deletionRequestedAt: null,
+        deletionScheduledFor: null,
+        creditAnonymized: false,
         createdAt: "2026-09-27T00:00:00.000Z"
     };
 }

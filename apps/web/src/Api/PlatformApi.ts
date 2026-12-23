@@ -50,12 +50,17 @@ import {
     roundSchema,
     shotDetailSchema,
     shotSchema,
+    accountDeletionResultSchema,
+    accountDeletionStatusSchema,
     specialtyHoldersSchema,
     submissionSchema,
     userSchema,
     activityEntrySchema,
     userModerationRecordSchema,
+    type AccountDeletionResultDto,
+    type AccountDeletionStatusDto,
     type ActivityEntryDto,
+    type RequestAccountDeletionDto,
     type UserModerationRecordDto,
     type SpecialtyHolderDto,
     type BallotDto,
@@ -496,6 +501,23 @@ export class PlatformApi {
 
     public async chooseSpecialties(specialties: readonly Specialty[]): Promise<UserDto> {
         return (await request("/users/me/specialties", dataEnvelope(userSchema), { method: "PUT", body: { specialties } })).data;
+    }
+
+    public async accountDeletionStatus(): Promise<AccountDeletionStatusDto> {
+        return (await request("/users/me/deletion", dataEnvelope(accountDeletionStatusSchema))).data;
+    }
+
+    public async requestAccountDeletion(input: RequestAccountDeletionDto): Promise<AccountDeletionResultDto> {
+        return (
+            await request("/users/me/deletion", dataEnvelope(accountDeletionResultSchema), {
+                method: "POST",
+                body: input
+            })
+        ).data;
+    }
+
+    public async cancelAccountDeletion(): Promise<UserDto> {
+        return (await request("/users/me/deletion/cancel", dataEnvelope(userSchema), { method: "POST" })).data;
     }
 
     public async setRoleByDiscord(

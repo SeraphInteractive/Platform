@@ -6,6 +6,7 @@ import type { ShotsService } from "../Modules/Shots/ShotsService.js";
 import type { LeaderboardService } from "../Modules/Leaderboards/LeaderboardService.js";
 import type { RoundsService } from "../Modules/Rounds/RoundsService.js";
 import type { ClaService } from "../Modules/Cla/ClaService.js";
+import type { AccountDeletionService } from "../Modules/Users/AccountDeletionService.js";
 import type { ExternalServices } from "../Modules/External/ExternalServices.js";
 
 interface ScheduledJob {
@@ -27,7 +28,8 @@ export class MaintenanceScheduler {
         private readonly store: KeyValueStore,
         private readonly logger: FastifyBaseLogger,
         externalServices?: ExternalServices,
-        roundsService?: RoundsService
+        roundsService?: RoundsService,
+        accountDeletionService?: AccountDeletionService
     ) {
         this.jobs = [
             {
@@ -112,6 +114,19 @@ export class MaintenanceScheduler {
                     const swept = await shotsService.sweepDeletedStorageObjects();
                     if (swept > 0) {
                         this.logger.info({ swept }, "swept scheduled storage deletions");
+                    }
+                }
+            },
+            {
+                name: "purge-due-account-deletions",
+                intervalMs: 60 * 60 * 1000,
+                run: async (): Promise<void> => {
+                    if (accountDeletionService === undefined) {
+                        return;
+                    }
+                    const result = await accountDeletionService.purgeDueDeletions();
+                    if (result.purgedCount > 0) {
+                        this.logger.info({ purged: result.purgedCount }, "purged expired scheduled account deletions");
                     }
                 }
             }
