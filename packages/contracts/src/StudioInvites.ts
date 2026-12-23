@@ -67,7 +67,8 @@ export const acceptStudioInviteSchema = z
 export const removeStudioInviteSchema = z
     .object({
         target: inviteText(100),
-        scriptId: uuidSchema.nullable().default(null)
+        scriptId: uuidSchema.nullable().default(null),
+        recipient: acceptStudioInviteSchema.optional()
     })
     .meta({ id: "RemoveStudioInvite" });
 
