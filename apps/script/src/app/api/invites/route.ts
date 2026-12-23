@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { readSessionToken } from "@/server/Session";
-import { getInvites, saveInvite, removeInvite, acceptInvite, type StudioInvite } from "@/server/InviteStorage";
+import { isSameOrigin, readSessionToken, rejectCrossOrigin } from "@/server/Session";
+import { getInvites, getInvitesForUser, saveInvite, removeInvite, acceptInvite, type StudioInvite } from "@/server/InviteStorage";
 import { sendDiscordDm, fetchDiscordUser } from "@/server/DiscordBot";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +50,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+    if (!isSameOrigin(request)) {
+        return rejectCrossOrigin();
+    }
     try {
         const caller = await getCallerUser(request);
         if (!caller || !isCallerAdmin(caller)) {
@@ -236,6 +239,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function DELETE(request: NextRequest): Promise<NextResponse> {
+    if (!isSameOrigin(request)) {
+        return rejectCrossOrigin();
+    }
     const caller = await getCallerUser(request);
     if (!caller || !isCallerAdmin(caller)) {
         return NextResponse.json({ error: "Access denied. Admin required." }, { status: 403 });
@@ -274,38 +280,60 @@ export async function DELETE(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function PATCH(request: NextRequest): Promise<NextResponse> {
+    if (!isSameOrigin(request)) {
+        return rejectCrossOrigin();
+    }
     const caller = await getCallerUser(request);
     if (!caller) {
         return NextResponse.json({ error: "Authentication required." }, { status: 401 });
     }
 
     const body = await request.json().catch(() => null);
-    const inviteId = typeof body?.inviteId === "string" ? body.inviteId : "";
-    const action = body?.action === "decline" ? "decline" : "accept";
+    const inviteId = typeof body?.inviteId === "string" ? body.inviteId.trim() : "";
+    const rawAction = body?.action;
+    if (rawAction !== undefined && rawAction !== "accept" && rawAction !== "decline") {
+        return NextResponse.json({ error: "Invalid invite action." }, { status: 400 });
+    }
+    const action = rawAction === "decline" ? "decline" : "accept";
 
     if (!inviteId) {
         return NextResponse.json({ error: "Missing invite ID." }, { status: 400 });
     }
 
-    const allInvites = await getInvites();
-    const targetInvite = allInvites.find((i) => i.id === inviteId);
     const apiUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "https://dev-api.projectstairway.net";
     const token = readSessionToken(request);
     const serviceToken = process.env.SERVICE_TOKEN;
 
     if (action === "decline") {
-        const removed = await removeInvite(inviteId);
-        if (isUuid(targetInvite?.scriptId) && isUuid(caller.id)) {
-            const scriptId = targetInvite.scriptId;
-            const callerId = caller.id;
-            try {
-                await fetch(`${apiUrl}/api/v1/scripts/${encodeURIComponent(scriptId)}/collaborators/${encodeURIComponent(callerId)}`, {
-                    method: "DELETE",
-                    headers: { Authorization: `Bearer ${token}` }
-                });
-            } catch {}
+        const userInvites = await getInvitesForUser(caller.id, caller.discordId);
+        const targetInvite = userInvites.find((i) => i.id === inviteId);
+        if (!targetInvite) {
+            return NextResponse.json({ error: "Invite not found or not addressed to caller." }, { status: 404 });
         }
-        return NextResponse.json({ success: removed, action: "decline" });
+
+        const removed = await removeInvite(inviteId, null, {
+            userId: caller.id,
+            discordId: caller.discordId ?? null
+        });
+        if (!removed) {
+            return NextResponse.json({ error: "Invite not found or not addressed to caller." }, { status: 404 });
+        }
+
+        if (isUuid(targetInvite.scriptId) && isUuid(caller.id)) {
+            const authHeader = token ? `Bearer ${token}` : serviceToken ? `Bearer ${serviceToken}` : undefined;
+            if (authHeader) {
+                try {
+                    await fetch(
+                        `${apiUrl}/api/v1/scripts/${encodeURIComponent(targetInvite.scriptId)}/collaborators/${encodeURIComponent(caller.id)}`,
+                        {
+                            method: "DELETE",
+                            headers: { Authorization: authHeader }
+                        }
+                    );
+                } catch {}
+            }
+        }
+        return NextResponse.json({ success: true, action: "decline" });
     }
 
     const accepted = await acceptInvite(inviteId, caller.id, caller.discordId);

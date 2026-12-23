@@ -129,11 +129,30 @@ export async function acceptInvite(inviteId: string, userId?: string | null, dis
     return accepted === null ? null : normalizeInvite(accepted);
 }
 
-export async function removeInvite(idOrTargetId: string, scriptId?: string | null): Promise<boolean> {
+export interface InviteRecipient {
+    readonly userId?: string | null;
+    readonly discordId?: string | null;
+}
+
+export async function removeInvite(idOrTargetId: string, scriptId?: string | null, recipient?: InviteRecipient): Promise<boolean> {
     if (scriptId && !isUuid(scriptId)) {
         return false;
     }
-    const result = await request<{ removed: boolean }>("DELETE", "/studio-invites", { target: idOrTargetId, scriptId: scriptId || null });
+    const recipientPayload =
+        recipient === undefined
+            ? undefined
+            : {
+                  userId: recipient.userId || null,
+                  discordId: recipient.discordId || null
+              };
+    if (recipientPayload !== undefined && recipientPayload.userId === null && recipientPayload.discordId === null) {
+        return false;
+    }
+    const result = await request<{ removed: boolean }>("DELETE", "/studio-invites", {
+        target: idOrTargetId,
+        scriptId: scriptId || null,
+        ...(recipientPayload === undefined ? {} : { recipient: recipientPayload })
+    });
     return result?.removed ?? false;
 }
 

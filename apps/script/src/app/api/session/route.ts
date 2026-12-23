@@ -1,5 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { readSessionToken, setSessionCookie, clearSessionCookie, readVerifier, clearVerifierCookie } from "@/server/Session";
+import {
+    isSameOrigin,
+    readSessionToken,
+    rejectCrossOrigin,
+    setSessionCookie,
+    clearSessionCookie,
+    readVerifier,
+    clearVerifierCookie
+} from "@/server/Session";
 import {
     acceptedInvitesIn,
     getInvitesForUser,
@@ -87,6 +95,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+    if (!isSameOrigin(request)) {
+        return rejectCrossOrigin();
+    }
     const verifier = readVerifier(request);
     if (!verifier) {
         return NextResponse.json({ error: "Login session expired. Try again." }, { status: 400 });
@@ -128,6 +139,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function DELETE(request: NextRequest): Promise<NextResponse> {
+    if (!isSameOrigin(request)) {
+        return rejectCrossOrigin();
+    }
     const token = readSessionToken(request);
     const apiUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "https://dev-api.projectstairway.net";
 

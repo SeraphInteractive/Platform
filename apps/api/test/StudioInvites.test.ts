@@ -124,6 +124,13 @@ describe("studio invites", () => {
             payload: { userId: admin.record.id, discordId: admin.record.discordId }
         });
         expect(wrong.statusCode).toBe(404);
+        const empty = await context.application.inject({
+            method: "POST",
+            url: "/api/v1/studio-invites/inv-1-aaaaa/accept",
+            headers: service,
+            payload: { userId: null, discordId: null }
+        });
+        expect(empty.statusCode).toBe(400);
         const accepted = await context.application.inject({
             method: "POST",
             url: "/api/v1/studio-invites/inv-1-aaaaa/accept",
@@ -155,6 +162,57 @@ describe("studio invites", () => {
             payload: { target: "nobody" }
         });
         expect(json<{ data: { removed: boolean } }>(missing).data.removed).toBe(false);
+    });
+
+    it("enforces recipient ownership when recipient-scoped removal is requested", async () => {
+        await save("inv-1-aaaaa", invitePayload({ targetId: "member", discordId: member.record.discordId }));
+        const wrongRecipient = await context.application.inject({
+            method: "DELETE",
+            url: "/api/v1/studio-invites",
+            headers: service,
+            payload: {
+                target: "inv-1-aaaaa",
+                recipient: { userId: admin.record.id, discordId: admin.record.discordId }
+            }
+        });
+        expect(wrongRecipient.statusCode).toBe(200);
+        expect(json<{ data: { removed: boolean } }>(wrongRecipient).data.removed).toBe(false);
+        expect((await list()).map((invite) => invite.id)).toEqual(["inv-1-aaaaa"]);
+
+        const byTargetWildcard = await context.application.inject({
+            method: "DELETE",
+            url: "/api/v1/studio-invites",
+            headers: service,
+            payload: {
+                target: member.record.discordId,
+                recipient: { userId: admin.record.id, discordId: admin.record.discordId }
+            }
+        });
+        expect(json<{ data: { removed: boolean } }>(byTargetWildcard).data.removed).toBe(false);
+
+        const emptyRecipient = await context.application.inject({
+            method: "DELETE",
+            url: "/api/v1/studio-invites",
+            headers: service,
+            payload: {
+                target: "inv-1-aaaaa",
+                recipient: { userId: null, discordId: null }
+            }
+        });
+        expect(emptyRecipient.statusCode).toBe(400);
+
+        const ownerDecline = await context.application.inject({
+            method: "DELETE",
+            url: "/api/v1/studio-invites",
+            headers: service,
+            payload: {
+                target: "inv-1-aaaaa",
+                recipient: { userId: member.record.id, discordId: member.record.discordId }
+            }
+        });
+        expect(ownerDecline.statusCode).toBe(200);
+        expect(json<{ data: { removed: boolean } }>(ownerDecline).data.removed).toBe(true);
+        expect(await list()).toEqual([]);
     });
 
     it("imports invites idempotently and skips unknown screenplays", async () => {
