@@ -11,8 +11,8 @@ import type { UserRecord } from "../../Infrastructure/Database/Schema.js";
 
 export { moderatedUserSchema, userSchema, userSummarySchema };
 
-export function avatarUrlOf(discordId: string, avatar: string | null): string | null {
-    if (avatar === null || !/^(?:a_)?[a-f0-9]{32}$/u.test(avatar)) {
+export function avatarUrlOf(discordId: string | null, avatar: string | null): string | null {
+    if (discordId === null || avatar === null || !/^(?:a_)?[a-f0-9]{32}$/u.test(avatar)) {
         return null;
     }
     const extension = avatar.startsWith("a_") ? "gif" : "png";
@@ -20,17 +20,22 @@ export function avatarUrlOf(discordId: string, avatar: string | null): string | 
 }
 
 export function toUserResponse(user: UserRecord): UserDto {
+    const isDeleted = user.deletedAt !== null;
+    const label = isDeleted ? (user.creditAnonymized ? "Anonymous contributor" : "Deleted user") : user.discordUsername;
     return {
         id: user.id,
         discordId: user.discordId,
-        username: user.discordUsername,
-        avatarUrl: avatarUrlOf(user.discordId, user.discordAvatar),
+        username: label,
+        avatarUrl: isDeleted ? null : avatarUrlOf(user.discordId, user.discordAvatar),
         role: user.role,
         specialties: user.specialties,
         isBlacklisted: user.isBlacklisted,
         isOnboarded: user.onboardedAt !== null,
         termsVersion: user.termsVersion,
         isVerified: user.emailVerifiedAt !== null,
+        deletionRequestedAt: toIso(user.deletionRequestedAt),
+        deletionScheduledFor: toIso(user.deletionScheduledFor),
+        creditAnonymized: user.creditAnonymized,
         createdAt: toIso(user.createdAt)
     };
 }
@@ -43,15 +48,33 @@ export function toModeratedUserResponse(user: UserRecord): ModeratedUserDto {
     };
 }
 
-export function toUserSummary(user: {
-    readonly id: string;
-    readonly discordId: string | null;
-    readonly discordUsername: string;
-    readonly discordAvatar: string | null;
-}): UserSummaryDto {
+export interface UserSummaryOptions {
+    readonly respectCreditAnonymity?: boolean;
+}
+
+export function toUserSummary(
+    user: {
+        readonly id: string;
+        readonly discordId: string | null;
+        readonly discordUsername: string;
+        readonly discordAvatar: string | null;
+        readonly creditAnonymized?: boolean;
+        readonly deletedAt?: Date | null;
+    },
+    options?: UserSummaryOptions
+): UserSummaryDto {
+    const isDeleted = user.deletedAt !== undefined && user.deletedAt !== null;
+    const anonymizeCredit = options?.respectCreditAnonymity === true && user.creditAnonymized === true;
+    if (isDeleted || anonymizeCredit) {
+        return {
+            id: user.id,
+            username: user.creditAnonymized === true ? "Anonymous contributor" : "Deleted user",
+            avatarUrl: null
+        };
+    }
     return {
         id: user.id,
         username: user.discordUsername,
-        avatarUrl: user.discordId !== null ? avatarUrlOf(user.discordId, user.discordAvatar) : null
+        avatarUrl: avatarUrlOf(user.discordId, user.discordAvatar)
     };
 }

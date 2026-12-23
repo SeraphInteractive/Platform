@@ -61,8 +61,8 @@ function toShotCore(
 function toShotResponse(item: ShotListItem, storage: ObjectStorage): z.infer<typeof shotSchema> {
     return {
         ...toShotCore(item.shot, storage),
-        claimer: item.claimer === null ? null : toUserSummary(item.claimer),
-        creator: item.creator === null || item.creator === undefined ? null : toUserSummary(item.creator),
+        claimer: item.claimer === null ? null : toUserSummary(item.claimer, { respectCreditAnonymity: true }),
+        creator: item.creator === null || item.creator === undefined ? null : toUserSummary(item.creator, { respectCreditAnonymity: true }),
         isSeniorLocked: item.isSeniorLocked,
         isRetake: item.isRetake,
         latestSubmission: item.latestSubmission,
@@ -81,8 +81,9 @@ function toSubmissionResponse(
         status: submission.status,
         notes: submission.notes,
         supervisorNotes: submission.supervisorNotes,
-        contributor: view.contributor === null ? null : toUserSummary(view.contributor),
-        reviewer: view.reviewer === undefined || view.reviewer === null ? null : toUserSummary(view.reviewer),
+        contributor: view.contributor === null ? null : toUserSummary(view.contributor, { respectCreditAnonymity: true }),
+        reviewer:
+            view.reviewer === undefined || view.reviewer === null ? null : toUserSummary(view.reviewer, { respectCreditAnonymity: true }),
         reviewedAt: toIso(submission.reviewedAt),
         videoUrl: view.videoUrl,
         blendUrl: view.blendUrl,

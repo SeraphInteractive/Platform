@@ -295,6 +295,13 @@
       "when": 1797322694125,
       "tag": "0041_demonic_sunset_bain",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798015155718,
+      "tag": "0042_workable_vulcan",
+      "breakpoints": true
     }
   ]
 }

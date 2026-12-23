@@ -344,7 +344,8 @@ function SideSection({ title, children }: { readonly title: string; readonly chi
 function Actions({ ticket, config }: { readonly ticket: TicketDto; readonly config: TicketConfigDto | undefined }): ReactNode {
     const queryClient = useQueryClient();
     const { user } = useSession();
-    const me: TicketPersonDto | null = user === null ? null : { discordId: user.discordId, username: user.username };
+    const me: TicketPersonDto | null =
+        user === null || user.discordId === null ? null : { discordId: user.discordId, username: user.username };
     const settle = {
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.ticketsAll });

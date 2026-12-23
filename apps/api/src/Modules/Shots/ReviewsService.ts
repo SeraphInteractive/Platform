@@ -30,7 +30,7 @@ import { submissionCaptionsPath } from "../Uploads/CaptionsPolicy.js";
 import { deliverableVaultAffirmedPrefix, deliverableVaultPendingPrefix } from "./DeliverablePolicy.js";
 import { ShotsService } from "./ShotsService.js";
 
-type SummaryPerson = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
+type SummaryPerson = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar" | "creditAnonymized" | "deletedAt">;
 
 export interface ReviewQueueItem {
     readonly submission: SubmissionRecord;
@@ -54,14 +54,18 @@ const contributorColumns = {
     id: users.id,
     discordId: users.discordId,
     discordUsername: users.discordUsername,
-    discordAvatar: users.discordAvatar
+    discordAvatar: users.discordAvatar,
+    creditAnonymized: users.creditAnonymized,
+    deletedAt: users.deletedAt
 };
 
 const reviewerColumns = {
     id: reviewers.id,
     discordId: reviewers.discordId,
     discordUsername: reviewers.discordUsername,
-    discordAvatar: reviewers.discordAvatar
+    discordAvatar: reviewers.discordAvatar,
+    creditAnonymized: reviewers.creditAnonymized,
+    deletedAt: reviewers.deletedAt
 };
 
 export class ReviewsService {

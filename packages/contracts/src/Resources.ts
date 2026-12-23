@@ -19,7 +19,7 @@ import {
     SubmissionStatus
 } from "./Enums.js";
 import { snowflakeSchema, timestampSchema, uuidSchema } from "./Http.js";
-import { fieldRules } from "./Validation.js";
+import { fieldRules, singleLineText, textLimits } from "./Validation.js";
 
 export const userSummarySchema = z
     .object({
@@ -32,7 +32,7 @@ export const userSummarySchema = z
 export const userSchema = z
     .object({
         id: uuidSchema,
-        discordId: snowflakeSchema,
+        discordId: snowflakeSchema.nullable(),
         username: z.string(),
         avatarUrl: z.url().nullable(),
         role: z.enum(Role),
@@ -41,9 +41,52 @@ export const userSchema = z
         isOnboarded: z.boolean(),
         termsVersion: z.string().nullable(),
         isVerified: z.boolean(),
+        deletionRequestedAt: timestampSchema.nullable().default(null),
+        deletionScheduledFor: timestampSchema.nullable().default(null),
+        creditAnonymized: z.boolean().default(false),
         createdAt: timestampSchema
     })
     .meta({ id: "User" });
+
+export const accountDeletionGraceDays = 30;
+export const deleteAccountCaptchaAction = "delete-account";
+
+export const accountDeletionStatusSchema = z
+    .object({
+        status: z.enum(["active", "pending"]),
+        canSelfDelete: z.boolean(),
+        blockReason: z.string().nullable(),
+        deletionRequestedAt: timestampSchema.nullable(),
+        deletionScheduledFor: timestampSchema.nullable(),
+        gracePeriodDays: z.number().int().positive(),
+        creditAnonymized: z.boolean(),
+        unfinishedBallotCount: z.number().int().nonnegative(),
+        activeClaimCount: z.number().int().nonnegative(),
+        hasSignedCla: z.boolean(),
+        hasContributions: z.boolean(),
+        eligibleForCreditAnonymity: z.boolean(),
+        retainedClaRecordCount: z.number().int().nonnegative()
+    })
+    .meta({ id: "AccountDeletionStatus" });
+
+export const requestAccountDeletionSchema = z
+    .object({
+        confirmation: singleLineText(textLimits.username, "Confirmation"),
+        captchaToken: z.string().min(1, "Complete the captcha check.").max(4096),
+        anonymizeCredits: z.boolean().default(false)
+    })
+    .meta({ id: "RequestAccountDeletion" });
+
+export const accountDeletionResultSchema = z
+    .object({
+        status: z.literal("pending"),
+        deletionRequestedAt: timestampSchema,
+        deletionScheduledFor: timestampSchema,
+        creditAnonymized: z.boolean(),
+        removedBallotCount: z.number().int().nonnegative(),
+        releasedShotCount: z.number().int().nonnegative()
+    })
+    .meta({ id: "AccountDeletionResult" });
 
 export const moderatedUserSchema = userSchema
     .extend({
@@ -158,8 +201,8 @@ export const ballotSchema = z
 
 export const ledgerBallotSchema = z
     .object({
-        discordId: z.string().describe("Voter Discord Snowflake ID."),
-        discordUsername: z.string().describe("Voter current Discord username."),
+        discordId: z.string().nullable().describe("Voter Discord Snowflake ID, or null after permanent deletion."),
+        discordUsername: z.string().describe("Voter Discord username or anonymized label."),
         picks: z.array(uuidSchema),
         castAt: timestampSchema,
         updatedAt: timestampSchema
@@ -355,6 +398,9 @@ export const pipelineProgressSchema = z
 
 export type UserSummaryDto = z.infer<typeof userSummarySchema>;
 export type UserDto = z.infer<typeof userSchema>;
+export type AccountDeletionStatusDto = z.infer<typeof accountDeletionStatusSchema>;
+export type RequestAccountDeletionDto = z.input<typeof requestAccountDeletionSchema>;
+export type AccountDeletionResultDto = z.infer<typeof accountDeletionResultSchema>;
 export type ModeratedUserDto = z.infer<typeof moderatedUserSchema>;
 export type SpecialtyHolderDto = z.infer<typeof specialtyHolderSchema>;
 export type SpecialtyHoldersDto = z.infer<typeof specialtyHoldersSchema>;

@@ -226,7 +226,9 @@ export const entriesRoutes: FastifyPluginAsyncZod<{ services: ServiceContainer }
 
 export function toEntryResponse(item: EntryWithAuthor | EntryRecord, storage: ObjectStorage): z.infer<typeof entrySchema> {
     const entry = "entry" in item ? item.entry : item;
-    const author = "author" in item && item.author !== null ? toUserSummary(item.author) : null;
+    const rawAuthor = "author" in item ? item.author : null;
+    const hideAuthor = rawAuthor !== null && (rawAuthor.deletedAt !== null || rawAuthor.creditAnonymized);
+    const author = rawAuthor !== null ? toUserSummary(rawAuthor, { respectCreditAnonymity: true }) : null;
     return {
         id: entry.id,
         roundId: entry.roundId,
@@ -237,7 +239,7 @@ export function toEntryResponse(item: EntryWithAuthor | EntryRecord, storage: Ob
         mediaUrl: entry.mediaKey === null ? null : storage.getPublicUrl(StorageBucket.Media, entry.mediaKey),
         captionsUrl: entry.captionsKey === null ? null : entryCaptionsPath(entry.roundId, entry.id),
         aiFlags: entry.aiFlags ?? [],
-        submittedBy: entry.submittedBy,
+        submittedBy: hideAuthor ? null : entry.submittedBy,
         author,
         createdAt: toIso(entry.createdAt),
         updatedAt: toIso(entry.updatedAt)

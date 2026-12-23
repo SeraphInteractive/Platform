@@ -52,9 +52,11 @@ const submissionStatuses: readonly RoundStatus[] = [RoundStatus.Open];
 
 export interface EntryAuthor {
     readonly id: string;
-    readonly discordId: string;
+    readonly discordId: string | null;
     readonly discordUsername: string;
     readonly discordAvatar: string | null;
+    readonly creditAnonymized: boolean;
+    readonly deletedAt: Date | null;
 }
 
 export interface EntryWithAuthor {
@@ -66,7 +68,9 @@ export const entryAuthorColumns = {
     id: users.id,
     discordId: users.discordId,
     discordUsername: users.discordUsername,
-    discordAvatar: users.discordAvatar
+    discordAvatar: users.discordAvatar,
+    creditAnonymized: users.creditAnonymized,
+    deletedAt: users.deletedAt
 };
 
 const authorColumns = entryAuthorColumns;

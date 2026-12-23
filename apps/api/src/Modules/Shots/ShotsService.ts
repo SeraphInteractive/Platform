@@ -54,7 +54,7 @@ import { captionsNeedVideo, submissionCaptionsPath } from "../Uploads/CaptionsPo
 import { findUnsupportedVideoCodec } from "../Uploads/MagicBytes.js";
 import { inspectMediaAiSignatures } from "../Uploads/AiMetadataDetector.js";
 
-type UserSummaryRecord = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar">;
+type UserSummaryRecord = Pick<UserRecord, "id" | "discordId" | "discordUsername" | "discordAvatar" | "creditAnonymized" | "deletedAt">;
 
 export interface ShotListQuery extends PaginationQuery {
     readonly sceneNumber?: number;
@@ -154,7 +154,9 @@ const userSummaryColumns = {
     id: users.id,
     discordId: users.discordId,
     discordUsername: users.discordUsername,
-    discordAvatar: users.discordAvatar
+    discordAvatar: users.discordAvatar,
+    creditAnonymized: users.creditAnonymized,
+    deletedAt: users.deletedAt
 };
 
 const creators = alias(users, "creators");
@@ -162,7 +164,9 @@ const creatorSummaryColumns = {
     id: creators.id,
     discordId: creators.discordId,
     discordUsername: creators.discordUsername,
-    discordAvatar: creators.discordAvatar
+    discordAvatar: creators.discordAvatar,
+    creditAnonymized: creators.creditAnonymized,
+    deletedAt: creators.deletedAt
 };
 
 const revisionGraceDays = 3;
@@ -294,7 +298,9 @@ export class ShotsService {
                         id: reviewers.id,
                         discordId: reviewers.discordId,
                         discordUsername: reviewers.discordUsername,
-                        discordAvatar: reviewers.discordAvatar
+                        discordAvatar: reviewers.discordAvatar,
+                        creditAnonymized: reviewers.creditAnonymized,
+                        deletedAt: reviewers.deletedAt
                     }
                 })
                 .from(submissions)

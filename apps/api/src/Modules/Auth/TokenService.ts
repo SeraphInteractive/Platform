@@ -1,4 +1,4 @@
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { SecurityConfiguration } from "../../Configuration/ApplicationConfiguration.js";
 import type { Principal, UserPrincipal } from "../../Common/Security/Principal.js";
@@ -49,6 +49,8 @@ export class TokenService {
                 role: users.role,
                 specialties: users.specialties,
                 isBlacklisted: users.isBlacklisted,
+                deletionRequestedAt: users.deletionRequestedAt,
+                deletedAt: users.deletedAt,
                 termsVersion: users.termsVersion,
                 emailVerifiedAt: users.emailVerifiedAt
             })
@@ -57,7 +59,7 @@ export class TokenService {
             .where(and(eq(accessTokens.tokenHash, sha256Hex(rawToken)), gt(accessTokens.expiresAt, now)))
             .limit(1);
 
-        if (row === undefined) {
+        if (row === undefined || row.deletedAt !== null || row.discordId === null) {
             return null;
         }
 
@@ -82,6 +84,7 @@ export class TokenService {
                 role: row.role,
                 specialties: row.specialties,
                 isBlacklisted: row.isBlacklisted,
+                isPendingDeletion: row.deletionRequestedAt !== null,
                 termsVersion: row.termsVersion,
                 isVerified: row.emailVerifiedAt !== null
             }
@@ -97,13 +100,14 @@ export class TokenService {
                 role: users.role,
                 specialties: users.specialties,
                 isBlacklisted: users.isBlacklisted,
+                deletionRequestedAt: users.deletionRequestedAt,
                 termsVersion: users.termsVersion,
                 emailVerifiedAt: users.emailVerifiedAt
             })
             .from(users)
-            .where(eq(users.discordId, discordId))
+            .where(and(eq(users.discordId, discordId), isNull(users.deletedAt), isNotNull(users.discordId)))
             .limit(1);
-        return user === undefined
+        return user === undefined || user.discordId === null
             ? null
             : {
                   kind: "user",
@@ -116,6 +120,7 @@ export class TokenService {
                       role: user.role,
                       specialties: user.specialties,
                       isBlacklisted: user.isBlacklisted,
+                      isPendingDeletion: user.deletionRequestedAt !== null,
                       termsVersion: user.termsVersion,
                       isVerified: user.emailVerifiedAt !== null
                   }

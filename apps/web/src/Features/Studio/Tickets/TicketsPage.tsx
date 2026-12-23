@@ -123,7 +123,7 @@ function Inbox({
         status: status === anyValue ? undefined : (status as TicketStatus),
         kind: kind === anyValue ? undefined : (kind as TicketKind),
         categoryId: categoryId === anyValue ? undefined : categoryId,
-        assigneeDiscordId: owner === mineValue ? user?.discordId : undefined,
+        assigneeDiscordId: owner === mineValue ? (user?.discordId ?? undefined) : undefined,
         unassigned: owner === unassignedValue ? true : undefined,
         search: term.length === 0 ? undefined : term
     };

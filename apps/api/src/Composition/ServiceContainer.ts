@@ -33,6 +33,7 @@ import { RaidMonitor, type RaidMonitorOptions } from "../Modules/Telemetry/RaidM
 import { DocumentsService } from "../Modules/Documents/DocumentsService.js";
 import { VerificationService } from "../Modules/Verification/VerificationService.js";
 import { UsersService } from "../Modules/Users/UsersService.js";
+import { AccountDeletionService } from "../Modules/Users/AccountDeletionService.js";
 import { AutoModService } from "../Modules/AutoMod/AutoModService.js";
 import { ScriptsService } from "../Modules/Scripts/ScriptsService.js";
 import { ClaService } from "../Modules/Cla/ClaService.js";
@@ -69,6 +70,7 @@ export interface ServiceContainer extends Infrastructure {
     readonly tokenService: TokenService;
     readonly authService: AuthService;
     readonly usersService: UsersService;
+    readonly accountDeletionService: AccountDeletionService;
     readonly roundsService: RoundsService;
     readonly leaderboardService: LeaderboardService;
     readonly entriesService: EntriesService;
@@ -146,6 +148,7 @@ export function createServiceContainer(
             logger
         ),
         usersService: new UsersService(database, notifier, leaderboardCache, documentsService, tokenService),
+        accountDeletionService: new AccountDeletionService(database, infrastructure.captchaVerifier, leaderboardCache, eventBus, notifier),
         roundsService: new RoundsService(database, notifier, leaderboardCache, objectStorage),
         leaderboardService: new LeaderboardService(database, leaderboardCache, eventBus, notifier, objectStorage),
         entriesService: new EntriesService(database, notifier, objectStorage, configuration.storage, leaderboardCache),

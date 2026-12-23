@@ -241,9 +241,11 @@ function Ledger({ roundId, entries }: { readonly roundId: string; readonly entri
                     </TableHeader>
                     <TableBody>
                         {ledger.data.data.map((row) => (
-                            <TableRow key={`${row.discordId}-${row.castAt}`}>
-                                <TableCell className="font-medium truncate max-w-40">@{row.discordUsername}</TableCell>
-                                <TableCell className="text-muted-foreground font-mono text-xs">{row.discordId}</TableCell>
+                            <TableRow key={`${row.discordId ?? row.discordUsername}-${row.castAt}`}>
+                                <TableCell className="font-medium truncate max-w-40">
+                                    {row.discordId === null ? row.discordUsername : `@${row.discordUsername}`}
+                                </TableCell>
+                                <TableCell className="text-muted-foreground font-mono text-xs">{row.discordId ?? "Deleted user"}</TableCell>
                                 <TableCell className="max-w-96">
                                     <ol className="space-y-0.5">
                                         {row.picks.map((pick, index) => (

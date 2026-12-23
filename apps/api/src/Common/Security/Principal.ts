@@ -7,6 +7,7 @@ export interface AuthenticatedUser {
     readonly role: Role;
     readonly specialties: readonly Specialty[];
     readonly isBlacklisted: boolean;
+    readonly isPendingDeletion: boolean;
     readonly termsVersion: string | null;
     readonly isVerified: boolean;
 }

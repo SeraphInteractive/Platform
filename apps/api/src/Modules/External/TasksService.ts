@@ -7,6 +7,7 @@ import {
     ErrorCode,
     ForbiddenError,
     NotFoundError,
+    UnauthorizedError,
     UnprocessableError
 } from "../../Common/Errors/ApplicationError.js";
 import type { AuthenticatedUser } from "../../Common/Security/Principal.js";
@@ -150,6 +151,9 @@ function validSort(sort: string): boolean {
 }
 
 export function toAuthenticatedUser(row: typeof users.$inferSelect): AuthenticatedUser {
+    if (row.deletedAt !== null || row.discordId === null || row.deletionRequestedAt !== null) {
+        throw new UnauthorizedError("This account is no longer active.");
+    }
     return {
         id: row.id,
         discordId: row.discordId,
@@ -157,6 +161,7 @@ export function toAuthenticatedUser(row: typeof users.$inferSelect): Authenticat
         role: row.role,
         specialties: row.specialties,
         isBlacklisted: row.isBlacklisted,
+        isPendingDeletion: false,
         termsVersion: row.termsVersion,
         isVerified: row.emailVerifiedAt !== null
     };
