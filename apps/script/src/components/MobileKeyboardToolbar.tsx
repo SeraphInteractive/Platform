@@ -1,10 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import type { Editor } from "@tiptap/react";
-import { Clapperboard, User, Parentheses, MessageCircleMore, Video, MoreHorizontal } from "lucide-react";
+import { Clapperboard, User, Parentheses, MessageCircleMore, Video, MoreHorizontal, Undo2, Redo2 } from "lucide-react";
+import { setBlockToType } from "@/editor/extensions/ScreenplayKeymap";
 
-// custom running figure icon matching Arc Studio
 function RunningPersonIcon({ className = "w-3.5 h-3.5" }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
     return (
         <svg
@@ -25,7 +25,6 @@ function RunningPersonIcon({ className = "w-3.5 h-3.5" }: { className?: string; 
     );
 }
 
-// custom transition slide icon matching Arc Studio
 function TransitionSplitIcon({ className = "w-3.5 h-3.5" }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
     return (
         <svg
@@ -50,7 +49,7 @@ const MOBILE_ELEMENTS = [
     { id: "action", label: "Action", title: "Action", icon: RunningPersonIcon, targetNode: "action" },
     { id: "character", label: "Char", title: "Character", icon: User, targetNode: "character" },
     { id: "parenthetical", label: "Par", title: "Parenthetical", icon: Parentheses, targetNode: "parenthetical" },
-    { id: "dialogue", label: "Diag", title: "Dialogue", icon: MessageCircleMore, targetNode: "dialogue" },
+    { id: "dialogue", label: "Dialogue", title: "Dialogue", icon: MessageCircleMore, targetNode: "dialogue" },
     { id: "shot", label: "Shot", title: "Shot", icon: Video, targetNode: "shot" },
     { id: "transition", label: "Trans", title: "Transition", icon: TransitionSplitIcon, targetNode: "transition" }
 ] as const;
@@ -61,34 +60,75 @@ interface MobileKeyboardToolbarProps {
     onOpenContextMenu?: (coords: { x: number; y: number }) => void;
 }
 
-export function MobileKeyboardToolbar({ editor, isReadOnly = false, onOpenContextMenu }: MobileKeyboardToolbarProps) {
+export const MobileKeyboardToolbar = React.memo(function MobileKeyboardToolbar({
+    editor,
+    isReadOnly = false,
+    onOpenContextMenu
+}: MobileKeyboardToolbarProps) {
+    const [, setRevision] = useState(0);
+
+    useEffect(() => {
+        if (!editor) return;
+        const bump = () => setRevision((r) => (r + 1) % 10000);
+        editor.on("selectionUpdate", bump);
+        editor.on("transaction", bump);
+        return () => {
+            editor.off("selectionUpdate", bump);
+            editor.off("transaction", bump);
+        };
+    }, [editor]);
+
     if (!editor || isReadOnly) return null;
 
     const currentType = editor.state.selection.$from.parent.type.name;
 
-    // prevent blur on pointer press so the mobile virtual keyboard stays open; the action itself runs on click
-    // so that it also works from the keyboard (enter / space)
-    const keepEditorFocus = (e: React.MouseEvent) => {
+    // prevent blur on pointerDown so Android WebView keeps the soft keyboard open
+    const keepEditorFocus = (e: React.PointerEvent | React.MouseEvent) => {
         e.preventDefault();
     };
 
     const handleSelectType = (targetNode: string) => {
-        editor.chain().focus().setNode(targetNode).run();
+        setBlockToType(editor, targetNode);
+        editor.commands.focus();
     };
 
     const handleOpenMore = (e: React.MouseEvent<HTMLButtonElement>) => {
         const rect = e.currentTarget.getBoundingClientRect();
         if (onOpenContextMenu) {
-            onOpenContextMenu({ x: rect.left, y: rect.top - 10 });
+            onOpenContextMenu({ x: rect.left, y: Math.max(12, rect.top - 290) });
         }
     };
 
     return (
         <aside
             aria-label="Screenplay element accessory bar"
-            className="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#16171a]/95 border-t border-[#33353a] backdrop-blur-md px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto select-none shadow-2xl pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+            style={{ bottom: "var(--vv-bottom, 0px)" }}
+            className="no-print md:hidden fixed left-0 right-0 z-40 bg-[#16171a]/95 border-t border-[#33353a] backdrop-blur-md px-2 py-1.5 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden select-none shadow-2xl pb-[max(0.375rem,env(safe-area-inset-bottom))]"
         >
             <div className="flex items-center gap-1 min-w-max">
+                <button
+                    type="button"
+                    onPointerDown={keepEditorFocus}
+                    onMouseDown={keepEditorFocus}
+                    onClick={() => editor.chain().focus().undo().run()}
+                    disabled={!editor.can().undo()}
+                    aria-label="Undo"
+                    className="flex items-center justify-center min-w-8 min-h-8 p-1.5 rounded text-zinc-300 hover:text-zinc-100 hover:bg-[#212326] disabled:opacity-30 transition-colors"
+                >
+                    <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                    type="button"
+                    onPointerDown={keepEditorFocus}
+                    onMouseDown={keepEditorFocus}
+                    onClick={() => editor.chain().focus().redo().run()}
+                    disabled={!editor.can().redo()}
+                    aria-label="Redo"
+                    className="flex items-center justify-center min-w-8 min-h-8 p-1.5 rounded text-zinc-300 hover:text-zinc-100 hover:bg-[#212326] disabled:opacity-30 transition-colors"
+                >
+                    <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <div className="w-px h-4 bg-[#33353a] mx-0.5 shrink-0" />
                 {MOBILE_ELEMENTS.map((elem) => {
                     const isActive = currentType === elem.targetNode;
                     const Icon = elem.icon;
@@ -96,15 +136,12 @@ export function MobileKeyboardToolbar({ editor, isReadOnly = false, onOpenContex
                         <button
                             key={elem.id}
                             type="button"
+                            onPointerDown={keepEditorFocus}
                             onMouseDown={keepEditorFocus}
                             onClick={() => handleSelectType(elem.targetNode)}
                             aria-pressed={isActive}
                             title={elem.title}
-                            onTouchStart={(e) => {
-                                // keep focus inside editor
-                                e.stopPropagation();
-                            }}
-                            className={`flex items-center gap-1 min-h-6 px-2.5 py-1 rounded text-[11px] font-mono font-medium transition-colors ${
+                            className={`wd-press flex items-center gap-1 min-h-8 px-2.5 py-1 rounded-md text-[11px] font-mono font-medium ${
                                 isActive
                                     ? "bg-[#25262a] text-[#60a5fa] border border-[#3e4044] shadow-sm font-semibold"
                                     : "text-zinc-400 hover:text-zinc-100 hover:bg-[#212326]"
@@ -118,11 +155,12 @@ export function MobileKeyboardToolbar({ editor, isReadOnly = false, onOpenContex
 
                 <button
                     type="button"
+                    onPointerDown={keepEditorFocus}
                     onMouseDown={keepEditorFocus}
                     onClick={handleOpenMore}
                     aria-label="Formatting menu"
                     aria-haspopup="menu"
-                    className="p-1.5 min-w-6 min-h-6 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#212326] transition-colors"
+                    className="flex items-center justify-center p-1.5 min-w-8 min-h-8 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#212326] transition-colors"
                     title="Formatting Menu"
                 >
                     <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
@@ -130,4 +168,4 @@ export function MobileKeyboardToolbar({ editor, isReadOnly = false, onOpenContex
             </div>
         </aside>
     );
-}
+});

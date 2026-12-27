@@ -8,7 +8,8 @@ export interface ScriptSuggestions {
     transitions: string[];
 }
 
-export const COMMON_PREFIXES = ["INT.", "EXT.", "INT./EXT.", "I/E."];
+// longest prefixes first so "INT./EXT." is never misread as "INT."
+export const COMMON_PREFIXES = ["INT./EXT.", "I/E.", "INT.", "EXT."];
 export const COMMON_TIMES = ["DAY", "NIGHT", "CONTINUOUS", "LATER", "MOMENTS LATER", "DAWN", "DUSK", "SAME"];
 export const COMMON_TRANSITIONS = ["CUT TO:", "FADE IN:", "FADE OUT.", "DISSOLVE TO:", "MATCH CUT TO:", "SMASH CUT TO:"];
 export const COMMON_CHARACTER_EXTS = ["(V.O.)", "(O.S.)", "(CONT'D)"];
@@ -27,6 +28,16 @@ export const COMMON_SHOTS = [
     "AERIAL SHOT"
 ];
 
+export function stripScenePrefix(text: string): { prefix: string; rest: string } {
+    const upper = text.toUpperCase();
+    for (const p of COMMON_PREFIXES) {
+        if (upper.startsWith(p + " ") || upper === p) {
+            return { prefix: p, rest: text.slice(p.length).trim() };
+        }
+    }
+    return { prefix: "", rest: text.trim() };
+}
+
 export function extractScriptContext(editor: Editor): ScriptSuggestions {
     const characters = new Set<string>();
     const sluglines = new Set<string>();
@@ -40,24 +51,24 @@ export function extractScriptContext(editor: Editor): ScriptSuggestions {
         const text = node.textContent.trim();
         if (!text) return;
 
-        // avoid treating partially typed text at the cursor as an existing location or shot
+        // skip the active block so half-typed names/locations do not pollute autocomplete
         const isCurrentNode = pos <= currentPos && currentPos <= pos + node.nodeSize;
 
         if (node.type.name === "character") {
-            const cleanName = text.replace(/\s*\(.*?\)\s*/g, "").toUpperCase();
-            if (cleanName.length >= 2) characters.add(cleanName);
+            if (!isCurrentNode) {
+                const cleanName = text
+                    .replace(/\s*\([^)]*\)\s*/g, " ")
+                    .replace(/\s+/g, " ")
+                    .trim()
+                    .toUpperCase();
+                if (cleanName.length >= 1) characters.add(cleanName);
+            }
         } else if (node.type.name === "sceneHeading") {
             sluglines.add(text.toUpperCase());
             if (!isCurrentNode) {
-                let rem = text.toUpperCase();
-                for (const p of COMMON_PREFIXES) {
-                    if (rem.startsWith(p)) {
-                        rem = rem.slice(p.length).trim();
-                        break;
-                    }
-                }
-                const dashIdx = rem.lastIndexOf("-");
-                const loc = (dashIdx !== -1 ? rem.slice(0, dashIdx) : rem).trim();
+                const { rest } = stripScenePrefix(text.toUpperCase());
+                const dashIdx = rest.lastIndexOf(" - ");
+                const loc = (dashIdx !== -1 ? rest.slice(0, dashIdx) : rest).trim();
                 if (loc.length >= 2) {
                     locations.add(loc);
                 }

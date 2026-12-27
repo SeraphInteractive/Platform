@@ -182,7 +182,7 @@ export function ArcMarginRuler({ isOpen, onClose, elementType, margins, onUpdate
                             id={spacingId}
                             value={String(margins.spacingBefore)}
                             onChange={(e) => onUpdateMargins({ ...margins, spacingBefore: Number(e.target.value) })}
-                            className="min-h-6 px-1.5 py-0.5 bg-[#282830] border border-white/10 rounded hover:bg-[#32323c] text-zinc-200"
+                            className="appearance-none min-h-6 px-2 py-0.5 bg-[#282830] border border-white/10 rounded hover:bg-[#32323c] text-zinc-200 cursor-pointer"
                         >
                             {SPACING_OPTIONS.map((opt) => (
                                 <option key={opt.label} value={String(opt.value)}>

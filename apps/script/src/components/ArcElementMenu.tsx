@@ -4,6 +4,7 @@ import React, { useEffect, useRef, type RefObject } from "react";
 import type { Editor } from "@tiptap/react";
 import { Clapperboard, User, Parentheses, MessageCircleMore, Video } from "lucide-react";
 import { useMenuKeyboard } from "@/hooks/useMenuKeyboard";
+import { setBlockToType } from "@/editor/extensions/ScreenplayKeymap";
 
 // custom running figure icon matching Arc Studio
 function RunningPersonIcon({ className = "w-4 h-4" }: { className?: string; "aria-hidden"?: boolean | "true" | "false" }) {
@@ -74,7 +75,7 @@ export function ArcElementMenu({ editor, isOpen, onClose, position, align = "doc
     useEffect(() => {
         if (!isOpen) return;
 
-        const handleOutsideClick = (e: MouseEvent) => {
+        const handleOutside = (e: PointerEvent) => {
             const target = e.target as Node;
             if (triggerRef?.current?.contains(target)) return;
             if (menuRef.current && !menuRef.current.contains(target)) {
@@ -82,11 +83,18 @@ export function ArcElementMenu({ editor, isOpen, onClose, position, align = "doc
             }
         };
 
-        window.addEventListener("mousedown", handleOutsideClick);
-        return () => {
-            window.removeEventListener("mousedown", handleOutsideClick);
+        const handleScroll = (e: Event) => {
+            if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return;
+            if (align === "context") onClose();
         };
-    }, [isOpen, onClose, triggerRef]);
+
+        window.addEventListener("pointerdown", handleOutside, true);
+        window.addEventListener("scroll", handleScroll, true);
+        return () => {
+            window.removeEventListener("pointerdown", handleOutside, true);
+            window.removeEventListener("scroll", handleScroll, true);
+        };
+    }, [isOpen, onClose, triggerRef, align]);
 
     if (!isOpen || !editor) return null;
 
@@ -95,17 +103,21 @@ export function ArcElementMenu({ editor, isOpen, onClose, position, align = "doc
     const modKey = isMac ? "⌘" : "Ctrl";
 
     const handleSelect = (targetNode: string) => {
-        editor.chain().focus().setNode(targetNode).run();
+        setBlockToType(editor, targetNode);
+        editor.commands.focus();
         onClose();
     };
+
+    const vpWidth = typeof window !== "undefined" ? (window.visualViewport?.width ?? window.innerWidth) : 1200;
+    const vpHeight = typeof window !== "undefined" ? (window.visualViewport?.height ?? window.innerHeight) : 800;
 
     // calculate position based on alignment mode
     const style: React.CSSProperties =
         align === "context" && position
             ? {
                   position: "fixed",
-                  left: Math.min(position.x, window.innerWidth - 240),
-                  top: Math.min(position.y, window.innerHeight - 300),
+                  left: Math.max(8, Math.min(position.x, vpWidth - 240)),
+                  top: Math.max(8, Math.min(position.y, vpHeight - 300)),
                   zIndex: 60
               }
             : align === "pill"
@@ -130,7 +142,7 @@ export function ArcElementMenu({ editor, isOpen, onClose, position, align = "doc
             role="menu"
             aria-label="Screenplay element"
             style={style}
-            className="no-print w-56 max-w-[calc(100vw-1rem)] bg-[#1a1b1f] border border-[#2d2f36] rounded-xl shadow-2xl p-1 text-xs select-none space-y-0.5 animate-in fade-in duration-100"
+            className="wd-pop no-print w-56 max-w-[calc(100vw-1rem)] bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl shadow-black/80 p-1 text-xs select-none space-y-0.5"
         >
             {SCREENPLAY_ELEMENT_ITEMS.map((item) => {
                 const Icon = item.icon;

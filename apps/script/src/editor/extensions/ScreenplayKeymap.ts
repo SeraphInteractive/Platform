@@ -1,8 +1,17 @@
 import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { canSplit } from "@tiptap/pm/transform";
 import { removePageBreak } from "../nodes/PageBreak";
 import { announce } from "@/lib/a11y";
+import { blankLineTypeFor, isBlankBlock } from "./blankLine";
+import { isUntouchedPair, wrapEmptyParenthetical } from "./autoParentheses";
+
+function preservedAttrsForType(node: any, targetTypeName: string): Record<string, unknown> {
+    if (!node) return {};
+    if (node.type?.name === targetTypeName) return { ...node.attrs };
+    if (node.attrs?.textAlign) return { textAlign: node.attrs.textAlign };
+    return {};
+}
 
 // atomic split into fresh block type avoiding schema attribute pollution
 function splitToType(editor: any, targetTypeName: string): boolean {
@@ -11,30 +20,40 @@ function splitToType(editor: any, targetTypeName: string): boolean {
     if (!targetType) return false;
 
     const { selection } = state;
-    const { $from } = selection;
-    const tr = state.tr;
+    if (selection instanceof NodeSelection) {
+        const afterPos = Math.min(selection.to, state.doc.content.size);
+        const newBlock = targetType.createAndFill();
+        if (!newBlock) return false;
+        const tr = state.tr.insert(afterPos, newBlock);
+        tr.setSelection(TextSelection.create(tr.doc, afterPos + 1));
+        view.dispatch(tr.scrollIntoView());
+        return true;
+    }
 
+    const tr = state.tr;
     if (!selection.empty) {
         tr.deleteSelection();
     }
 
-    const pos = tr.mapping.map($from.pos);
+    const $from = tr.selection.$from;
+    const pos = $from.pos;
     const isAtStart = $from.parentOffset === 0 && $from.parent.content.size > 0;
 
     if (isAtStart) {
-        // insert blank target block above when cursor is at start of existing block
-        const newBlock = targetType.createAndFill();
+        // use neutral blank line type (action) above so Enter at start never spawns a ghost sceneHeading
+        const aboveTypeName = blankLineTypeFor($from.parent.type.name);
+        const aboveType = state.schema.nodes[aboveTypeName] || $from.parent.type;
+        const newBlock = aboveType.createAndFill();
         if (newBlock) {
             const insertPos = $from.before();
             tr.insert(insertPos, newBlock);
-            tr.setSelection(TextSelection.create(tr.doc, insertPos + 1));
+            tr.setSelection(TextSelection.create(tr.doc, pos + newBlock.nodeSize));
             view.dispatch(tr.scrollIntoView());
             return true;
         }
     }
 
     const typesAfter = [{ type: targetType, attrs: {} }];
-
     if (canSplit(tr.doc, pos, 1, typesAfter)) {
         tr.split(pos, 1, typesAfter);
         view.dispatch(tr.scrollIntoView());
@@ -46,18 +65,24 @@ function splitToType(editor: any, targetTypeName: string): boolean {
     return true;
 }
 
-// converts target block directly resetting attributes
-function setBlockToType(editor: any, targetTypeName: string): boolean {
+// converts target block directly while preserving attributes when type matches
+export function setBlockToType(editor: any, targetTypeName: string): boolean {
     const { state, view } = editor;
     const targetType = state.schema.nodes[targetTypeName];
     if (!targetType) return false;
 
     const { selection } = state;
-    const tr = state.tr;
+    if (selection instanceof NodeSelection) return false;
 
+    const tr = state.tr;
     for (let i = 0; i < selection.ranges.length; i++) {
         const { $from, $to } = selection.ranges[i];
-        tr.setBlockType($from.pos, $to.pos, targetType, {});
+        const attrs = preservedAttrsForType($from.parent, targetTypeName);
+        tr.setBlockType($from.pos, $to.pos, targetType, attrs);
+    }
+
+    if (targetTypeName === "parenthetical") {
+        wrapEmptyParenthetical(tr);
     }
 
     view.dispatch(tr.scrollIntoView());
@@ -68,10 +93,12 @@ function setBlockToType(editor: any, targetTypeName: string): boolean {
 // alternative to dragging a block by its gutter handle
 export function moveCurrentBlock(editor: any, direction: -1 | 1): boolean {
     const { state, view } = editor;
-    const { $from, from } = state.selection;
-    if ($from.depth < 1) return false;
+    const { selection } = state;
+    const isNodeSel = selection instanceof NodeSelection;
+    const $from = selection.$from;
+    const index = isNodeSel ? state.doc.resolve(selection.from).index(0) : $from.index(0);
+    if (!isNodeSel && $from.depth < 1) return false;
 
-    const index = $from.index(0);
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= state.doc.childCount) {
         announce(direction === -1 ? "Already the first block" : "Already the last block");
@@ -80,8 +107,8 @@ export function moveCurrentBlock(editor: any, direction: -1 | 1): boolean {
 
     const node = state.doc.child(index);
     const target = state.doc.child(targetIndex);
-    const start = $from.before(1);
-    const offset = from - start;
+    const start = isNodeSel ? selection.from : $from.before(1);
+    const offset = selection.from - start;
     const tr = state.tr;
     let newStart: number;
 
@@ -96,54 +123,54 @@ export function moveCurrentBlock(editor: any, direction: -1 | 1): boolean {
         newStart = start + target.nodeSize;
     }
 
-    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(newStart + offset, tr.doc.content.size))));
+    if (isNodeSel) {
+        tr.setSelection(NodeSelection.create(tr.doc, newStart));
+    } else {
+        tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(newStart + offset, tr.doc.content.size))));
+    }
     view.dispatch(tr.scrollIntoView());
     announce(direction === -1 ? "Block moved up" : "Block moved down");
     return true;
 }
 
-export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boolean; escapeArmed: boolean }>({
-    name: "screenplayKeymap",
+const TAB_CYCLE: Record<string, string> = {
+    action: "character",
+    character: "transition",
+    transition: "sceneHeading",
+    sceneHeading: "shot",
+    shot: "action",
+    dialogue: "parenthetical",
+    parenthetical: "dialogue"
+};
 
-    // tab is used for element switching, so it is released for focus navigation after escape, or always after ctrl+m
+const SHIFT_TAB_CYCLE: Record<string, string> = {
+    character: "action",
+    parenthetical: "character",
+    dialogue: "character",
+    transition: "character",
+    sceneHeading: "transition",
+    shot: "sceneHeading",
+    action: "shot"
+};
+
+export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boolean }>({
+    name: "screenplayKeymap",
+    priority: 1000,
+
+    // tab is used for element switching; ctrl+m toggles focus navigation (wcag 2.1.2)
     addStorage() {
-        return { tabMovesFocus: false, escapeArmed: false };
+        return { tabMovesFocus: false };
     },
 
     addProseMirrorPlugins() {
-        const storage = this.storage;
         return [
             new Plugin({
-                key: new PluginKey("screenplayTabRelease"),
-                props: {
-                    handleKeyDown: (_view, event) => {
-                        if (event.key === "Escape") {
-                            storage.escapeArmed = true;
-                        } else if (!["Tab", "Shift", "Control", "Alt", "Meta"].includes(event.key)) {
-                            storage.escapeArmed = false;
-                        }
-                        return false;
-                    },
-                    handleDOMEvents: {
-                        blur: () => {
-                            storage.escapeArmed = false;
-                            return false;
-                        }
-                    }
-                }
+                key: new PluginKey("screenplayTabFocus")
             })
         ];
     },
 
     addKeyboardShortcuts() {
-        const releaseTab = () => {
-            if (this.storage.escapeArmed || this.storage.tabMovesFocus) {
-                this.storage.escapeArmed = false;
-                return true;
-            }
-            return false;
-        };
-
         return {
             // toggle whether tab moves focus out of the editor (wcag 2.1.2)
             "Ctrl-m": () => {
@@ -151,7 +178,7 @@ export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boole
                 announce(
                     this.storage.tabMovesFocus
                         ? "Tab now moves focus. Press Control M to use Tab for screenplay elements again."
-                        : "Tab now changes screenplay elements. Press Escape then Tab to leave the editor."
+                        : "Tab now changes screenplay elements."
                 );
                 return true;
             },
@@ -162,158 +189,77 @@ export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boole
             Enter: ({ editor }) => {
                 const { state } = editor;
                 const { selection } = state;
+                if (selection instanceof NodeSelection) {
+                    return splitToType(editor, "action");
+                }
                 const { $from } = selection;
                 const parentNode = $from.parent;
                 const currentType = parentNode.type.name;
-                const isEmpty = parentNode.textContent.trim().length === 0;
+                const isEmpty = isBlankBlock(parentNode) || isUntouchedPair(parentNode);
 
-                // empty lines convert to logical next element or action
                 if (isEmpty) {
-                    if (currentType === "sceneHeading" || currentType === "shot") {
-                        return setBlockToType(editor, "action");
-                    }
-                    if (currentType === "character" || currentType === "dialogue" || currentType === "transition") {
-                        return setBlockToType(editor, "action");
-                    }
                     if (currentType === "parenthetical") {
                         return setBlockToType(editor, "dialogue");
+                    }
+                    if (
+                        currentType === "sceneHeading" ||
+                        currentType === "shot" ||
+                        currentType === "character" ||
+                        currentType === "dialogue" ||
+                        currentType === "transition"
+                    ) {
+                        return setBlockToType(editor, "action");
                     }
                     if (currentType === "action") {
                         return splitToType(editor, "action");
                     }
                 }
 
-                if (currentType === "sceneHeading" || currentType === "shot") {
-                    return splitToType(editor, "action");
-                }
-
-                if (currentType === "action") {
-                    return splitToType(editor, "action");
-                }
-
-                if (currentType === "character") {
+                // Arc Studio / Final Draft standard Enter transitions
+                if (currentType === "character" || currentType === "parenthetical") {
                     return splitToType(editor, "dialogue");
                 }
-
-                if (currentType === "parenthetical") {
-                    return splitToType(editor, "dialogue");
-                }
-
-                if (currentType === "dialogue") {
-                    return splitToType(editor, "character");
-                }
-
                 if (currentType === "transition") {
                     return splitToType(editor, "sceneHeading");
                 }
-
-                return false;
+                // sceneHeading, shot, action, dialogue -> action
+                return splitToType(editor, "action");
             },
 
             "Shift-Enter": ({ editor }) => {
                 const { state } = editor;
                 const { selection } = state;
-                const { $from } = selection;
-                const parentNode = $from.parent;
-                const currentType = parentNode.type.name;
-
-                // shift+enter on action or dialogue creates a single-spaced soft line break
+                if (selection instanceof NodeSelection) {
+                    return splitToType(editor, "action");
+                }
+                const currentType = selection.$from.parent.type.name;
                 if (currentType === "action" || currentType === "dialogue") {
                     return editor.commands.setHardBreak();
                 }
-                if (currentType === "character") {
+                if (currentType === "character" || currentType === "parenthetical") {
                     return splitToType(editor, "dialogue");
                 }
-                if (currentType === "parenthetical") {
-                    return splitToType(editor, "dialogue");
-                }
-                if (currentType === "sceneHeading" || currentType === "transition" || currentType === "shot") {
-                    return splitToType(editor, "action");
-                }
-                return splitToType(editor, currentType);
+                return splitToType(editor, "action");
             },
 
             Tab: ({ editor }) => {
-                if (releaseTab()) return false;
-                const { state } = editor;
-                const { selection } = state;
-                const { $from } = selection;
-                const parentNode = $from.parent;
-                const currentType = parentNode.type.name;
-                const isEmpty = parentNode.textContent.trim().length === 0;
-
-                // blank lines rotate element type
-                if (isEmpty) {
-                    if (currentType === "action") {
-                        return setBlockToType(editor, "character");
-                    }
-                    if (currentType === "character") {
-                        return setBlockToType(editor, "transition");
-                    }
-                    if (currentType === "transition") {
-                        return setBlockToType(editor, "sceneHeading");
-                    }
-                    if (currentType === "sceneHeading") {
-                        return setBlockToType(editor, "action");
-                    }
-                    if (currentType === "dialogue") {
-                        return setBlockToType(editor, "parenthetical");
-                    }
-                    if (currentType === "parenthetical") {
-                        return setBlockToType(editor, "dialogue");
-                    }
-                }
-
-                if (currentType === "action") {
-                    return splitToType(editor, "character");
-                }
-
-                if (currentType === "character") {
-                    return splitToType(editor, "parenthetical");
-                }
-
-                if (currentType === "parenthetical") {
-                    return splitToType(editor, "dialogue");
-                }
-
-                if (currentType === "dialogue") {
-                    return splitToType(editor, "parenthetical");
-                }
-
-                if (currentType === "transition") {
-                    return splitToType(editor, "sceneHeading");
-                }
-
-                if (currentType === "sceneHeading") {
-                    return splitToType(editor, "action");
-                }
-
-                return false;
+                if (this.storage.tabMovesFocus) return false;
+                const { selection } = editor.state;
+                if (selection instanceof NodeSelection) return true;
+                const currentType = selection.$from.parent.type.name;
+                const nextType = TAB_CYCLE[currentType];
+                if (!nextType) return true;
+                return setBlockToType(editor, nextType);
             },
 
             "Shift-Tab": ({ editor }) => {
-                if (releaseTab()) return false;
-                const { state } = editor;
-                const { selection } = state;
-                const { $from } = selection;
-                const currentType = $from.parent.type.name;
-
-                if (currentType === "character") {
-                    return setBlockToType(editor, "action");
-                }
-                if (currentType === "parenthetical") {
-                    return setBlockToType(editor, "character");
-                }
-                if (currentType === "dialogue") {
-                    return setBlockToType(editor, "character");
-                }
-                if (currentType === "transition") {
-                    return setBlockToType(editor, "character");
-                }
-                if (currentType === "sceneHeading") {
-                    return setBlockToType(editor, "transition");
-                }
-                return false;
+                if (this.storage.tabMovesFocus) return false;
+                const { selection } = editor.state;
+                if (selection instanceof NodeSelection) return true;
+                const currentType = selection.$from.parent.type.name;
+                const prevType = SHIFT_TAB_CYCLE[currentType];
+                if (!prevType) return true;
+                return setBlockToType(editor, prevType);
             },
 
             Backspace: ({ editor }) => {
@@ -333,29 +279,30 @@ export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boole
 
                 const parentNode = $from.parent;
                 const currentType = parentNode.type.name;
-                const isEmpty = parentNode.textContent.trim().length === 0;
+                const trimmed = parentNode.textContent.trim();
+                const isEmpty = trimmed.length === 0 || (currentType === "parenthetical" && trimmed === "()");
                 const isAtStart = $from.parentOffset === 0;
 
-                // delete preceding atom block when cursor is at start
+                // select preceding atom block on first backspace so users do not wipe stills or page breaks by accident
                 if (isAtStart && $from.depth >= 1) {
                     const index = $from.index(0);
                     if (index > 0) {
                         const prevBlock = state.doc.child(index - 1);
                         if (prevBlock.type.name === "scriptImage" || prevBlock.type.name === "pageBreak") {
                             const prevStart = $from.before(1) - prevBlock.nodeSize;
-                            const tr = state.tr.delete(prevStart, $from.before(1));
-                            editor.view.dispatch(tr);
+                            const tr = state.tr.setSelection(NodeSelection.create(state.doc, prevStart));
+                            editor.view.dispatch(tr.scrollIntoView());
                             return true;
                         }
                     }
                 }
 
-                // convert empty specialized blocks back to standard block on backspace
                 if (isEmpty) {
                     if (currentType === "parenthetical") {
                         return setBlockToType(editor, "dialogue");
                     }
                     if (
+                        currentType === "dialogue" ||
                         currentType === "character" ||
                         currentType === "transition" ||
                         currentType === "sceneHeading" ||
@@ -380,12 +327,11 @@ export const ScreenplayKeymap = Extension.create<unknown, { tabMovesFocus: boole
                 return false;
             },
 
-            // Cmd+Enter / Ctrl+Enter inserts page break
             "Mod-Enter": ({ editor }) => {
                 return editor.commands.setPageBreak();
             },
 
-            // numerical element shortcuts matching Arc Studio
+            // numerical element shortcuts matching ArcElementMenu
             "Mod-1": ({ editor }) => setBlockToType(editor, "sceneHeading"),
             "Mod-2": ({ editor }) => setBlockToType(editor, "action"),
             "Mod-3": ({ editor }) => setBlockToType(editor, "character"),

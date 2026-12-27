@@ -1,25 +1,21 @@
-import type { Metadata } from "next";
-import { Courier_Prime, Inter, JetBrains_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/courier-prime/400.css";
+import "@fontsource/courier-prime/400-italic.css";
+import "@fontsource/courier-prime/700.css";
+import "@fontsource/courier-prime/700-italic.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/400-italic.css";
+import "@fontsource/ibm-plex-mono/700.css";
+import "@fontsource/space-mono/400.css";
+import "@fontsource/space-mono/400-italic.css";
+import "@fontsource/space-mono/700.css";
 import "./globals.css";
-
-const courierPrime = Courier_Prime({
-    weight: ["400", "700"],
-    subsets: ["latin"],
-    variable: "--font-courier-prime",
-    display: "swap"
-});
-
-const inter = Inter({
-    subsets: ["latin"],
-    variable: "--font-inter",
-    display: "swap"
-});
-
-const jetbrainsMono = JetBrains_Mono({
-    subsets: ["latin"],
-    variable: "--font-jetbrains",
-    display: "swap"
-});
 
 export const metadata: Metadata = {
     title: { default: "Studio · Project Stairway", template: "%s · Studio · Project Stairway" },
@@ -30,12 +26,19 @@ export const metadata: Metadata = {
     }
 };
 
+export const viewport: Viewport = {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+    interactiveWidget: "resizes-content"
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
     return (
-        <html lang="en" className={`dark ${inter.variable} ${jetbrainsMono.variable} ${courierPrime.variable}`} suppressHydrationWarning>
+        <html lang="en" className="dark" suppressHydrationWarning>
             <body
                 suppressHydrationWarning
-                className="antialiased min-h-screen bg-[#1a1c1f] text-zinc-100 selection:bg-[#4c8aec]/30 selection:text-white"
+                className="antialiased min-h-dvh bg-[#1a1c1f] text-zinc-100 selection:bg-[#4c8aec]/30 selection:text-white"
             >
                 <a
                     href="#main"

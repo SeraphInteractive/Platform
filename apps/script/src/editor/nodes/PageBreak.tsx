@@ -31,8 +31,12 @@ export function removePageBreak(editor: NodeViewProps["editor"], getPos: NodeVie
 }
 
 export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps) {
-    const pageNumber = node.attrs.pageNumber || 2;
-    const isContinuous = typeof document !== "undefined" && !!document.querySelector(".screenplay-continuous-mode");
+    const pStorage = (editor?.storage as any)?.screenplayPagination;
+    const isPageView = pStorage?.isPageView ?? true;
+    const boundaries = Array.isArray(pStorage?.pageBoundaries) ? pStorage.pageBoundaries : [];
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    const matchedBoundary = typeof pos === "number" ? boundaries.find((b: any) => b.pos === pos) : undefined;
+    const pageNumber = matchedBoundary?.pageNumber || node.attrs.pageNumber || 2;
 
     const handleDelete = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -40,30 +44,27 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
         removePageBreak(editor, getPos);
     };
 
-    if (isContinuous) {
-        // arc studio continuous view: subtle divider line with right-aligned page marker
+    if (!isPageView) {
         return (
             <NodeViewWrapper
                 as="div"
-                className={`screenplay-page-break relative my-10 select-none group transition-all ${
-                    selected ? "ring-1 ring-blue-500/80" : ""
+                className={`screenplay-page-break screenplay-cont-break relative my-8 select-none group ${
+                    selected ? "ring-1 ring-blue-500/80 rounded" : ""
                 }`}
                 data-page-break="true"
                 data-page-number={pageNumber}
             >
-                <div className="relative flex items-center justify-between border-t border-dashed border-[#2e3347] pt-3">
-                    <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono uppercase tracking-widest text-slate-400 bg-[#0e1015] px-2">
-                            Page Break - Page {pageNumber}
-                        </span>
-                    </div>
+                <div className="screenplay-cont-break-line relative flex items-center justify-between border-t border-dashed pt-2.5">
+                    <span className="screenplay-cont-break-label text-[10px] uppercase tracking-widest px-1.5">
+                        Page Break - Page {pageNumber}
+                    </span>
 
-                    <div className="flex items-center gap-3">
-                        <span className="font-mono text-xs text-slate-400 font-semibold bg-[#0e1015] px-2">{pageNumber}.</span>
+                    <div className="flex items-center gap-2">
+                        <span className="screenplay-cont-break-num text-xs font-semibold px-1.5">{pageNumber}.</span>
 
                         <button
                             onClick={handleDelete}
-                            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 text-slate-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
+                            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1 text-slate-400 hover:text-red-400 rounded transition-colors"
                             title="Remove Page Break"
                         >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -74,39 +75,27 @@ export function PageBreakView({ node, editor, getPos, selected }: NodeViewProps)
         );
     }
 
-    // standard page view: physical desk gap between sheets with drop shadows and header
     return (
         <NodeViewWrapper
             as="div"
-            className={`screenplay-page-break relative select-none group -ml-[1.5in] -mr-[1.0in] my-0 transition-all ${
+            className={`screenplay-page-break screenplay-page-break-gap relative select-none group ${
                 selected ? "ring-1 ring-blue-500/80" : ""
             }`}
             data-page-break="true"
             data-page-number={pageNumber}
         >
-            {/* bottom margin of previous sheet (1.0in clearance) */}
-            <div className="h-[1.0in] bg-transparent" />
-
-            {/* desk gap between paper sheets (48px) */}
-            <div className="h-12 bg-[#141618] flex items-center justify-center relative border-y border-[#26282d] shadow-inner">
-                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-400 uppercase tracking-widest">
-                    <span>End of Page {pageNumber - 1}</span>
-                    <span className="text-zinc-400">-</span>
-                    <span>Page {pageNumber}</span>
-                </div>
-
+            <div className="screenplay-page-bottom-spacer" />
+            <div className="screenplay-desk-gap">
                 <button
                     onClick={handleDelete}
-                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 absolute right-6 p-1 text-zinc-400 hover:text-red-400 hover:bg-[#1a1d26] rounded transition-all"
+                    className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 absolute right-6 p-1 text-zinc-400 hover:text-red-400 rounded transition-colors"
                     title="Remove Page Break"
                 >
                     <Trash2 className="w-3.5 h-3.5" />
                 </button>
             </div>
-
-            {/* top margin for next sheet: page number at 0.5in clearance, then 0.5in to text */}
-            <div className="pl-[1.5in] pr-[1.0in] pt-[0.5in] pb-[0.5in] flex justify-end items-center font-mono text-xs text-zinc-400">
-                <span className="font-semibold text-[12pt]">{pageNumber}.</span>
+            <div className="screenplay-page-top-header">
+                <span className="screenplay-page-number">{pageNumber}.</span>
             </div>
         </NodeViewWrapper>
     );

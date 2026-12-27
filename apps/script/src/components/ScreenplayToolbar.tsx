@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
+import type React from "react";
 import Link from "next/link";
 import type { Editor } from "@tiptap/react";
 import {
@@ -23,10 +24,14 @@ import {
     Sun,
     Moon,
     Check,
-    Loader2
+    Loader2,
+    BookOpen,
+    Columns2
 } from "lucide-react";
 import { useMenuKeyboard } from "@/hooks/useMenuKeyboard";
 import { announce } from "@/lib/a11y";
+import { FormatMenu } from "@/components/FormatMenu";
+import type { EditorPrefs } from "@/lib/prefs";
 
 export type ViewLayoutMode = "script" | "split" | "beatboard" | "outline";
 
@@ -49,8 +54,14 @@ interface ScreenplayToolbarProps {
     isReadOnly?: boolean;
     user?: any;
     onOpenInviteModal?: () => void;
+    isPageView?: boolean;
+    onTogglePageView?: () => void;
     pageTheme?: "dark" | "light";
     onTogglePageTheme?: () => void;
+    prefs?: EditorPrefs;
+    onChangePrefs?: (next: Partial<EditorPrefs>) => void;
+    isNotesOpen?: boolean;
+    onToggleNotes?: () => void;
     onOpenCommandPalette: () => void;
     onOpenFindReplace: () => void;
     onInsertImageModal: () => void;
@@ -79,8 +90,14 @@ export function ScreenplayToolbar({
     isReadOnly = false,
     user,
     onOpenInviteModal,
+    isPageView,
+    onTogglePageView,
     pageTheme = "dark",
     onTogglePageTheme,
+    prefs,
+    onChangePrefs,
+    isNotesOpen = false,
+    onToggleNotes,
     onOpenCommandPalette,
     onOpenFindReplace,
     onInsertImageModal,
@@ -129,7 +146,7 @@ export function ScreenplayToolbar({
 
     if (isFocusMode) {
         return (
-            <div className="no-print fixed top-3 right-5 z-40 opacity-75 hover:opacity-100 focus-within:opacity-100 transition-opacity select-none">
+            <div className="no-print fixed top-[max(0.75rem,env(safe-area-inset-top))] right-4 z-40 opacity-75 hover:opacity-100 focus-within:opacity-100 transition-opacity select-none">
                 <button
                     type="button"
                     onClick={() => setIsFocusMode(false)}
@@ -144,16 +161,16 @@ export function ScreenplayToolbar({
     }
 
     return (
-        <header className="no-print h-[42px] flex items-center justify-between px-2 sm:px-3 bg-[#16171a] border-b border-[#33353a] text-xs text-zinc-300 select-none shrink-0 z-30">
-            {/* Left: Back to Dashboard, Outline Toggle & Title */}
-            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+        <header className="no-print flex flex-wrap md:flex-nowrap items-center justify-between gap-x-1 md:gap-x-2 md:min-h-[44px] pt-[env(safe-area-inset-top)] px-2 sm:px-3 bg-[#16171a] border-b border-[#33353a] text-xs text-zinc-300 select-none shrink-0 z-30">
+            {/* Row 1 Left (desktop left): Back, Outline Toggle, Full Readable Title */}
+            <div className="order-1 flex items-center gap-1 sm:gap-2 flex-1 md:flex-initial min-w-0 py-1.5 md:py-0">
                 <Link
                     href="/"
                     aria-label="Back to Dashboard"
-                    className="flex items-center justify-center min-w-6 min-h-6 p-1 sm:p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors shrink-0"
+                    className="flex items-center justify-center min-w-8 min-h-8 md:min-w-6 md:min-h-6 p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors shrink-0"
                     title="Back to Dashboard"
                 >
-                    <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <ArrowLeft className="w-4 h-4 md:w-3.5 md:h-3.5" aria-hidden="true" />
                 </Link>
 
                 <button
@@ -161,17 +178,17 @@ export function ScreenplayToolbar({
                     onClick={() => setIsNavOpen(!isNavOpen)}
                     aria-label="Scenes outline"
                     aria-expanded={isNavOpen}
-                    className={`flex items-center justify-center min-w-6 min-h-6 p-1 sm:p-1.5 rounded-lg transition-colors shrink-0 ${
+                    className={`flex items-center justify-center min-w-8 min-h-8 md:min-w-6 md:min-h-6 p-1.5 rounded-lg transition-colors shrink-0 ${
                         isNavOpen
                             ? "bg-[#25262a] text-zinc-100 border border-[#33353a]"
                             : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
                     }`}
                     title="Toggle Scenes Outline (Cmd+B)"
                 >
-                    <Menu className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Menu className="w-4 h-4 md:w-3.5 md:h-3.5" aria-hidden="true" />
                 </button>
 
-                <div className="flex items-center gap-1.5 min-w-0 truncate">
+                <div className="flex items-center gap-1.5 flex-1 min-w-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#2f6fd6] shrink-0" aria-hidden="true" />
                     {isEditingTitle ? (
                         <input
@@ -187,12 +204,12 @@ export function ScreenplayToolbar({
                                 }
                             }}
                             onChange={(e) => setScriptTitle(e.target.value)}
-                            className="bg-[#27292c] border border-[#3e4044] rounded-lg px-2 py-0.5 text-xs text-zinc-100 font-medium focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec] max-w-[120px] sm:max-w-[200px]"
+                            className="bg-[#27292c] border border-[#3e4044] rounded-lg px-2 py-0.5 text-xs text-zinc-100 font-medium focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec] w-full max-w-[240px]"
                         />
                     ) : (
-                        <h1 className="min-w-0 truncate font-medium text-zinc-200 tracking-wide text-xs">
+                        <h1 className="flex-1 min-w-0 truncate font-medium text-zinc-200 tracking-wide text-xs">
                             {isReadOnly ? (
-                                <span className="block truncate max-w-[110px] sm:max-w-[200px] md:max-w-[240px]" title={scriptTitle}>
+                                <span className="block truncate md:max-w-[240px]" title={scriptTitle}>
                                     {scriptTitle}
                                 </span>
                             ) : (
@@ -200,7 +217,7 @@ export function ScreenplayToolbar({
                                     ref={titleButtonRef}
                                     type="button"
                                     onClick={() => setIsEditingTitle(true)}
-                                    className="block truncate max-w-[110px] sm:max-w-[200px] md:max-w-[240px] min-h-6 text-left rounded hover:text-white cursor-pointer"
+                                    className="block max-w-full truncate md:max-w-[240px] min-h-6 text-left rounded hover:text-white cursor-pointer"
                                     title="Click to rename"
                                     aria-label={`${scriptTitle}, rename script`}
                                 >
@@ -213,8 +230,8 @@ export function ScreenplayToolbar({
                     {/* Small colourless save indicator (hidden when read-only) */}
                     {!isReadOnly && (
                         <div
-                            className="hidden sm:flex items-center gap-1.5 px-1.5 py-0.5 text-zinc-400 font-mono text-[11px] select-none shrink-0"
-                            title={isSaving ? "Saving changes..." : "Saved to local storage"}
+                            className="flex items-center gap-1.5 px-1 py-0.5 text-zinc-400 font-mono text-[11px] select-none shrink-0"
+                            title={isSaving ? "Saving changes..." : "Saved"}
                         >
                             {isSaving ? (
                                 <Loader2 className="w-3 h-3 animate-spin text-zinc-400 shrink-0" aria-hidden="true" />
@@ -230,16 +247,23 @@ export function ScreenplayToolbar({
                 </div>
             </div>
 
-            {/* Center: Arc Studio Tabs (Script | Beats | Outline) */}
-            <div role="group" aria-label="View" className="flex items-center gap-0.5 sm:gap-1 text-xs font-medium shrink-0">
+            {/* Mobile Row Break */}
+            <div className="order-3 w-full h-px bg-[#2a2c31] md:hidden" aria-hidden="true" />
+
+            {/* Row 2 Left (desktop center): Tabs (Script | Beats | Outline) */}
+            <div
+                role="group"
+                aria-label="View"
+                className="order-4 md:order-2 flex items-center gap-0.5 my-1 md:my-0 p-0.5 rounded-lg bg-[#212326] border border-[#33353a] text-xs font-medium shrink-0"
+            >
                 <button
                     type="button"
                     onClick={() => setLayoutMode("script")}
                     aria-pressed={layoutMode === "script"}
-                    className={`min-h-6 px-2 sm:px-2.5 py-1 rounded transition-colors ${
+                    className={`wd-press min-h-6 px-2.5 py-0.5 rounded-md cursor-pointer ${
                         layoutMode === "script"
-                            ? "text-zinc-100 font-semibold border-b-2 border-[#4c8aec]"
-                            : "text-zinc-400 hover:text-zinc-200"
+                            ? "text-zinc-100 bg-[#27292c] font-semibold shadow-xs"
+                            : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
                     }`}
                 >
                     Script
@@ -249,10 +273,10 @@ export function ScreenplayToolbar({
                     type="button"
                     onClick={() => setLayoutMode("beatboard")}
                     aria-pressed={layoutMode === "beatboard"}
-                    className={`hidden sm:inline-block min-h-6 px-2 sm:px-2.5 py-1 rounded transition-colors ${
+                    className={`wd-press min-h-6 px-2.5 py-0.5 rounded-md cursor-pointer ${
                         layoutMode === "beatboard"
-                            ? "text-zinc-100 font-semibold border-b-2 border-[#4c8aec]"
-                            : "text-zinc-400 hover:text-zinc-200"
+                            ? "text-zinc-100 bg-[#27292c] font-semibold shadow-xs"
+                            : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
                     }`}
                 >
                     Beats
@@ -262,40 +286,28 @@ export function ScreenplayToolbar({
                     type="button"
                     onClick={() => setLayoutMode("outline")}
                     aria-pressed={layoutMode === "outline"}
-                    className={`min-h-6 px-2 sm:px-2.5 py-1 rounded transition-colors ${
+                    className={`wd-press min-h-6 px-2.5 py-0.5 rounded-md cursor-pointer ${
                         layoutMode === "outline"
-                            ? "text-zinc-100 font-semibold border-b-2 border-[#4c8aec]"
-                            : "text-zinc-400 hover:text-zinc-200"
+                            ? "text-zinc-100 bg-[#27292c] font-semibold shadow-xs"
+                            : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
                     }`}
                 >
                     Outline
                 </button>
             </div>
 
-            {/* Right: Micro Tools (Zero Text Bloat) */}
-            <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            {/* Row 2 Right (desktop mid-right): Secondary Tools */}
+            <div className="order-5 md:order-3 flex items-center gap-0.5 sm:gap-1 py-1 md:py-0 shrink-0">
                 {/* Command Palette */}
                 <button
                     type="button"
                     onClick={onOpenCommandPalette}
                     aria-label="Command palette"
                     aria-keyshortcuts="Control+K Meta+K"
-                    className="hidden sm:flex p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors"
+                    className="hidden md:flex p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors"
                     title="Command Palette (Cmd+K)"
                 >
                     <Command className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-
-                {/* Find & Replace */}
-                <button
-                    type="button"
-                    onClick={onOpenFindReplace}
-                    aria-label="Find and replace"
-                    aria-keyshortcuts="Control+F Meta+F"
-                    className="flex items-center justify-center min-w-6 min-h-6 p-1 sm:p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors"
-                    title="Find and Replace (Cmd+F)"
-                >
-                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
 
                 {/* In-script Storyboard Image Embed */}
@@ -303,11 +315,27 @@ export function ScreenplayToolbar({
                     type="button"
                     onClick={onInsertImageModal}
                     aria-label="Embed storyboard still"
-                    className="hidden sm:flex p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors"
+                    className="hidden md:flex p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors"
                     title="Embed Storyboard Still / Concept Art"
                 >
                     <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
+
+                {/* Mobile Page View / Continuous Toggle */}
+                {onTogglePageView && (
+                    <button
+                        type="button"
+                        onClick={onTogglePageView}
+                        aria-label={isPageView ? "Continuous view" : "Page view"}
+                        aria-pressed={Boolean(isPageView)}
+                        title={isPageView ? "Switch to Continuous View" : "Switch to Page View"}
+                        className={`md:hidden p-1.5 min-w-7 min-h-7 flex items-center justify-center rounded-lg transition-colors ${
+                            isPageView ? "text-[#60a5fa] bg-[#25262a]" : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
+                        }`}
+                    >
+                        <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                )}
 
                 {/* Version History Drawer */}
                 <button
@@ -318,7 +346,7 @@ export function ScreenplayToolbar({
                         setIsHistoryOpen(!isHistoryOpen);
                         if (isStashOpen) setIsStashOpen(false);
                     }}
-                    className={`p-1.5 rounded-lg transition-colors ${
+                    className={`p-1.5 min-w-7 min-h-7 md:min-w-0 md:min-h-0 flex items-center justify-center rounded-lg transition-colors ${
                         isHistoryOpen
                             ? "bg-[#25262a] text-zinc-100 border border-[#33353a]"
                             : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
@@ -358,14 +386,33 @@ export function ScreenplayToolbar({
                     <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
 
-                {/* Page Theme Toggle (Light / Dark Pages) */}
+                {/* Toggleable Reference Notes / Beatmap Drawer */}
+                {onToggleNotes && (
+                    <button
+                        type="button"
+                        onClick={onToggleNotes}
+                        aria-label="Reference notes and beatmap"
+                        aria-pressed={isNotesOpen}
+                        title="Beatmap / Notes Drawer"
+                        className={`p-1.5 min-w-7 min-h-7 md:min-w-0 md:min-h-0 flex items-center justify-center rounded-lg transition-colors ${
+                            isNotesOpen ? "text-[#60a5fa] bg-[#27292c]" : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
+                        }`}
+                    >
+                        <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                )}
+
+                {/* Formatting & Ergonomics (Offline Font, Paper Size, Zoom, Typewriter Scroll) */}
+                {prefs && onChangePrefs && <FormatMenu prefs={prefs} onChange={onChangePrefs} />}
+
+                {/* Page Theme Toggle on mobile only (desktop uses floating bottom dock) */}
                 {onTogglePageTheme && (
                     <button
                         type="button"
                         onClick={onTogglePageTheme}
                         aria-label="Light page theme"
                         aria-pressed={pageTheme === "light"}
-                        className={`p-1.5 rounded-lg transition-colors ${
+                        className={`md:hidden p-1.5 min-w-7 min-h-7 flex items-center justify-center rounded-lg transition-colors ${
                             pageTheme === "light"
                                 ? "text-amber-400 bg-[#25262a] hover:bg-[#33353a]"
                                 : "text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a]"
@@ -379,9 +426,24 @@ export function ScreenplayToolbar({
                         )}
                     </button>
                 )}
+            </div>
+
+            {/* Row 1 Right (desktop far-right): Find, Export & Invite */}
+            <div className="order-2 md:order-4 flex items-center gap-1 py-1.5 md:py-0 shrink-0">
+                {/* Find & Replace */}
+                <button
+                    type="button"
+                    onClick={onOpenFindReplace}
+                    aria-label="Find and replace"
+                    aria-keyshortcuts="Control+F Meta+F"
+                    className="flex items-center justify-center min-w-8 min-h-8 md:min-w-6 md:min-h-6 p-1.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#25262a] rounded-lg transition-colors"
+                    title="Find and Replace (Cmd+F)"
+                >
+                    <Search className="w-4 h-4 md:w-3.5 md:h-3.5" aria-hidden="true" />
+                </button>
 
                 {/* Export / Import Dropdown */}
-                <div className="relative ml-1">
+                <div className="relative">
                     <button
                         ref={exportButtonRef}
                         type="button"
@@ -393,10 +455,10 @@ export function ScreenplayToolbar({
                         aria-haspopup="menu"
                         aria-expanded={showExportMenu}
                         aria-controls={showExportMenu ? "toolbar-export-menu" : undefined}
-                        className="flex items-center gap-1 min-h-6 px-2 py-1 bg-[#27292c] hover:bg-[#25262a] border border-[#33353a] rounded-lg text-zinc-300 transition-colors text-[11px]"
+                        className="wd-press flex items-center gap-1 min-h-8 md:min-h-6 px-2 py-1 bg-[#27292c] hover:bg-[#25262a] border border-[#33353a] rounded-lg text-zinc-300 text-[11px] cursor-pointer"
                         title="Export Screenplay"
                     >
-                        <Download className="w-3 h-3 text-[#60a5fa]" aria-hidden="true" />
+                        <Download className="w-3.5 h-3.5 md:w-3 md:h-3 text-[#60a5fa]" aria-hidden="true" />
                         <ChevronDown className="w-2.5 h-2.5 text-zinc-400" aria-hidden="true" />
                     </button>
 
@@ -407,7 +469,7 @@ export function ScreenplayToolbar({
                             role="menu"
                             aria-label="Export and import"
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-0 top-8 z-40 w-44 bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl p-1 text-xs space-y-0.5 animate-in fade-in"
+                            className="wd-pop absolute right-0 top-8 z-40 w-44 max-w-[calc(100vw-2rem)] bg-[#212326] border border-[#33353a] rounded-xl shadow-2xl p-1 text-xs space-y-0.5"
                         >
                             <button
                                 type="button"
@@ -464,7 +526,7 @@ export function ScreenplayToolbar({
                                         className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-left rounded-lg hover:bg-[#25262a] focus:bg-[#25262a] text-zinc-200"
                                     >
                                         <Upload className="w-3 h-3 text-[#60a5fa]" aria-hidden="true" />
-                                        <span>Import File…</span>
+                                        <span>Import File...</span>
                                     </button>
                                 </>
                             )}

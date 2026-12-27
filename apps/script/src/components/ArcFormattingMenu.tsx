@@ -19,7 +19,7 @@ import {
 import { SCREENPLAY_ELEMENT_ITEMS } from "./ArcElementMenu";
 import { getMenuItems, handleMenuArrowKeys } from "@/hooks/useMenuKeyboard";
 import { announce, restoreFocus } from "@/lib/a11y";
-import { moveCurrentBlock } from "@/editor/extensions/ScreenplayKeymap";
+import { moveCurrentBlock, setBlockToType } from "@/editor/extensions/ScreenplayKeymap";
 
 export interface ArcFormattingMenuProps {
     editor: Editor | null;
@@ -131,7 +131,8 @@ export function ArcFormattingMenu({
     const currentType = editor.state.selection.$from.parent.type.name;
 
     const setElementType = (type: string) => {
-        editor.chain().focus().setNode(type).run();
+        setBlockToType(editor, type);
+        editor.commands.focus();
         onClose();
     };
 
