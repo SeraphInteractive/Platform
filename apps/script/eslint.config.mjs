@@ -3,7 +3,7 @@ import nextTypeScript from "eslint-config-next/typescript";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-    { ignores: [".next/**", "node_modules/**", "next-env.d.ts", "*.config.*", "eslint.config.mjs"] },
+    { ignores: [".next/**", "node_modules/**", "next-env.d.ts", "*.config.*", "eslint.config.mjs", "public/wasm/**", "scripts/**"] },
     ...nextVitals,
     ...nextTypeScript,
     ...tseslint.configs.strictTypeChecked,

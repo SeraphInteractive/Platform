@@ -9,6 +9,7 @@ export interface TitlePageData {
     author: string;
     writtenBy?: string;
     basedOn?: string;
+    epigraph?: string;
     contact?: string;
     draftInfo?: string;
 }

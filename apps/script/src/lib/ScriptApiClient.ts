@@ -1,5 +1,6 @@
 import type {
     AddScreenplayCollaboratorDto,
+    BeatColumnDto,
     CreateScreenplayDto,
     CreateScreenplayShelfDto,
     CreateScreenplayVersionDto,
@@ -206,3 +207,95 @@ export const ScriptApiClient = {
         });
     }
 };
+
+export const SCRIPT_SYNC_TIMESTAMP_EVENT = "stairway:script-remote-timestamp";
+
+interface BeatBoardSyncEntry {
+    timer: ReturnType<typeof setTimeout> | null;
+    latestColumns: BeatColumnDto[];
+    hasPending: boolean;
+    inFlight: boolean;
+    lastMutatedAt: number;
+}
+
+const beatBoardSyncMap = new Map<string, BeatBoardSyncEntry>();
+const BEAT_BOARD_SYNC_DEBOUNCE_MS = 500;
+const BEAT_BOARD_BUSY_GRACE_MS = 2500;
+
+export function isBeatBoardBusy(scriptId: string | undefined, graceMs = BEAT_BOARD_BUSY_GRACE_MS): boolean {
+    if (!scriptId) return false;
+    const entry = beatBoardSyncMap.get(scriptId);
+    if (!entry) return false;
+    return entry.hasPending || entry.inFlight || Date.now() - entry.lastMutatedAt < graceMs;
+}
+
+export async function flushBeatBoardSync(scriptId: string | undefined): Promise<void> {
+    if (!scriptId) return;
+    const entry = beatBoardSyncMap.get(scriptId);
+    if (!entry) return;
+
+    if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+    }
+
+    if (!entry.hasPending || entry.inFlight) return;
+
+    entry.inFlight = true;
+    try {
+        for (let attempts = 0; attempts < 5; attempts++) {
+            if (!entry.hasPending || entry.timer !== null) break;
+            const snapshot = entry.latestColumns;
+            entry.hasPending = false;
+            const saved = await ScriptApiClient.updateScript(scriptId, { beatBoard: snapshot });
+            if (typeof window !== "undefined" && saved?.updatedAt) {
+                window.dispatchEvent(
+                    new CustomEvent(SCRIPT_SYNC_TIMESTAMP_EVENT, {
+                        detail: { scriptId, updatedAt: saved.updatedAt }
+                    })
+                );
+            }
+            if (!entry.hasPending) break;
+        }
+    } catch {
+        // retain local storage copy when offline or rate limited
+    } finally {
+        entry.inFlight = false;
+    }
+}
+
+export function scheduleBeatBoardSync(scriptId: string | undefined, columns: BeatColumnDto[]): void {
+    if (!scriptId) return;
+    let entry = beatBoardSyncMap.get(scriptId);
+    if (!entry) {
+        entry = {
+            timer: null,
+            latestColumns: columns,
+            hasPending: true,
+            inFlight: false,
+            lastMutatedAt: Date.now()
+        };
+        beatBoardSyncMap.set(scriptId, entry);
+    } else {
+        entry.latestColumns = columns;
+        entry.hasPending = true;
+        entry.lastMutatedAt = Date.now();
+    }
+
+    if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+    }
+    entry.timer = setTimeout(() => {
+        if (entry) entry.timer = null;
+        void flushBeatBoardSync(scriptId);
+    }, BEAT_BOARD_SYNC_DEBOUNCE_MS);
+}
+
+export function resetBeatBoardSyncState(): void {
+    for (const entry of beatBoardSyncMap.values()) {
+        if (entry.timer !== null) {
+            clearTimeout(entry.timer);
+        }
+    }
+    beatBoardSyncMap.clear();
+}

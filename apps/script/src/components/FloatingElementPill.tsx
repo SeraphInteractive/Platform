@@ -15,7 +15,7 @@ const ELEMENT_INFO: Record<string, { label: string; nextEnter: string; nextTab: 
     sceneHeading: {
         label: "Scene Heading",
         nextEnter: "Action",
-        nextTab: "Action",
+        nextTab: "Shot",
         color: "text-cyan-400",
         dotColor: "bg-cyan-400"
     },
@@ -42,7 +42,7 @@ const ELEMENT_INFO: Record<string, { label: string; nextEnter: string; nextTab: 
     },
     dialogue: {
         label: "Dialogue",
-        nextEnter: "Character",
+        nextEnter: "Action",
         nextTab: "Parenthetical",
         color: "text-emerald-400",
         dotColor: "bg-emerald-400"
@@ -78,7 +78,7 @@ export function FloatingElementPill({ editor, onStashSelection, hasSelection }: 
     };
 
     return (
-        <div className="no-print fixed bottom-4 left-6 z-30 flex items-center gap-2 select-none">
+        <div className="no-print hidden md:flex fixed bottom-4 left-6 z-30 items-center gap-2 select-none">
             <div className="relative">
                 <button
                     onClick={() => setMenuOpen(!menuOpen)}

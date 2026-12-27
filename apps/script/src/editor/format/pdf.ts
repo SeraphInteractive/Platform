@@ -1,15 +1,22 @@
 import { jsPDF } from "jspdf";
 import type { JSONContent } from "@tiptap/react";
 import type { TitlePageData } from "@/types/script";
+import { preloadCourierPrime, registerCourierPrime } from "./pdfFonts";
 
-// standard screenplay dimensions (us letter at 72 points per inch)
 const PTS_PER_INCH = 72;
-const PAGE_WIDTH_PT = 8.5 * PTS_PER_INCH; // 612pt
-const PAGE_HEIGHT_PT = 11.0 * PTS_PER_INCH; // 792pt
-const TOP_MARGIN_PT = 1.0 * PTS_PER_INCH; // 72pt
-const BOTTOM_MARGIN_PT = 1.0 * PTS_PER_INCH; // 72pt
-const USABLE_BOTTOM_PT = PAGE_HEIGHT_PT - BOTTOM_MARGIN_PT; // 720pt
+const TOP_MARGIN_PT = 1.0 * PTS_PER_INCH;
+const BOTTOM_MARGIN_PT = 1.0 * PTS_PER_INCH;
+const RIGHT_MARGIN_PT = 1.0 * PTS_PER_INCH;
 const LINE_HEIGHT_PT = 12;
+
+export type PdfPaperSize = "letter" | "a4";
+
+function pageDims(size: PdfPaperSize): { width: number; height: number } {
+    if (size === "a4") {
+        return { width: 595.28, height: 841.89 };
+    }
+    return { width: 8.5 * PTS_PER_INCH, height: 11.0 * PTS_PER_INCH };
+}
 
 interface ElementSpec {
     leftPt: number;
@@ -19,53 +26,52 @@ interface ElementSpec {
     spaceBeforeLines: number;
 }
 
+// wga / final draft standard indents from left edge of page
 const DEFAULT_SPEC: ElementSpec = {
     leftPt: 1.5 * PTS_PER_INCH,
     maxWidthPt: 6.0 * PTS_PER_INCH,
     spaceBeforeLines: 1
 };
 
-// screenplay element indents and max line widths (points)
-// matching open draft and final draft specifications
 const ELEMENT_SPECS: Record<string, ElementSpec> = {
     sceneHeading: {
-        leftPt: 1.5 * PTS_PER_INCH, // 108pt
-        maxWidthPt: 6.0 * PTS_PER_INCH, // 432pt (~60 chars)
+        leftPt: 1.5 * PTS_PER_INCH,
+        maxWidthPt: 6.0 * PTS_PER_INCH,
         uppercase: true,
         bold: true,
         spaceBeforeLines: 2
     },
     action: {
-        leftPt: 1.5 * PTS_PER_INCH, // 108pt
-        maxWidthPt: 6.0 * PTS_PER_INCH, // 432pt (~60 chars)
+        leftPt: 1.5 * PTS_PER_INCH,
+        maxWidthPt: 6.0 * PTS_PER_INCH,
         spaceBeforeLines: 1
     },
     character: {
-        leftPt: 3.7 * PTS_PER_INCH, // 266.4pt (~37 chars from left margin)
-        maxWidthPt: 3.8 * PTS_PER_INCH, // 273.6pt
+        leftPt: 3.7 * PTS_PER_INCH,
+        maxWidthPt: 3.8 * PTS_PER_INCH,
         uppercase: true,
         bold: false,
         spaceBeforeLines: 1
     },
     parenthetical: {
-        leftPt: 3.1 * PTS_PER_INCH, // 223.2pt
-        maxWidthPt: 2.5 * PTS_PER_INCH, // 180pt (~25 chars)
+        leftPt: 3.1 * PTS_PER_INCH,
+        maxWidthPt: 2.4 * PTS_PER_INCH,
         spaceBeforeLines: 0
     },
     dialogue: {
-        leftPt: 2.5 * PTS_PER_INCH, // 180pt
-        maxWidthPt: 3.5 * PTS_PER_INCH, // 252pt (~35 chars)
+        leftPt: 2.5 * PTS_PER_INCH,
+        maxWidthPt: 3.5 * PTS_PER_INCH,
         spaceBeforeLines: 0
     },
     transition: {
-        leftPt: 5.5 * PTS_PER_INCH, // 396pt
-        maxWidthPt: 2.0 * PTS_PER_INCH, // 144pt
+        leftPt: 5.5 * PTS_PER_INCH,
+        maxWidthPt: 2.0 * PTS_PER_INCH,
         uppercase: true,
         spaceBeforeLines: 1
     },
     shot: {
-        leftPt: 1.5 * PTS_PER_INCH, // 108pt
-        maxWidthPt: 6.0 * PTS_PER_INCH, // 432pt
+        leftPt: 1.5 * PTS_PER_INCH,
+        maxWidthPt: 6.0 * PTS_PER_INCH,
         uppercase: true,
         bold: true,
         spaceBeforeLines: 1
@@ -77,6 +83,8 @@ export interface PdfExportOptions {
     includeTitlePage?: boolean;
     includeSceneNumbers?: boolean;
     headerStartingNumber?: number;
+    paperSize?: PdfPaperSize;
+    dialogueBreaks?: boolean;
 }
 
 export interface PdfExportResult {
@@ -86,7 +94,6 @@ export interface PdfExportResult {
     save: (filename: string) => void;
 }
 
-// wraps text to fit within max width using monospace courier character measurement
 function wrapMonospaceText(text: string, maxWidthPt: number, pdf: jsPDF): string[] {
     if (!text) return [""];
     const paragraphs = text.split(/\r?\n/);
@@ -97,21 +104,15 @@ function wrapMonospaceText(text: string, maxWidthPt: number, pdf: jsPDF): string
             resultLines.push("");
             continue;
         }
-
         const words = paragraph.split(" ");
         let currentLine = "";
 
         for (const word of words) {
             const candidate = currentLine ? `${currentLine} ${word}` : word;
-            const candidateWidth = pdf.getTextWidth(candidate);
-
-            if (candidateWidth <= maxWidthPt) {
+            if (pdf.getTextWidth(candidate) <= maxWidthPt) {
                 currentLine = candidate;
             } else {
-                if (currentLine) {
-                    resultLines.push(currentLine);
-                }
-                // slice single oversized token if it exceeds full line width
+                if (currentLine) resultLines.push(currentLine);
                 if (pdf.getTextWidth(word) > maxWidthPt) {
                     let remaining = word;
                     while (pdf.getTextWidth(remaining) > maxWidthPt) {
@@ -128,16 +129,12 @@ function wrapMonospaceText(text: string, maxWidthPt: number, pdf: jsPDF): string
                 }
             }
         }
-
-        if (currentLine) {
-            resultLines.push(currentLine);
-        }
+        if (currentLine) resultLines.push(currentLine);
     }
 
     return resultLines.length > 0 ? resultLines : [""];
 }
 
-// extracts plain text from a tiptap node content tree
 function extractNodeText(node: JSONContent): string {
     if (!node.content || !Array.isArray(node.content)) return "";
     return node.content
@@ -149,87 +146,109 @@ function extractNodeText(node: JSONContent): string {
         .join("");
 }
 
+function baseCharacterName(raw: string): string {
+    return raw
+        .trim()
+        .toUpperCase()
+        .replace(/\s*\(CONT['’]D\)\s*$/i, "")
+        .trim();
+}
+
 export function exportToPdf(
     doc: JSONContent,
     title = "Untitled Script",
     titlePage?: TitlePageData,
     options: PdfExportOptions = {}
 ): PdfExportResult {
-    const pdf = new jsPDF({
-        unit: "pt",
-        format: [PAGE_WIDTH_PT, PAGE_HEIGHT_PT]
-    });
+    const paperSize: PdfPaperSize = options.paperSize ?? "letter";
+    const { width: pageW, height: pageH } = pageDims(paperSize);
+    const usableBottomPt = pageH - BOTTOM_MARGIN_PT;
+    const rightEdgePt = pageW - RIGHT_MARGIN_PT;
+    const contentWidthPt = rightEdgePt - 1.5 * PTS_PER_INCH;
+    const enableDialogueBreaks = options.dialogueBreaks !== false;
 
-    // courier standard 12pt (10 cpi, 12pt line height)
-    pdf.setFont("courier", "normal");
-    pdf.setFontSize(12);
+    const pdf = new jsPDF({ unit: "pt", format: [pageW, pageH] });
+    const fontFamily = registerCourierPrime(pdf);
+
+    const setStyle = (style: "normal" | "bold" | "italic" = "normal", size = 12) => {
+        pdf.setFont(fontFamily, style);
+        pdf.setFontSize(size);
+    };
+
+    setStyle("normal", 12);
 
     const hasTitlePage = options.includeTitlePage !== false && !!(titlePage && (titlePage.title || titlePage.author));
+    const hasEpigraphPage = hasTitlePage && Boolean(titlePage?.epigraph?.trim());
     let currentY = TOP_MARGIN_PT;
-    let pageCount = 1;
     let isFirstScriptElement = true;
-
-    // render title page if provided
-    if (hasTitlePage && titlePage) {
-        const centerX = PAGE_WIDTH_PT / 2;
-        const leftIndentPt = ELEMENT_SPECS.action?.leftPt ?? DEFAULT_SPEC.leftPt;
-
-        // title (bold, uppercase, 16pt)
-        const displayTitle = (titlePage.title || title).trim().toUpperCase();
-        pdf.setFont("courier", "bold");
-        pdf.setFontSize(16);
-        const titleLines = pdf.splitTextToSize(displayTitle, 5.0 * PTS_PER_INCH);
-        let titleY = 280;
-        for (const line of titleLines) {
-            pdf.text(line, centerX, titleY, { align: "center" });
-            titleY += 18;
-        }
-
-        // byline stack
-        pdf.setFont("courier", "normal");
-        pdf.setFontSize(12);
-        pdf.text("written by", centerX, titleY + 24, { align: "center" });
-
-        const author = (titlePage.author || "Written by").trim();
-        pdf.text(author, centerX, titleY + 48, { align: "center" });
-
-        if (titlePage.basedOn?.trim()) {
-            pdf.text(`Based on: ${titlePage.basedOn.trim()}`, centerX, titleY + 84, { align: "center" });
-        }
-
-        // contact and draft info in bottom corners
-        let bottomY = 680;
-        if (titlePage.draftInfo?.trim()) {
-            pdf.text(titlePage.draftInfo.trim(), leftIndentPt, bottomY);
-            bottomY += 16;
-        }
-        if (titlePage.contact?.trim()) {
-            const contactLines = titlePage.contact.trim().split(/\r?\n/);
-            for (const line of contactLines) {
-                pdf.text(line, leftIndentPt, bottomY);
-                bottomY += 14;
-            }
-        }
-
-        // advance to script page 1
-        pdf.addPage([PAGE_WIDTH_PT, PAGE_HEIGHT_PT]);
-        pageCount++;
-        currentY = TOP_MARGIN_PT;
-    }
+    let activeCharacter = "";
 
     const newPage = () => {
-        pdf.addPage([PAGE_WIDTH_PT, PAGE_HEIGHT_PT]);
-        pageCount++;
+        pdf.addPage([pageW, pageH]);
         currentY = TOP_MARGIN_PT;
         isFirstScriptElement = true;
     };
+
+    if (hasTitlePage && titlePage) {
+        const centerX = pageW / 2;
+        const leftIndentPt = 1.5 * PTS_PER_INCH;
+
+        const displayTitle = (titlePage.title || title).trim().toUpperCase();
+        setStyle("bold", 16);
+        const titleLines = pdf.splitTextToSize(displayTitle, Math.min(5.0 * PTS_PER_INCH, contentWidthPt));
+        let titleY = pageH * 0.35;
+        for (const line of titleLines) {
+            pdf.text(line, centerX, titleY, { align: "center" });
+            titleY += 20;
+        }
+
+        setStyle("normal", 12);
+        pdf.text("Written by", centerX, titleY + 24, { align: "center" });
+        pdf.text((titlePage.author || "").trim(), centerX, titleY + 48, { align: "center" });
+
+        if (titlePage.basedOn?.trim()) {
+            const basedLines = pdf.splitTextToSize(titlePage.basedOn.trim(), Math.min(4.8 * PTS_PER_INCH, contentWidthPt));
+            let by = titleY + 84;
+            for (const bl of basedLines) {
+                pdf.text(bl, centerX, by, { align: "center" });
+                by += 14;
+            }
+        }
+
+        const bottomBaseY = pageH - 1.3 * PTS_PER_INCH;
+        if (titlePage.contact?.trim()) {
+            const contactLines = titlePage.contact.trim().split(/\r?\n/);
+            let cy = bottomBaseY - (contactLines.length - 1) * 14;
+            for (const line of contactLines) {
+                pdf.text(line, leftIndentPt, cy);
+                cy += 14;
+            }
+        }
+        if (titlePage.draftInfo?.trim()) {
+            const draft = titlePage.draftInfo.trim();
+            pdf.text(draft, rightEdgePt - pdf.getTextWidth(draft), bottomBaseY);
+        }
+
+        if (hasEpigraphPage && titlePage.epigraph?.trim()) {
+            newPage();
+            setStyle("italic", 12);
+            const epLines = wrapMonospaceText(titlePage.epigraph.trim(), contentWidthPt - 36, pdf);
+            let ey = (pageH - epLines.length * 16) / 2;
+            for (const el of epLines) {
+                pdf.text(el, centerX, ey, { align: "center" });
+                ey += 16;
+            }
+            setStyle("normal", 12);
+        }
+
+        newPage();
+    }
 
     const docNodes = doc.content ?? [];
 
     for (let i = 0; i < docNodes.length; i++) {
         const node = docNodes[i];
         if (!node) continue;
-
         const type = node.type || "action";
 
         if (type === "pageBreak") {
@@ -237,26 +256,23 @@ export function exportToPdf(
             continue;
         }
 
-        // storyboard image embed
         if (type === "scriptImage") {
             const src = (node.attrs?.src as string) || "";
             const caption = (node.attrs?.caption as string) || "";
-
-            const imgWidthPt = Math.min(4.5 * PTS_PER_INCH, 324);
+            const imgWidthPt = Math.min(4.5 * PTS_PER_INCH, contentWidthPt);
             const imgHeightPt = 180;
             const requiredHeight = imgHeightPt + (caption ? 24 : 12);
 
-            if (currentY + requiredHeight > USABLE_BOTTOM_PT && !isFirstScriptElement) {
+            if (currentY + requiredHeight > usableBottomPt && !isFirstScriptElement) {
                 newPage();
             }
 
-            const imgX = (PAGE_WIDTH_PT - imgWidthPt) / 2;
+            const imgX = 1.5 * PTS_PER_INCH + (contentWidthPt - imgWidthPt) / 2;
             if (src && (src.startsWith("data:image/") || src.startsWith("http"))) {
                 try {
                     const format = src.includes("png") ? "PNG" : "JPEG";
                     pdf.addImage(src, format, imgX, currentY, imgWidthPt, imgHeightPt);
                 } catch {
-                    // draw placeholder frame if raw image decode fails
                     pdf.setDrawColor(180, 180, 180);
                     pdf.rect(imgX, currentY, imgWidthPt, imgHeightPt);
                 }
@@ -266,80 +282,87 @@ export function exportToPdf(
             }
 
             currentY += imgHeightPt + 12;
-
             if (caption) {
-                pdf.setFont("courier", "italic");
-                pdf.setFontSize(10);
-                pdf.text(caption, PAGE_WIDTH_PT / 2, currentY, { align: "center" });
-                pdf.setFont("courier", "normal");
-                pdf.setFontSize(12);
+                setStyle("italic", 10);
+                pdf.text(caption, 1.5 * PTS_PER_INCH + contentWidthPt / 2, currentY, { align: "center" });
+                setStyle("normal", 12);
                 currentY += 14;
             }
-
             isFirstScriptElement = false;
             continue;
         }
 
         const spec: ElementSpec = ELEMENT_SPECS[type] ?? DEFAULT_SPEC;
+        const maxWidthPt = type === "action" || type === "sceneHeading" || type === "shot" ? contentWidthPt : spec.maxWidthPt;
         let text = extractNodeText(node);
-        if (spec.uppercase) {
-            text = text.toUpperCase();
+        if (spec.uppercase) text = text.toUpperCase();
+
+        if (!text.trim() && type !== "sceneHeading") continue;
+
+        if (type === "character") {
+            activeCharacter = baseCharacterName(text);
+        } else if (type !== "parenthetical" && type !== "dialogue") {
+            activeCharacter = "";
         }
 
-        // skip empty blocks that carry no structural spacing
-        if (!text.trim() && type !== "sceneHeading") {
-            continue;
-        }
+        setStyle(spec.bold ? "bold" : "normal", 12);
 
-        // set font attributes
-        if (spec.bold) {
-            pdf.setFont("courier", "bold");
-        } else {
-            pdf.setFont("courier", "normal");
-        }
-        pdf.setFontSize(12);
-
-        const lines = wrapMonospaceText(text, spec.maxWidthPt, pdf);
-        const blockHeightPt = lines.length * LINE_HEIGHT_PT;
-
-        // space before element unless top of page
+        const lines = wrapMonospaceText(text, maxWidthPt, pdf);
         const spaceBeforePt = isFirstScriptElement ? 0 : spec.spaceBeforeLines * LINE_HEIGHT_PT;
 
-        // orphan prevention:
-        // scene headings need at least heading + 2 lines of scene action/character
-        // characters need at least character + 2 lines of dialogue
-        const orphanReserveLines = type === "sceneHeading" ? 3 : type === "character" ? 3 : 1;
-        const requiredSpace = blockHeightPt + spaceBeforePt + (orphanReserveLines - 1) * LINE_HEIGHT_PT;
+        // widow/orphan protection: keep scene headings with >=2 lines below,
+        // and character cues glued to parenthetical + first dialogue line
+        let orphanReservePt = LINE_HEIGHT_PT;
+        if (type === "sceneHeading") orphanReservePt = 4 * LINE_HEIGHT_PT;
+        else if (type === "character") orphanReservePt = 3 * LINE_HEIGHT_PT;
+        else if (type === "parenthetical") orphanReservePt = 2 * LINE_HEIGHT_PT;
+        else if (type === "dialogue" && lines.length >= 2) orphanReservePt = 2 * LINE_HEIGHT_PT;
 
-        if (currentY + requiredSpace > USABLE_BOTTOM_PT && !isFirstScriptElement) {
+        if (
+            currentY +
+                spaceBeforePt +
+                Math.max(orphanReservePt, type === "action" && lines.length <= 2 ? lines.length * LINE_HEIGHT_PT : 0) >
+                usableBottomPt &&
+            !isFirstScriptElement
+        ) {
             newPage();
         } else {
             currentY += spaceBeforePt;
         }
 
-        // render scene numbers on scene headings if enabled
         if (type === "sceneHeading" && options.includeSceneNumbers && node.attrs?.sceneNumber) {
             const sceneNum = String(node.attrs.sceneNumber);
-            pdf.setFont("courier", "bold");
+            setStyle("bold", 12);
             pdf.text(sceneNum, 1.0 * PTS_PER_INCH, currentY + LINE_HEIGHT_PT);
-            pdf.text(sceneNum, 7.5 * PTS_PER_INCH - pdf.getTextWidth(sceneNum), currentY + LINE_HEIGHT_PT);
+            pdf.text(sceneNum, rightEdgePt - pdf.getTextWidth(sceneNum), currentY + LINE_HEIGHT_PT);
         }
 
-        // render lines
-        for (const line of lines) {
-            if (currentY + LINE_HEIGHT_PT > USABLE_BOTTOM_PT) {
-                newPage();
-                if (spec.bold) pdf.setFont("courier", "bold");
-                else pdf.setFont("courier", "normal");
+        for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+            const line = lines[lineIdx]!;
+            const isLastLine = lineIdx === lines.length - 1;
+
+            // reserve bottom slot for (MORE) when splitting dialogue mid-block
+            const needsSplitCheck = enableDialogueBreaks && type === "dialogue" && !isLastLine;
+            const bottomLimit = needsSplitCheck ? usableBottomPt - LINE_HEIGHT_PT : usableBottomPt;
+
+            if (currentY + LINE_HEIGHT_PT > bottomLimit) {
+                if (enableDialogueBreaks && type === "dialogue" && activeCharacter) {
+                    setStyle("normal", 12);
+                    pdf.text("(MORE)", 3.5 * PTS_PER_INCH, currentY + LINE_HEIGHT_PT);
+                    newPage();
+                    const contd = `${activeCharacter} (CONT'D)`;
+                    pdf.text(contd, ELEMENT_SPECS.character!.leftPt, currentY + LINE_HEIGHT_PT);
+                    currentY += LINE_HEIGHT_PT;
+                } else {
+                    newPage();
+                }
+                setStyle(spec.bold ? "bold" : "normal", 12);
             }
 
             const yBaseline = currentY + LINE_HEIGHT_PT;
 
             if (type === "transition") {
-                // right-align transitions flush to 7.5in right margin
-                const rightX = 7.5 * PTS_PER_INCH;
-                const textWidth = pdf.getTextWidth(line);
-                pdf.text(line, rightX - textWidth, yBaseline);
+                pdf.text(line, rightEdgePt - pdf.getTextWidth(line), yBaseline);
             } else {
                 pdf.text(line, spec.leftPt, yBaseline);
             }
@@ -350,25 +373,18 @@ export function exportToPdf(
         isFirstScriptElement = false;
     }
 
-    // second pass: stamp page numbers in header (script page 2 onwards)
-    // industry standard: page 1 of script never carries a page number
     const totalSheets = pdf.getNumberOfPages();
-    const titleSheets = hasTitlePage ? 1 : 0;
+    const frontSheets = (hasTitlePage ? 1 : 0) + (hasEpigraphPage ? 1 : 0);
 
     for (let sheet = 1; sheet <= totalSheets; sheet++) {
-        if (sheet <= titleSheets) continue; // title page is never numbered
-
-        const scriptPageNumber = sheet - titleSheets;
-        if (scriptPageNumber <= 1) continue; // script page 1 is never numbered
+        if (sheet <= frontSheets) continue;
+        const scriptPageNumber = sheet - frontSheets;
+        if (scriptPageNumber <= 1) continue;
 
         pdf.setPage(sheet);
-        pdf.setFont("courier", "normal");
-        pdf.setFontSize(12);
-
-        // header top-right at 7.5in (540pt), 0.5in (36pt) from top edge
+        setStyle("normal", 12);
         const pageLabel = `${scriptPageNumber}.`;
-        const textWidth = pdf.getTextWidth(pageLabel);
-        pdf.text(pageLabel, 7.5 * PTS_PER_INCH - textWidth, 0.5 * PTS_PER_INCH);
+        pdf.text(pageLabel, rightEdgePt - pdf.getTextWidth(pageLabel), 0.5 * PTS_PER_INCH);
     }
 
     const outputBuffer = pdf.output("arraybuffer");
@@ -378,7 +394,7 @@ export function exportToPdf(
     return {
         bytes,
         blob,
-        totalPages: totalSheets - titleSheets,
+        totalPages: Math.max(1, totalSheets - frontSheets),
         save: (filename: string) => {
             const safeName = filename.toLowerCase().replace(/[^a-z0-9]+/g, "-");
             pdf.save(`${safeName}.pdf`);
@@ -394,4 +410,14 @@ export function downloadPdf(doc: JSONContent, title: string, titlePage?: TitlePa
     a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.pdf`;
     a.click();
     URL.revokeObjectURL(url);
+}
+
+export async function downloadPdfWithFonts(
+    doc: JSONContent,
+    title: string,
+    titlePage?: TitlePageData,
+    options?: PdfExportOptions
+): Promise<void> {
+    await preloadCourierPrime();
+    downloadPdf(doc, title, titlePage, options);
 }

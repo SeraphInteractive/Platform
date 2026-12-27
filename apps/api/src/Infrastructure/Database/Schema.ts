@@ -518,6 +518,7 @@ export const screenplays = pgTable(
             .notNull()
             .default(sql`'{}'::jsonb`),
         titlePage: jsonb("title_page"),
+        beatBoard: jsonb("beat_board"),
         shelfId: uuid("shelf_id").references(() => screenplayShelves.id, { onDelete: "set null" }),
         category: varchar("category", { length: 100 }),
         wordCount: integer("word_count").notNull().default(0),

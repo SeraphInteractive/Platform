@@ -53,8 +53,8 @@ import {
     moveScriptBefore,
     moveScriptAfter
 } from "@/lib/ScriptStorage";
-import { exportToFdx } from "@/editor/format/fdx";
-import { exportToFountain } from "@/editor/format/fountain";
+import { exportToFdx, parseFdx } from "@/editor/format/fdx";
+import { exportToFountain, parseFountain } from "@/editor/format/fountain";
 import type { ScriptDocument, Shelf } from "@/types/script";
 
 const DEFAULT_SCRIPT_CONTENT = {
@@ -257,6 +257,28 @@ export function ScriptDashboard() {
         }
     };
 
+    const handleDashboardFileDrop = async (e: React.DragEvent) => {
+        if (!isAdmin) return;
+        const file = e.dataTransfer.files?.[0];
+        if (!file || !/\.(fountain|fdx|txt)$/i.test(file.name)) return;
+        e.preventDefault();
+        const raw = await file.text();
+        if (!raw) return;
+        const isFdx = file.name.toLowerCase().endsWith(".fdx");
+        const content = isFdx ? parseFdx(raw) : parseFountain(raw);
+        const title = file.name.replace(/\.(fountain|fdx|txt)$/i, "") || "Imported Script";
+        try {
+            const created = await ScriptApiClient.createScript({ title, content });
+            announce(`Imported ${title}`);
+            handleOpenScript(created.id);
+        } catch {
+            const created = createNewScript(title, null);
+            updateScript(created.id, { content });
+            announce(`Imported ${title}`);
+            handleOpenScript(created.id);
+        }
+    };
+
     const openCreateForShelf = (shelfId: string) => {
         if (!isAdmin) return;
         setTargetShelfIdForCreate(shelfId);
@@ -370,9 +392,10 @@ export function ScriptDashboard() {
         announce(`Shelf "${shelf.name}" deleted`);
     };
 
-    const handleExportScriptFdx = (script: ScriptDocument) => {
-        const content = script.content || DEFAULT_SCRIPT_CONTENT;
-        const xml = exportToFdx(content, script.title, script.author);
+    const handleExportScriptFdx = async (script: ScriptDocument) => {
+        const full = script.content ? null : await ScriptApiClient.getScript(script.id).catch(() => null);
+        const content = full?.content || script.content || DEFAULT_SCRIPT_CONTENT;
+        const xml = exportToFdx(content, script.title, script.author || user?.username || "");
         const blob = new Blob([xml], { type: "application/xml" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -383,9 +406,10 @@ export function ScriptDashboard() {
         setMenuOpenId(null);
     };
 
-    const handleExportScriptFountain = (script: ScriptDocument) => {
-        const content = script.content || DEFAULT_SCRIPT_CONTENT;
-        const text = exportToFountain(content, script.title, script.author);
+    const handleExportScriptFountain = async (script: ScriptDocument) => {
+        const full = script.content ? null : await ScriptApiClient.getScript(script.id).catch(() => null);
+        const content = full?.content || script.content || DEFAULT_SCRIPT_CONTENT;
+        const text = exportToFountain(content, script.title, script.author || user?.username || "");
         const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -680,10 +704,10 @@ export function ScriptDashboard() {
                 </>
             )}
             <div role="separator" className="border-t border-[#33353a] my-1" />
-            <DashboardMenuItem icon={Download} onSelect={() => handleExportScriptFdx(script)}>
+            <DashboardMenuItem icon={Download} onSelect={() => void handleExportScriptFdx(script)}>
                 Export (.fdx)
             </DashboardMenuItem>
-            <DashboardMenuItem icon={Download} onSelect={() => handleExportScriptFountain(script)}>
+            <DashboardMenuItem icon={Download} onSelect={() => void handleExportScriptFountain(script)}>
                 Export (.fountain)
             </DashboardMenuItem>
             {isAdmin && (
@@ -716,7 +740,7 @@ export function ScriptDashboard() {
                 <li
                     key={script.id}
                     {...dragProps}
-                    className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-lg transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative ${focusRing} ${
+                    className={`wd-card group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-lg transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative ${focusRing} ${
                         isAdmin ? "cursor-grab active:cursor-grabbing" : ""
                     } ${
                         isDragging
@@ -785,9 +809,15 @@ export function ScriptDashboard() {
     };
 
     return (
-        <div className="script-dashboard flex flex-col h-screen bg-[#1a1c1f] text-zinc-200 select-none overflow-hidden font-sans text-sm">
+        <div
+            onDragOver={(e) => {
+                if (isAdmin && e.dataTransfer.types.includes("Files")) e.preventDefault();
+            }}
+            onDrop={(e) => void handleDashboardFileDrop(e)}
+            className="script-dashboard flex flex-col h-dvh bg-[#1a1c1f] text-zinc-200 select-none overflow-hidden font-sans text-sm"
+        >
             {/* Top Application Header */}
-            <header className="h-[48px] px-4 bg-[#16171a] border-b border-[#33353a] flex items-center justify-between text-sm text-zinc-300 shrink-0 z-30">
+            <header className="min-h-[48px] pt-[env(safe-area-inset-top)] px-4 bg-[#16171a] border-b border-[#33353a] flex items-center justify-between text-sm text-zinc-300 shrink-0 z-30">
                 <div className="flex items-center gap-3.5">
                     <div className="flex items-center text-zinc-400">
                         <button
@@ -851,20 +881,28 @@ export function ScriptDashboard() {
                         }`}
                         title={isAdmin ? "Create Screenplay" : "Creating screenplays requires an administrator role."}
                     >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Create Screenplay</span>
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span className="sm:hidden">New</span>
+                        <span className="hidden sm:inline">Create Screenplay</span>
                     </button>
                 </div>
             </header>
 
             {/* Main Layout: Left Sidebar + Center Stage */}
-            <div className="flex flex-1 overflow-hidden">
-                {/* Minimalist Left Navigation */}
+            <div className="flex flex-1 min-h-0 overflow-hidden relative">
+                {isSidebarOpen && (
+                    <div
+                        aria-hidden="true"
+                        onClick={() => setIsSidebarOpen(false)}
+                        className="md:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-xs"
+                    />
+                )}
+                {/* Left Navigation (drawer on mobile, docked on md+) */}
                 {isSidebarOpen && (
                     <aside
                         id="dashboard-sidebar"
                         aria-label="Library"
-                        className="w-60 bg-[#16171a] border-r border-[#33353a] flex flex-col justify-between shrink-0 p-3"
+                        className="wd-drawer-left fixed inset-y-0 left-0 z-40 w-[min(17rem,84vw)] md:static md:w-60 bg-[#16171a] border-r border-[#33353a] flex flex-col justify-between shrink-0 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] overflow-y-auto shadow-2xl md:shadow-none"
                     >
                         <div className="space-y-3">
                             {/* User Profile - seamless, unboxed */}
@@ -1225,8 +1263,7 @@ export function ScriptDashboard() {
                                 aria-label="Search scripts"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search scripts..."
-                                className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec]"
+                                className="w-full bg-transparent text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec]"
                             />
                             {searchQuery && (
                                 <button
@@ -1293,7 +1330,7 @@ export function ScriptDashboard() {
                                                         draggable={isAdmin}
                                                         onDragStart={(e) => handleDragStart(e, script.id)}
                                                         onDragEnd={handleDragEnd}
-                                                        className={`group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-xl transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative shadow-xs has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#4c8aec] ${
+                                                        className={`wd-card group p-4 bg-[#212326] hover:bg-[#27292c] border rounded-xl transition-all select-none cursor-pointer flex flex-col justify-between h-36 relative shadow-xs has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-[#4c8aec] ${
                                                             isAdmin ? "cursor-grab active:cursor-grabbing" : ""
                                                         } ${
                                                             isDragging
@@ -1581,9 +1618,8 @@ export function ScriptDashboard() {
                             type="text"
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
-                            placeholder="e.g. Project Stairway - Episode 2"
                             autoFocus
-                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
                         />
                     </div>
 
@@ -1657,9 +1693,8 @@ export function ScriptDashboard() {
                             type="text"
                             value={newShelfName}
                             onChange={(e) => setNewShelfName(e.target.value)}
-                            placeholder="e.g. Season 1, Feature Drafts"
                             autoFocus
-                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
+                            className="w-full px-3.5 py-2.5 bg-[#27292c] border border-[#33353a] rounded-lg text-sm text-zinc-100 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-[#4c8aec]"
                         />
                     </div>
 
@@ -1875,6 +1910,7 @@ export function ScriptDashboard() {
                 onClose={() => setIsInviteModalOpen(false)}
                 availableScripts={scripts.map((s) => ({ id: s.id, title: s.title }))}
             />
+            {confirmDialog}
         </div>
     );
 }
