@@ -1351,14 +1351,14 @@ function ScreenplayEditorContent() {
                 } catch {}
             }
 
-            const writerName = user?.globalName || user?.username || "Studio";
+            // keep local offline fallback snapshots free of user profile metadata
             const snapshot: VersionSnapshot = {
                 id: `milestone-${Date.now()}`,
                 name,
                 timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
                 isoDate: new Date().toISOString(),
-                author: writerName,
-                avatarUrl: user?.avatarUrl || null,
+                author: "Local",
+                avatarUrl: null,
                 wordCount: wordCount,
                 sceneCount: scenes.length,
                 content: currentJson
@@ -1372,7 +1372,7 @@ function ScreenplayEditorContent() {
                 return updated;
             });
         },
-        [editor, wordCount, scenes.length, isReadOnly, user]
+        [editor, wordCount, scenes.length, isReadOnly]
     );
 
     // restore canvas to selected historical version
@@ -1403,14 +1403,14 @@ function ScreenplayEditorContent() {
             }
 
             const currentJson = editor.getJSON();
-            const writerName = user?.globalName || user?.username || "Studio";
+            // keep local offline fallback backups free of user profile metadata
             const backup: VersionSnapshot = {
                 id: `auto-backup-${Date.now()}`,
                 name: `Pre-restore Backup (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`,
                 timestamp: "Just now",
                 isoDate: new Date().toISOString(),
-                author: writerName,
-                avatarUrl: user?.avatarUrl || null,
+                author: "Local",
+                avatarUrl: null,
                 wordCount: wordCount,
                 sceneCount: scenes.length,
                 content: currentJson
@@ -1429,7 +1429,7 @@ function ScreenplayEditorContent() {
                 return updated;
             });
         },
-        [editor, wordCount, scenes.length, isReadOnly, analyzeScript, user]
+        [editor, wordCount, scenes.length, isReadOnly, analyzeScript]
     );
 
     const handlePreviewVersion = useCallback(

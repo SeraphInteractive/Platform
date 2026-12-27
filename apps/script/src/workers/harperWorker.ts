@@ -18,6 +18,11 @@ export interface SerializedLint {
     suggestions: SerializedSuggestion[];
 }
 
+export interface SerializedLintBatchItem {
+    key: string;
+    lints: SerializedLint[];
+}
+
 type WorkerRequest =
     | { id: number; type: "init"; wasmUrl: string; dialect: WorkerDialectName; words: string[]; ignoredJson: string | null }
     | { id: number; type: "setDialect"; dialect: WorkerDialectName }
@@ -121,11 +126,12 @@ async function handleRequest(req: WorkerRequest): Promise<unknown> {
     }
 
     if (req.type === "lintBatch") {
-        const results: Record<string, SerializedLint[]> = {};
+        // return pairs instead of indexing a plain object by block.key to avoid prototype/property injection
+        const items: SerializedLintBatchItem[] = [];
         for (const block of req.blocks) {
             const text = block.text;
             if (!text.trim()) {
-                results[block.key] = [];
+                items.push({ key: block.key, lints: [] });
                 continue;
             }
             const lints = await active.lint(text, { language: "plaintext" });
@@ -168,24 +174,33 @@ async function handleRequest(req: WorkerRequest): Promise<unknown> {
                 span.free();
                 lint.free();
             }
-            results[block.key] = serialized;
+            items.push({ key: block.key, lints: serialized });
         }
-        return { results };
+        return { items };
     }
 
     return null;
 }
 
-self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-    const req = event.data;
-    try {
-        const data = await handleRequest(req);
-        self.postMessage({ id: req.id, ok: true, data });
-    } catch (err) {
-        self.postMessage({
-            id: req.id,
-            ok: false,
-            error: err instanceof Error ? err.message : String(err)
-        });
-    }
-};
+if (typeof self !== "undefined") {
+    self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+        // dedicated workers receive "" from their owning document, so reject any mismatching non-empty origin
+        if (event.origin !== "" && event.origin !== self.location.origin) {
+            return;
+        }
+        const req = event.data;
+        if (!req || typeof req !== "object") {
+            return;
+        }
+        try {
+            const data = await handleRequest(req);
+            self.postMessage({ id: req.id, ok: true, data });
+        } catch (err) {
+            self.postMessage({
+                id: req.id,
+                ok: false,
+                error: err instanceof Error ? err.message : String(err)
+            });
+        }
+    };
+}

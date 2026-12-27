@@ -374,12 +374,12 @@ export class HarperClient {
         }
 
         if (misses.length > 0) {
-            const res = await this.rpc<{ results: Record<string, SerializedLint[]> }>({
+            const res = await this.rpc<{ items: Array<{ key: string; lints: SerializedLint[] }> }>({
                 type: "lintBatch",
                 blocks: misses
             });
-            for (const [k, lints] of Object.entries(res.results)) {
-                this.cache.set(k, lints);
+            for (const item of res.items) {
+                this.cache.set(item.key, item.lints);
             }
         }
 

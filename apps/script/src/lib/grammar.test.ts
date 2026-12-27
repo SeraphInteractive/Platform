@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Action, SceneHeading, Character, Dialogue, Parenthetical, Shot, Transition } from "@/editor/nodes";
@@ -150,5 +150,78 @@ describe("Harper grammar helpers", () => {
         expect(applyAllGrammarFixes(editor, issues)).toBe(2);
         expect(editor.state.doc.textContent).toBe("The quick brown fox.");
         editor.destroy();
+    });
+});
+
+describe("Harper worker message safety", () => {
+    const originalSelf = globalThis.self;
+
+    afterEach(() => {
+        vi.resetModules();
+        vi.doUnmock("harper.js");
+        if (originalSelf === undefined) {
+            Reflect.deleteProperty(globalThis, "self");
+        } else {
+            Object.defineProperty(globalThis, "self", { value: originalSelf, configurable: true });
+        }
+    });
+
+    it("rejects untrusted message origins and returns lintBatch items as an array", async () => {
+        const posted: unknown[] = [];
+        const mockSelf: Record<string, unknown> = {
+            location: { origin: "https://app.projectstairway.net" },
+            postMessage: (msg: unknown) => {
+                posted.push(msg);
+            },
+            onmessage: null
+        };
+        Object.defineProperty(globalThis, "self", { value: mockSelf, configurable: true });
+
+        vi.doMock("harper.js", () => ({
+            Dialect: { American: 0, British: 1, Canadian: 2, Australian: 3 },
+            SuggestionKind: { Replace: 0, Remove: 1, InsertAfter: 2 },
+            createBinaryModuleFromUrl: () => ({}),
+            LocalLinter: class {
+                async setup() {}
+                async importWords() {}
+                async importIgnoredLints() {}
+                async lint() {
+                    return [];
+                }
+            }
+        }));
+
+        await import("@/workers/harperWorker");
+        const handler = mockSelf.onmessage as (event: { origin: string; data: unknown }) => Promise<void>;
+
+        // untrusted cross-origin event is dropped before initialization runs
+        await handler({ origin: "https://evil.example", data: { id: 1, type: "lintBatch", blocks: [] } });
+        expect(posted).toHaveLength(0);
+
+        // dedicated worker messages use "" origin on browser worker channels
+        await handler({
+            origin: "",
+            data: {
+                id: 2,
+                type: "init",
+                wasmUrl: "https://app.projectstairway.net/studio/script/wasm/harper.wasm",
+                dialect: "american",
+                words: [],
+                ignoredJson: null
+            }
+        });
+        await handler({
+            origin: "https://app.projectstairway.net",
+            data: {
+                id: 3,
+                type: "lintBatch",
+                blocks: [{ key: "__proto__", text: "   " }]
+            }
+        });
+
+        expect(posted).toEqual([
+            { id: 2, ok: true, data: { ok: true } },
+            { id: 3, ok: true, data: { items: [{ key: "__proto__", lints: [] }] } }
+        ]);
     });
 });
