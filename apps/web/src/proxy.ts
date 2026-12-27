@@ -4,13 +4,13 @@ import { env, isSecureDeployment } from "@/Server/Environment";
 const turnstileOrigin = "https://challenges.cloudflare.com";
 const youtubeOrigins = "https://www.youtube.com https://www.youtube-nocookie.com";
 
-function contentSecurityPolicy(nonce: string): string {
+function contentSecurityPolicy(nonce: string, allowWasm = false): string {
     const { NODE_ENV, STORAGE_ORIGINS } = env();
     const isDevelopment = NODE_ENV === "development";
     const storage = STORAGE_ORIGINS.join(" ");
     const directives = [
         "default-src 'self'",
-        `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${turnstileOrigin}${isDevelopment ? " 'unsafe-eval'" : ""}`,
+        `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${turnstileOrigin}${isDevelopment ? " 'unsafe-eval'" : ""}${allowWasm ? " 'wasm-unsafe-eval'" : ""}`,
         "style-src 'self' 'unsafe-inline'",
         `img-src 'self' data: blob: https://cdn.discordapp.com ${storage}`,
         `media-src 'self' blob: ${storage}`,
@@ -32,7 +32,8 @@ function contentSecurityPolicy(nonce: string): string {
 
 export function proxy(request: NextRequest): NextResponse {
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-    const policy = contentSecurityPolicy(nonce);
+    const allowWasm = request.nextUrl.pathname.startsWith("/studio/script");
+    const policy = contentSecurityPolicy(nonce, allowWasm);
 
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-nonce", nonce);

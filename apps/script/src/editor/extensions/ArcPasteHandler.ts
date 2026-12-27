@@ -169,10 +169,10 @@ export function parseScreenplayPlainText(text: string): JSONContent[] | null {
         // 1. standard INT./EXT. with or without scene numbers
         // 2. uppercase lines ending with time of day ( - DAY, - NIGHT, etc.)
         // 3. lines wrapped with scene numbers e.g. "5 PLATFORM DASHBOARD - SNEAK PEEK 5"
-        const timeOfDayPattern = /\s+-\s+(DAY|NIGHT|DUSK|DAWN|MORNING|EVENING|CONTINUOUS|LATER|MOMENTS LATER)/i;
-        const sceneNumLeading = trimmed.match(/^(\d+[A-Z]?)[.\s]+(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.)\s*(.*)/i);
+        const timeOfDayPattern = /\s+-\s+(DAY|NIGHT|DUSK|DAWN|MORNING|EVENING|CONTINUOUS|LATER|MOMENTS LATER)$/i;
+        const sceneNumLeading = trimmed.match(/^(\d+[A-Z]?)[.\s]+(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.)\s*(.*?)(?:\s+\1)?$/i);
         const sceneNumTrailing = trimmed.match(/^(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.)\s*(.*?)\s+(\d+[A-Z]?)$/i);
-        const standardScene = /^(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.|\.[A-Z0-9])/i.test(trimmed);
+        const standardScene = /^(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.)\s+/i.test(trimmed) || /^\.[A-Z0-9][A-Z0-9\s\-/.']*$/.test(trimmed);
         const wrappedSceneNum = trimmed.match(/^(\d+[A-Z]?)\s+([A-Z0-9\s\-/.',]+?)(?:\s+(\d+[A-Z]?))?$/);
 
         if (sceneNumLeading) {
@@ -221,18 +221,18 @@ export function parseScreenplayPlainText(text: string): JSONContent[] | null {
             continue;
         }
 
-        // transition detection
-        if (/^>.*|<$/i.test(trimmed) || (/^[A-Z\s]+TO:$/.test(trimmed) && trimmed.length < 35)) {
+        // transition detection (strict right-aligned cues or Fountain "> TRANSITION")
+        if (/^>[^<]+$/.test(trimmed) || (/^[A-Z\s]+TO:$/.test(trimmed) && trimmed.length < 35)) {
             nodes.push({
                 type: "transition",
-                content: [{ type: "text", text: trimmed.replace(/^>|\s*<$/g, "").toUpperCase() }]
+                content: [{ type: "text", text: trimmed.replace(/^>\s*/g, "").toUpperCase() }]
             });
             isPrevCharOrParen = false;
             continue;
         }
 
-        // parenthetical detection
-        if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
+        // parenthetical detection only when inside a character/dialogue block
+        if (isPrevCharOrParen && trimmed.startsWith("(") && trimmed.endsWith(")")) {
             nodes.push({
                 type: "parenthetical",
                 content: [{ type: "text", text: trimmed }]
@@ -312,16 +312,30 @@ export const ArcPasteHandler = Extension.create<ArcPasteOptions>({
                             parsedNodes = parseArcStudioHtml(html);
                         }
 
-                        // fallback to screenplay plaintext parsing
+                        // fallback to screenplay plaintext parsing only when clipboard actually looks like a script
                         if (!parsedNodes && text) {
-                            // only trigger custom screenplay parsing if there are multiple lines or clear cues
-                            const hasScreenplayCues =
-                                /(INT\.|EXT\.|I\/E\.)/i.test(text) ||
-                                /\([A-Z\s]+\)/.test(text) ||
-                                /\bTO:\b/.test(text) ||
-                                text.split("\n").length >= 2;
+                            const lines = text.split(/\r?\n/);
+                            const hasSceneHeading = lines.some((l) =>
+                                /^\s*(\d+[A-Z]?[.\s]+)?(INT\.|EXT\.|INT\.\/EXT\.|I\/E\.)\s+/i.test(l)
+                            );
+                            const hasExt = /\((V\.O\.|O\.S\.|CONT'D|O\.C\.)\)/.test(text);
+                            const hasTransition = lines.some((l) => /^\s*[A-Z\s]+TO:\s*$/.test(l));
+                            const hasCueAndDialogue =
+                                lines.length >= 2 &&
+                                lines.some((l, i) => {
+                                    const t = l.trim();
+                                    const nxt = (lines[i + 1] || "").trim();
+                                    return (
+                                        t.length > 0 &&
+                                        t.length < 35 &&
+                                        t === t.toUpperCase() &&
+                                        /[A-Z]/.test(t) &&
+                                        !/[.!?:]$/.test(t) &&
+                                        nxt.length > 0
+                                    );
+                                });
 
-                            if (hasScreenplayCues) {
+                            if (hasSceneHeading || hasExt || hasTransition || hasCueAndDialogue) {
                                 parsedNodes = parseScreenplayPlainText(text);
                             }
                         }
@@ -345,7 +359,7 @@ export const ArcPasteHandler = Extension.create<ArcPasteOptions>({
                             if (pmNodes.length > 0) {
                                 let tr = state.tr;
                                 tr = tr.replaceWith(selection.from, selection.to, pmNodes);
-                                view.dispatch(tr);
+                                view.dispatch(tr.scrollIntoView());
                                 return true;
                             }
                         }

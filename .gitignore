@@ -14,5 +14,6 @@ npm-debug.log*
 .data/
 next-env.d.ts
 apps/script/data/
+apps/script/public/wasm/
 SECURITY_AUDIT_REPORT.md
 *AUDIT*.md

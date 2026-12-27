@@ -79,4 +79,33 @@ describe("Screenplay PDF Exporter", () => {
         const result = exportToPdf(multiPageDoc, "Multi-page Test");
         expect(result.totalPages).toBe(2);
     });
+
+    it("adds an unnumbered epigraph page between title page and page 1", () => {
+        const result = exportToPdf(
+            sampleDoc,
+            "Amorphous Passe",
+            { title: "AMORPHOUS PASSE", author: "Lemniscate55", epigraph: "THE AGE OF WONDER IS OVER..." },
+            { includeTitlePage: true, paperSize: "letter" }
+        );
+        expect(result.totalPages).toBe(1);
+        const text = new TextDecoder().decode(result.bytes);
+        expect(text).toContain("THE AGE OF WONDER IS OVER...");
+    });
+
+    it("splits long dialogue across pages with MORE and CONT'D", () => {
+        const longText = Array.from({ length: 120 }, () => "Testing dialogue split flow cleanly across pages.").join(" ");
+        const longDoc: JSONContent = {
+            type: "doc",
+            content: [
+                { type: "sceneHeading", content: [{ type: "text", text: "INT. BUNKER - NIGHT" }] },
+                { type: "character", content: [{ type: "text", text: "STEVE" }] },
+                { type: "dialogue", content: [{ type: "text", text: longText }] }
+            ]
+        };
+        const result = exportToPdf(longDoc, "Split Test");
+        expect(result.totalPages).toBeGreaterThan(1);
+        const raw = new TextDecoder("latin1").decode(result.bytes);
+        expect(raw).toContain("MORE");
+        expect(raw).toContain("STEVE \\(CONT'D\\)");
+    });
 });

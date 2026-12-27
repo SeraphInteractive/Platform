@@ -84,7 +84,7 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                     onClose();
                 }
             }}
-            className="no-print fixed inset-y-0 right-0 z-40 w-full max-w-80 md:static md:z-20 md:w-80 bg-[#12141a] border-l border-[#262933] flex flex-col h-full md:h-[calc(100vh-46px)] shrink-0 select-none"
+            className="wd-drawer-right no-print fixed inset-y-0 right-0 z-40 w-full max-w-80 md:static md:z-20 md:w-80 bg-[#16171a] border-l border-[#33353a] flex flex-col h-full md:h-[calc(100vh-46px)] shrink-0 select-none"
         >
             {/* Header */}
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-[#262933] bg-[#0e1015]">
@@ -138,10 +138,9 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                         <input
                             type="search"
                             aria-label="Search stashed cuts"
-                            placeholder="Search stashed cuts..."
                             value={filterQuery}
                             onChange={(e) => setFilterQuery(e.target.value)}
-                            className="w-full bg-[#0e1015] border border-[#262933] rounded px-2 py-1 pl-6 text-[11px] text-slate-200 placeholder-slate-400 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500 font-mono"
+                            className="w-full bg-[#0e1015] border border-[#262933] rounded px-2 py-1 pl-6 text-[11px] text-slate-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500 font-mono"
                         />
                     </div>
                     <button
@@ -165,14 +164,13 @@ export function ScriptStash({ items, isOpen, onClose, isPinned, onTogglePin, onR
                         onSubmit={handleCreateNote}
                         className="p-2 bg-[#0e1015] border border-[#262933] rounded space-y-2"
                     >
-                        <label htmlFor={`${baseId}-note-title`} className="sr-only">
-                            Note title
+                        <label htmlFor={`${baseId}-note-title`} className="block text-[10px] text-slate-400 font-mono">
+                            Title
                         </label>
                         <input
                             id={`${baseId}-note-title`}
                             type="text"
                             autoFocus
-                            placeholder="Note title (e.g. Alt Ending, Dialogue Idea)"
                             value={newTitle}
                             onChange={(e) => setNewTitle(e.target.value)}
                             className="w-full bg-[#161820] border border-[#262933] rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:border-blue-500"

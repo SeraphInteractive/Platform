@@ -1,23 +1,38 @@
 "use client";
 
-import React, { useEffect, useMemo, useState, useCallback, useRef, Suspense } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef, Suspense } from "react";
+import type React from "react";
 import { useSearchParams } from "next/navigation";
 import { useEditor, EditorContent } from "@tiptap/react";
-import { TextSelection } from "@tiptap/pm/state";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import CharacterCount from "@tiptap/extension-character-count";
+import TextAlign from "@tiptap/extension-text-align";
 
 import { SceneHeading, Action, Character, Dialogue, Parenthetical, Transition, Shot, ScriptImage, PageBreak } from "@/editor/nodes";
 import { UnderlineMark, HighlightMark } from "@/editor/marks";
-import { ScreenplayKeymap } from "@/editor/extensions/ScreenplayKeymap";
+import { ScreenplayKeymap, setBlockToType } from "@/editor/extensions/ScreenplayKeymap";
 import { ScreenplayPagination } from "@/editor/extensions/ScreenplayPagination";
 import { HardBreakLeafText } from "@/editor/extensions/HardBreakLeafText";
 import { ScreenplayTypingEnhancements, ScreenplayItalic } from "@/editor/extensions/ScreenplayTypingEnhancements";
-import { extractScriptContext, COMMON_PREFIXES, COMMON_TIMES, COMMON_TRANSITIONS, COMMON_SHOTS } from "@/editor/extensions/suggestions";
+import { AutoParentheses } from "@/editor/extensions/autoParentheses";
+import { SceneNumbers } from "@/editor/extensions/SceneNumbers";
+import {
+    buildScriptIndex,
+    collectScriptBlocks,
+    emptyScriptIndex,
+    isLocalSmartTypeUpdate,
+    isNonLatinComposition,
+    smartTypeKeyAction,
+    smartTypeMove,
+    suggestSmartType,
+    type ScriptIndex
+} from "@/editor/extensions/smartType";
+import { extractScriptContext, COMMON_PREFIXES } from "@/editor/extensions/suggestions";
 import { exportToFdx, parseFdx } from "@/editor/format/fdx";
 import { exportToFountain, parseFountain } from "@/editor/format/fountain";
-import { downloadPdf } from "@/editor/format/pdf";
+import { downloadPdfWithFonts } from "@/editor/format/pdf";
 
 import { ScreenplayToolbar, type ViewLayoutMode } from "@/components/ScreenplayToolbar";
 import { SceneNavigator, type SceneItem } from "@/components/SceneNavigator";
@@ -37,6 +52,28 @@ import { VersionHistoryDrawer, type VersionSnapshot } from "@/components/Version
 import { TitlePage, type TitlePageData } from "@/components/TitlePage";
 import { InsertImageDialog } from "@/components/InsertImageDialog";
 import { MobileKeyboardToolbar } from "@/components/MobileKeyboardToolbar";
+import { MobileFormatRail } from "@/components/MobileFormatRail";
+import { StairwayLoader } from "@/components/StairwayLoader";
+import { GrammarCheck, grammarPluginKey } from "@/editor/extensions/GrammarCheck";
+import { GrammarPopover } from "@/components/GrammarPopover";
+import { GrammarDrawer } from "@/components/GrammarDrawer";
+import {
+    HarperClient,
+    applyAllGrammarFixes,
+    applyGrammarSuggestion,
+    buildLintableBlocks,
+    collectDocCharacterNames,
+    extractScriptWhitelist,
+    isRangeInsideActiveWord,
+    loadCustomDictionary,
+    loadIgnoredLintsJson,
+    saveCustomDictionary,
+    saveIgnoredLintsJson,
+    type GrammarIssue,
+    type GrammarSuggestion
+} from "@/lib/grammar";
+import { NotesDrawer } from "@/components/NotesDrawer";
+import { loadPrefs, savePrefs, getFontCss, DEFAULT_PREFS, type EditorPrefs } from "@/lib/prefs";
 import { InviteUserModal } from "@/components/InviteUserModal";
 import { AccessGuard, useStudioAuth, canAccessScript } from "@/components/AccessGuard";
 import { getScriptById, updateScript, getStoredPageTheme, setStoredPageTheme, type PageTheme } from "@/lib/ScriptStorage";
@@ -72,7 +109,8 @@ const DEFAULT_TITLE_PAGE: TitlePageData = {
     author: "",
     basedOn: "",
     contact: "",
-    draftInfo: ""
+    draftInfo: "",
+    epigraph: ""
 };
 
 const STASH_STORAGE_KEY = "stairway_screenplay_stash_v1";
@@ -109,8 +147,40 @@ function ScreenplayEditorContent() {
     const [pageTheme, setPageTheme] = useState<PageTheme>("dark");
     const [isFocusMode, setIsFocusMode] = useState(false);
     const [isNavOpen, setIsNavOpen] = useState(true);
+    useEffect(() => {
+        const mq = window.matchMedia("(max-width: 767px)");
+        if (mq.matches) {
+            setIsNavOpen(false);
+            // phones read cleanly in continuous reflow view; users can still toggle page view from the toolbar
+            setIsPageView(false);
+        }
+        const onChange = (e: MediaQueryListEvent) => {
+            if (e.matches) {
+                setIsNavOpen(false);
+            }
+        };
+        mq.addEventListener("change", onChange);
+        return () => mq.removeEventListener("change", onChange);
+    }, []);
     const [isStashOpen, setIsStashOpen] = useState(false);
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+    const [isNotesOpen, setIsNotesOpen] = useState(false);
+    const [isGrammarOpen, setIsGrammarOpen] = useState(false);
+    const [grammarIssues, setGrammarIssues] = useState<GrammarIssue[]>([]);
+    const [grammarLoading, setGrammarLoading] = useState(false);
+    const [grammarError, setGrammarError] = useState<string | null>(null);
+    const [activeGrammar, setActiveGrammar] = useState<{ issue: GrammarIssue; rect: DOMRect } | null>(null);
+    const [customWords, setCustomWords] = useState<string[]>([]);
+    const [hasIgnoredGrammar, setHasIgnoredGrammar] = useState(false);
+    const harperRef = useRef<HarperClient | null>(null);
+    const grammarRunRef = useRef(0);
+    const grammarTimerRef = useRef<number | null>(null);
+    const lastTypedRef = useRef(0);
+    const scheduleGrammarRef = useRef<(delayMs?: number) => void>(() => {});
+    const onActivateGrammarRef = useRef<(issue: GrammarIssue, rect: DOMRect) => void>(() => {});
+    const [prefs, setPrefs] = useState<EditorPrefs>(DEFAULT_PREFS);
+    const zoomRef = useRef(DEFAULT_PREFS.zoom || 1);
+    const scrollRef = useRef<HTMLElement>(null);
     const [insertImageOpen, setInsertImageOpen] = useState(false);
     const [isInviteOpen, setIsInviteOpen] = useState(false);
     const [scriptTitle, setScriptTitle] = useState("Untitled Screenplay");
@@ -120,6 +190,55 @@ function ScreenplayEditorContent() {
         document.title = `${scriptTitle} · Studio · Project Stairway`;
     }, [scriptTitle]);
     const [titlePageData, setTitlePageData] = useState<TitlePageData>(DEFAULT_TITLE_PAGE);
+
+    useEffect(() => {
+        const loaded = loadPrefs();
+        setPrefs(loaded);
+        zoomRef.current = loaded.zoom || 1;
+    }, []);
+
+    useEffect(() => {
+        zoomRef.current = prefs.zoom || 1;
+    }, [prefs.zoom]);
+
+    // track mobile software keyboard via visualViewport and scale discrete page view to fit phones
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const root = document.documentElement;
+        const updateViewportMetrics = () => {
+            const vv = window.visualViewport;
+            if (vv) {
+                const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+                root.style.setProperty("--vv-bottom", `${inset}px`);
+            } else {
+                root.style.setProperty("--vv-bottom", "0px");
+            }
+            const vw = window.innerWidth;
+            const pagePx = 816; // 8.5in at 96dpi
+            const scale = vw < 768 ? Math.min(1, Math.max(0.36, (vw - 24) / pagePx)) : 1;
+            root.style.setProperty("--mobile-page-scale", scale.toFixed(4));
+        };
+        updateViewportMetrics();
+        const vv = window.visualViewport;
+        vv?.addEventListener("resize", updateViewportMetrics);
+        vv?.addEventListener("scroll", updateViewportMetrics);
+        window.addEventListener("resize", updateViewportMetrics);
+        return () => {
+            vv?.removeEventListener("resize", updateViewportMetrics);
+            vv?.removeEventListener("scroll", updateViewportMetrics);
+            window.removeEventListener("resize", updateViewportMetrics);
+            root.style.removeProperty("--vv-bottom");
+            root.style.removeProperty("--mobile-page-scale");
+        };
+    }, []);
+
+    const handleChangePrefs = useCallback((patch: Partial<EditorPrefs>) => {
+        setPrefs((prev) => {
+            const next = { ...prev, ...patch };
+            savePrefs(next);
+            return next;
+        });
+    }, []);
 
     const handleTogglePageTheme = useCallback(() => {
         setPageTheme((prev) => {
@@ -146,7 +265,7 @@ function ScreenplayEditorContent() {
 
     const [isMarginModeOpen, setIsMarginModeOpen] = useState(false);
     const [elementFormatting, setElementFormatting] = useState<Record<string, MarginSettings>>({
-        sceneHeading: { left: 0, width: 6.0, right: 0, alignment: "left", spacingBefore: 1.5 },
+        sceneHeading: { left: 0, width: 6.0, right: 0, alignment: "left", spacingBefore: 2 },
         action: { left: 0, width: 6.0, right: 0, alignment: "left", spacingBefore: 0.75 },
         character: { left: 2.2, width: 3.5, right: 0.3, alignment: "left", spacingBefore: 1.1 },
         parenthetical: { left: 1.6, width: 2.8, right: 1.6, alignment: "left", spacingBefore: 0 },
@@ -189,35 +308,54 @@ function ScreenplayEditorContent() {
     const [suggestionIndex, setSuggestionIndex] = useState(0);
     const [suggestionCoords, setSuggestionCoords] = useState<{ top: number; left: number } | null>(null);
 
+    const smartTypeIndexRef = useRef<ScriptIndex>(emptyScriptIndex());
+    const smartTypeIndexBlockRef = useRef<number | null>(null);
+    const smartTypeHiddenForRef = useRef<string | null>(null);
     const suggestionsStateRef = useRef<{
         isOpen: boolean;
         items: string[];
         index: number;
         title: string;
+        from: number;
+        requireNavigation: boolean;
         coords: { top: number; left: number } | null;
-        userInteracted?: boolean;
+        userInteracted: boolean;
     }>({
         isOpen: false,
         items: [],
         index: 0,
         title: "",
+        from: 0,
+        requireNavigation: true,
         coords: null,
         userInteracted: false
     });
 
-    const handleSelectSuggestionRef = useRef<(item: string) => void>(() => {});
+    const handleSelectSuggestionRef = useRef<(item: string, opts?: { advance?: boolean }) => void>(() => {});
     const analyzeScriptRef = useRef<(ed: any) => void>(() => {});
     const updateActiveSuggestionsRef = useRef<(ed: any) => void>(() => {});
 
     const lastSnapshotTime = useRef<number>(Date.now());
     const [isSaving, setIsSaving] = useState(false);
+    const isSavingRef = useRef(false);
+    const remoteSaveInFlightRef = useRef(false);
+    const dirtyRef = useRef(false);
+    const localEditSeqRef = useRef(0);
+    const lastRemoteUpdatedAtRef = useRef<string | null>(null);
     const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const debouncedSaveRef = useRef<NodeJS.Timeout | null>(null);
+    const debouncedPersistRef = useRef<NodeJS.Timeout | null>(null);
+    const titlePageSaveRef = useRef<NodeJS.Timeout | null>(null);
+    const titleSaveRef = useRef<NodeJS.Timeout | null>(null);
+    const isComposingRef = useRef(false);
+    const editorRef = useRef<any>(null);
 
     const triggerSaveIndicator = useCallback(() => {
+        isSavingRef.current = true;
         setIsSaving(true);
         if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = setTimeout(() => {
+            isSavingRef.current = false;
             setIsSaving(false);
         }, 600);
     }, []);
@@ -252,7 +390,8 @@ function ScreenplayEditorContent() {
                     author: doc.titlePage?.author || doc.author || prev.author,
                     basedOn: doc.titlePage?.basedOn ?? prev.basedOn,
                     contact: doc.titlePage?.contact ?? prev.contact,
-                    draftInfo: doc.titlePage?.draftInfo ?? prev.draftInfo
+                    draftInfo: doc.titlePage?.draftInfo ?? prev.draftInfo,
+                    epigraph: doc.titlePage?.epigraph ?? prev.epigraph
                 }));
             } else {
                 setTitlePageData((prev) => ({
@@ -291,13 +430,16 @@ function ScreenplayEditorContent() {
                 listItem: false,
                 blockquote: false,
                 horizontalRule: false,
-                italic: false
+                italic: false,
+                underline: false,
+                trailingNode: false
             }),
             ScreenplayItalic,
             UnderlineMark,
             HighlightMark,
-            SceneHeading,
+            // keep Action first so ProseMirror's default block type is never sceneHeading
             Action,
+            SceneHeading,
             Character,
             Dialogue,
             Parenthetical,
@@ -306,9 +448,17 @@ function ScreenplayEditorContent() {
             ScriptImage,
             PageBreak,
             HardBreakLeafText,
+            TextAlign.configure({
+                types: ["sceneHeading", "action", "character", "parenthetical", "dialogue", "shot", "transition"]
+            }),
             ScreenplayTypingEnhancements,
+            AutoParentheses,
+            SceneNumbers,
             ScreenplayPagination,
             ScreenplayKeymap,
+            GrammarCheck.configure({
+                onActivateIssue: (issue, rect) => onActivateGrammarRef.current(issue, rect)
+            }),
             ArcPasteHandler,
             Placeholder.configure({
                 placeholder: ({ node }) => {
@@ -347,117 +497,70 @@ function ScreenplayEditorContent() {
                         setShowSuggestions(false);
                     }
                     return false;
+                },
+                compositionstart: () => {
+                    isComposingRef.current = true;
+                    return false;
+                },
+                compositionend: () => {
+                    isComposingRef.current = false;
+                    return false;
                 }
             },
             handleKeyDown: (_view, event) => {
+                if (isNonLatinComposition(event.isComposing || event.keyCode === 229, event.key)) return false;
                 if (suggestionsStateRef.current.isOpen && suggestionsStateRef.current.items.length > 0) {
-                    if (event.key === "ArrowDown") {
+                    const st = suggestionsStateRef.current;
+                    const action = smartTypeKeyAction(st.requireNavigation, st.userInteracted, event.key, {
+                        shift: event.shiftKey,
+                        ctrl: event.ctrlKey,
+                        meta: event.metaKey,
+                        alt: event.altKey
+                    });
+                    if (action === "down" || action === "up") {
                         event.preventDefault();
-                        const nextIdx = (suggestionsStateRef.current.index + 1) % suggestionsStateRef.current.items.length;
-                        suggestionsStateRef.current.index = nextIdx;
-                        suggestionsStateRef.current.userInteracted = true;
+                        const nextIdx = smartTypeMove(st.index, st.userInteracted, st.requireNavigation, action, st.items.length);
+                        st.index = nextIdx;
+                        st.userInteracted = true;
                         setSuggestionIndex(nextIdx);
                         return true;
                     }
-                    if (event.key === "ArrowUp") {
-                        event.preventDefault();
-                        const prevIdx =
-                            (suggestionsStateRef.current.index - 1 + suggestionsStateRef.current.items.length) %
-                            suggestionsStateRef.current.items.length;
-                        suggestionsStateRef.current.index = prevIdx;
-                        suggestionsStateRef.current.userInteracted = true;
-                        setSuggestionIndex(prevIdx);
-                        return true;
-                    }
-                    if (event.key === "Tab") {
-                        event.preventDefault();
-                        const selectedItem = suggestionsStateRef.current.items[suggestionsStateRef.current.index];
+                    if (action === "accept") {
+                        const selectedItem = st.items[st.index];
                         if (selectedItem) {
-                            handleSelectSuggestionRef.current(selectedItem);
-                        }
-                        return true;
-                    }
-                    if (event.key === "Enter") {
-                        // only accept suggestions on Enter if user explicitly navigated into the list
-                        if (suggestionsStateRef.current.userInteracted) {
                             event.preventDefault();
-                            const selectedItem = suggestionsStateRef.current.items[suggestionsStateRef.current.index];
-                            if (selectedItem) {
-                                handleSelectSuggestionRef.current(selectedItem);
-                            }
+                            handleSelectSuggestionRef.current(selectedItem, { advance: event.key !== "Tab" });
                             return true;
                         }
-                        // dismiss suggestions on natural enter so Enter formats normally
-                        suggestionsStateRef.current.isOpen = false;
-                        setShowSuggestions(false);
-                        return false;
                     }
-                    if (event.key === "Escape") {
+                    if (action === "dismiss") {
                         event.preventDefault();
-                        suggestionsStateRef.current.isOpen = false;
+                        const ed = editorRef.current;
+                        if (ed) smartTypeHiddenForRef.current = ed.state.selection.$from.parent.textContent;
+                        st.isOpen = false;
+                        st.userInteracted = false;
                         setShowSuggestions(false);
                         return true;
+                    }
+                    if (event.key === "Enter" || event.key === "Tab") {
+                        st.isOpen = false;
+                        st.userInteracted = false;
+                        setShowSuggestions(false);
                     }
                 }
                 return false;
             }
         },
-        onUpdate: ({ editor: ed }) => {
+        onUpdate: ({ editor: ed, transaction }) => {
             if (isReadOnlyRef.current || !isHydratedRef.current) return;
+            if (transaction.docChanged) {
+                localEditSeqRef.current += 1;
+                dirtyRef.current = true;
+                lastTypedRef.current = Date.now();
+            }
             triggerSaveIndicator();
-            try {
-                const json = ed.getJSON();
-                const storageKey = currentStorageKeyRef.current;
-                localStorage.setItem(storageKey, JSON.stringify(json));
 
-                const words = ed.storage.characterCount?.words?.() || 0;
-                let detectedSceneCount = 0;
-                ed.state.doc.descendants((node) => {
-                    if (node.type.name === "sceneHeading") detectedSceneCount++;
-                });
-
-                // sync metadata back to ScriptStorage
-                const activeId = scriptIdRef.current;
-                if (activeId) {
-                    updateScript(activeId, {
-                        wordCount: words,
-                        sceneCount: detectedSceneCount
-                    });
-
-                    // debounced live auto-save to backend
-                    if (debouncedSaveRef.current) clearTimeout(debouncedSaveRef.current);
-                    debouncedSaveRef.current = setTimeout(async () => {
-                        try {
-                            await ScriptApiClient.updateScript(activeId, {
-                                content: json,
-                                wordCount: words,
-                                sceneCount: detectedSceneCount
-                            });
-                        } catch (err) {
-                            console.error("Auto-save to server failed", err);
-                        }
-                    }, 800);
-                }
-
-                // auto-checkpoint version history every 5 minutes
-                const now = Date.now();
-                if (now - lastSnapshotTime.current > 5 * 60 * 1000) {
-                    lastSnapshotTime.current = now;
-                    if (activeId) {
-                        ScriptApiClient.createVersion(activeId, {
-                            name: `Auto-save (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`,
-                            content: json,
-                            wordCount: words,
-                            sceneCount: detectedSceneCount
-                        })
-                            .then(() => ScriptApiClient.listVersions(activeId))
-                            .then((dtos) => setVersions(dtos.map(toClientVersionSnapshot)))
-                            .catch((err) => console.error("Auto checkpoint failed", err));
-                    }
-                }
-            } catch {}
-
-            // convert action to scene heading on slugline prefix matching Arc Studio
+            // convert action to scene heading immediately on slugline prefix
             try {
                 const { selection } = ed.state;
                 const parentNode = selection.$from.parent;
@@ -478,21 +581,100 @@ function ScreenplayEditorContent() {
                             const tr = ed.state.tr;
                             tr.setBlockType(selection.$from.start(), selection.$from.end(), sceneHeadingType, {});
                             ed.view.dispatch(tr);
+                            return;
                         }
                     }
                 }
             } catch {}
 
-            analyzeScriptRef.current(ed);
-            updateActiveSuggestionsRef.current(ed);
+            // debounce expensive json serialization, localStorage writes, and full-doc scans
+            if (debouncedPersistRef.current) clearTimeout(debouncedPersistRef.current);
+            debouncedPersistRef.current = setTimeout(() => {
+                debouncedPersistRef.current = null;
+                try {
+                    const json = ed.getJSON();
+                    const storageKey = currentStorageKeyRef.current;
+                    localStorage.setItem(storageKey, JSON.stringify(json));
+
+                    const words = ed.storage.characterCount?.words?.() || 0;
+                    let detectedSceneCount = 0;
+                    ed.state.doc.descendants((node) => {
+                        if (node.type.name === "sceneHeading") detectedSceneCount++;
+                    });
+
+                    const activeId = scriptIdRef.current;
+                    const editSeq = localEditSeqRef.current;
+                    if (activeId) {
+                        updateScript(activeId, {
+                            wordCount: words,
+                            sceneCount: detectedSceneCount
+                        });
+
+                        if (debouncedSaveRef.current) clearTimeout(debouncedSaveRef.current);
+                        debouncedSaveRef.current = setTimeout(async () => {
+                            debouncedSaveRef.current = null;
+                            remoteSaveInFlightRef.current = true;
+                            try {
+                                const saved = await ScriptApiClient.updateScript(activeId, {
+                                    content: json,
+                                    wordCount: words,
+                                    sceneCount: detectedSceneCount
+                                });
+                                if (activeId === scriptIdRef.current) {
+                                    if (saved?.updatedAt) {
+                                        lastRemoteUpdatedAtRef.current = saved.updatedAt;
+                                    }
+                                    if (editSeq === localEditSeqRef.current) {
+                                        dirtyRef.current = false;
+                                    }
+                                }
+                            } catch {
+                                // keep dirtyRef true so background poll never reverts unsaved edits
+                            } finally {
+                                remoteSaveInFlightRef.current = false;
+                            }
+                        }, 800);
+                    }
+
+                    const now = Date.now();
+                    if (now - lastSnapshotTime.current > 5 * 60 * 1000) {
+                        lastSnapshotTime.current = now;
+                        if (activeId) {
+                            ScriptApiClient.createVersion(activeId, {
+                                name: `Auto-save (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`,
+                                content: json,
+                                wordCount: words,
+                                sceneCount: detectedSceneCount
+                            })
+                                .then(() => ScriptApiClient.listVersions(activeId))
+                                .then((dtos) => setVersions(dtos.map(toClientVersionSnapshot)))
+                                .catch(() => {});
+                        }
+                    }
+                } catch {}
+
+                analyzeScriptRef.current(ed);
+            }, 350);
+
+            const sel = ed.state.selection;
+            const blockStart = sel.$from.depth >= 1 ? sel.$from.before(1) : 0;
+            const blockEnd = sel.$from.depth >= 1 ? sel.$from.after(1) : ed.state.doc.content.size;
+            if (isLocalSmartTypeUpdate(transaction, blockStart, blockEnd)) {
+                updateActiveSuggestionsRef.current(ed);
+            }
+            if (transaction.docChanged) {
+                lastTypedRef.current = Date.now();
+                scheduleGrammarRef.current(600);
+            }
             updateActiveBlockRef.current(ed);
         },
         onSelectionUpdate: ({ editor: ed }) => {
-            if (!ed.state.selection.empty && suggestionsStateRef.current.isOpen) {
-                suggestionsStateRef.current.isOpen = false;
-                setShowSuggestions(false);
-            } else if (ed.state.selection.empty) {
-                updateActiveSuggestionsRef.current(ed);
+            if (suggestionsStateRef.current.isOpen) {
+                if (!ed.state.selection.empty || ed.state.selection.$from.parentOffset !== ed.state.selection.$from.parent.content.size) {
+                    suggestionsStateRef.current.isOpen = false;
+                    suggestionsStateRef.current.userInteracted = false;
+                    setShowSuggestions(false);
+                }
             }
             const pStorage = (ed.storage as any).screenplayPagination;
             if (pStorage) {
@@ -512,11 +694,20 @@ function ScreenplayEditorContent() {
         if (!ed) return;
 
         const pStorage = (ed.storage as any).screenplayPagination;
-        const computedScenePages = pStorage?.scenePages || {};
+        const computedScenePages: Record<number, number> = pStorage?.scenePages || {};
         if (pStorage) {
-            setTotalPages(pStorage.totalPages || 1);
-            setCurrentPage(pStorage.currentPage || 1);
-            setScenePages(computedScenePages);
+            const nextTotal = pStorage.totalPages || 1;
+            const nextCur = pStorage.currentPage || 1;
+            setTotalPages((prev) => (prev === nextTotal ? prev : nextTotal));
+            setCurrentPage((prev) => (prev === nextCur ? prev : nextCur));
+            setScenePages((prev) => {
+                const prevKeys = Object.keys(prev);
+                const nextKeys = Object.keys(computedScenePages);
+                if (prevKeys.length === nextKeys.length && nextKeys.every((k) => prev[Number(k)] === computedScenePages[Number(k)])) {
+                    return prev;
+                }
+                return computedScenePages;
+            });
         }
 
         const detectedScenes: SceneItem[] = [];
@@ -540,10 +731,31 @@ function ScreenplayEditorContent() {
             }
         });
 
-        setScenes(detectedScenes);
+        setScenes((prev) => {
+            if (
+                prev.length === detectedScenes.length &&
+                prev.every((s, i) => {
+                    const next = detectedScenes[i];
+                    return next && s.id === next.id && s.slugline === next.slugline && s.page === next.page;
+                })
+            ) {
+                return prev;
+            }
+            return detectedScenes;
+        });
         const ctx = extractScriptContext(ed);
-        setCharacters(ctx.characters);
-        setWordCount(ed.storage.characterCount?.words?.() || 0);
+        setCharacters((prev) => {
+            if (prev.length === ctx.characters.length && prev.every((c, i) => c === ctx.characters[i])) {
+                return prev;
+            }
+            return ctx.characters;
+        });
+        const nextWords = ed.storage.characterCount?.words?.() || 0;
+        setWordCount((prev) => (prev === nextWords ? prev : nextWords));
+
+        const excludePos = ed.state.selection.$from.depth >= 1 ? ed.state.selection.$from.before(1) : null;
+        smartTypeIndexRef.current = buildScriptIndex(collectScriptBlocks(ed.state.doc, excludePos));
+        smartTypeIndexBlockRef.current = excludePos;
     }, []);
 
     const getCursorCoords = (ed: NonNullable<typeof editor>) => {
@@ -573,97 +785,57 @@ function ScreenplayEditorContent() {
     const updateActiveSuggestions = useCallback((ed: typeof editor) => {
         if (!ed) return;
         const { selection } = ed.state;
-        const currentParent = selection.$from.parent;
+        const { $from, empty } = selection;
+        if (!empty) {
+            if (suggestionsStateRef.current.isOpen) {
+                suggestionsStateRef.current.isOpen = false;
+                suggestionsStateRef.current.userInteracted = false;
+                setShowSuggestions(false);
+            }
+            return;
+        }
+        const currentParent = $from.parent;
         const currentType = currentParent.type.name;
-        const rawText = currentParent.textContent.toUpperCase();
-        const text = rawText.trim();
+        const text = currentParent.textContent;
 
-        // keep cursor independent when line is empty
-        if (!text) {
-            suggestionsStateRef.current.isOpen = false;
-            suggestionsStateRef.current.items = [];
-            suggestionsStateRef.current.userInteracted = false;
-            setShowSuggestions(false);
+        if (isNonLatinComposition(isComposingRef.current, text)) {
+            if (suggestionsStateRef.current.isOpen) {
+                suggestionsStateRef.current.isOpen = false;
+                suggestionsStateRef.current.userInteracted = false;
+                setShowSuggestions(false);
+            }
             return;
         }
 
-        let newItems: string[] = [];
-        let newTitle = "";
-
-        if (currentType === "sceneHeading") {
-            // Part 3: Time of Day (after dash)
-            if (rawText.includes("-")) {
-                newTitle = "Time of Day";
-                const parts = rawText.split(/-+/);
-                const afterDash = (parts[parts.length - 1] ?? "").trim();
-                newItems = COMMON_TIMES.filter((t) => (!afterDash || t.startsWith(afterDash)) && t !== afterDash);
-            } else {
-                const matchedPrefix = COMMON_PREFIXES.find((p) => rawText.startsWith(p + " "));
-
-                if (!matchedPrefix) {
-                    // Part 1: Scene prefix suggestions (only if user started typing)
-                    newTitle = "Scene Type";
-                    newItems = COMMON_PREFIXES.filter((p) => p.startsWith(text) && p !== text);
-                } else {
-                    // Part 2: Locations strictly from scenes already in the script
-                    const query = rawText.slice(matchedPrefix.length).trim();
-                    if (query.length > 0) {
-                        const ctx = extractScriptContext(ed);
-                        if (ctx.locations.length > 0) {
-                            const filtered = ctx.locations.filter((loc) => (loc.startsWith(query) || loc.includes(query)) && loc !== query);
-                            if (filtered.length > 0) {
-                                newTitle = "Location";
-                                newItems = filtered.slice(0, 8);
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (currentType === "shot") {
-            newTitle = "Shot";
-            const ctx = extractScriptContext(ed);
-            const allShots = Array.from(new Set([...COMMON_SHOTS, ...ctx.shots]));
-            newItems = allShots.filter((s) => s.startsWith(text) && s !== text).slice(0, 8);
-        } else if (currentType === "character") {
-            const ctx = extractScriptContext(ed);
-            newItems = ctx.characters.filter((c) => c.startsWith(text) && c !== text);
-            if (newItems.length > 0) {
-                newTitle = "Character";
-            } else if (ctx.characters.includes(text) || text.length >= 2) {
-                newItems = ["(V.O.)", "(O.S.)", "(CONT'D)"];
-                newTitle = "Extension";
-            }
-        } else if (currentType === "transition") {
-            newTitle = "Transition";
-            newItems = COMMON_TRANSITIONS.filter((t) => t.startsWith(text) && t !== text);
-        } else if (currentType === "parenthetical") {
-            newTitle = "Direction";
-            const commonDirs = [
-                "(beat)",
-                "(pause)",
-                "(whispering)",
-                "(laughing)",
-                "(to himself)",
-                "(shouting)",
-                "(quietly)",
-                "(sarcastic)"
-            ];
-            newItems = commonDirs.filter((d) => d.toLowerCase().includes(text.toLowerCase()) && d.toLowerCase() !== text.toLowerCase());
+        if (smartTypeHiddenForRef.current !== null) {
+            if (smartTypeHiddenForRef.current === text) return;
+            smartTypeHiddenForRef.current = null;
         }
 
-        if (newItems.length > 0) {
+        const blockPos = $from.depth >= 1 ? $from.before(1) : null;
+        // rebuild index immediately on entering a new block so just-written characters/locations show up right away
+        if (smartTypeIndexBlockRef.current !== blockPos) {
+            smartTypeIndexRef.current = buildScriptIndex(collectScriptBlocks(ed.state.doc, blockPos));
+            smartTypeIndexBlockRef.current = blockPos;
+        }
+        const index = smartTypeIndexRef.current;
+
+        const result = suggestSmartType(currentType, text, $from.parentOffset, index);
+        if (result) {
             const coords = getCursorCoords(ed);
             if (coords) {
                 suggestionsStateRef.current = {
                     isOpen: true,
-                    items: newItems,
+                    items: result.items,
                     index: 0,
-                    title: newTitle,
+                    title: result.title,
+                    from: result.from,
+                    requireNavigation: result.requireNavigation,
                     coords,
                     userInteracted: false
                 };
-                setSuggestions(newItems);
-                setSuggestionTitle(newTitle);
+                setSuggestions(result.items);
+                setSuggestionTitle(result.title);
                 setSuggestionIndex(0);
                 setSuggestionCoords(coords);
                 setShowSuggestions(true);
@@ -672,6 +844,8 @@ function ScreenplayEditorContent() {
         }
 
         suggestionsStateRef.current.isOpen = false;
+        suggestionsStateRef.current.items = [];
+        suggestionsStateRef.current.userInteracted = false;
         setShowSuggestions(false);
     }, []);
 
@@ -710,71 +884,69 @@ function ScreenplayEditorContent() {
         setShowSuggestions(false);
     }, []);
 
+    const handleRepositionSuggestions = useCallback(() => {
+        const ed = editorRef.current;
+        if (!ed || !suggestionsStateRef.current.isOpen) return;
+        const coords = getCursorCoords(ed);
+        const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+        if (!coords || coords.top < 0 || coords.top > vpHeight) {
+            suggestionsStateRef.current.isOpen = false;
+            suggestionsStateRef.current.items = [];
+            suggestionsStateRef.current.userInteracted = false;
+            setShowSuggestions(false);
+            return;
+        }
+        suggestionsStateRef.current.coords = coords;
+        setSuggestionCoords(coords);
+    }, []);
+
     const handleSelectSuggestion = useCallback(
-        (item: string) => {
+        (item: string, opts?: { advance?: boolean }) => {
             if (!editor) return;
             const { state } = editor;
-            const { selection } = state;
-            const parentNode = selection.$from.parent;
+            const { $from } = state.selection;
+            const parentNode = $from.parent;
             const currentType = parentNode.type.name;
-            const start = selection.$from.start();
-            const end = selection.$from.end();
-            const currentText = parentNode.textContent;
+            const start = $from.start();
+            const end = $from.end();
+            const fromOffset = Math.min(Math.max(0, suggestionsStateRef.current.from), parentNode.content.size);
+            const replaceFrom = start + fromOffset;
+            const acceptedTitle = suggestionsStateRef.current.title;
+            const finalText = parentNode.textContent.slice(0, fromOffset) + item;
+            smartTypeHiddenForRef.current = finalText;
 
-            const replaceTextAndAdvance = (newText: string, advanceToType?: string) => {
-                let tr = editor.state.tr;
-                if (newText) {
-                    tr = tr.replaceWith(start, end, editor.state.schema.text(newText));
-                } else if (start < end) {
-                    tr = tr.delete(start, end);
-                }
-                const endPos = start + newText.length;
-                if (advanceToType) {
-                    const targetType = editor.state.schema.nodes[advanceToType];
-                    if (targetType) {
-                        tr = tr.split(endPos, 1, [{ type: targetType, attrs: {} }]);
-                        tr = tr.setSelection(TextSelection.create(tr.doc, Math.min(tr.doc.content.size - 1, endPos + 1)));
-                    } else {
-                        tr = tr.setSelection(TextSelection.create(tr.doc, endPos));
-                    }
+            const shouldAdvance = opts?.advance ?? true;
+            let advanceToType: string | undefined;
+            let insertText = item;
+            if (shouldAdvance && currentType === "character") {
+                advanceToType = "dialogue";
+            } else if (shouldAdvance && currentType === "sceneHeading" && acceptedTitle === "Time of Day") {
+                advanceToType = "action";
+            } else if (currentType === "sceneHeading" && acceptedTitle === "Location" && !item.endsWith(" ")) {
+                insertText = `${item} - `;
+                smartTypeHiddenForRef.current = parentNode.textContent.slice(0, fromOffset) + insertText;
+            } else if (shouldAdvance && currentType === "transition") {
+                advanceToType = "sceneHeading";
+            }
+
+            let tr = state.tr.replaceWith(replaceFrom, end, state.schema.text(insertText));
+            const endPos = replaceFrom + insertText.length;
+            if (advanceToType) {
+                const targetType = state.schema.nodes[advanceToType];
+                if (targetType) {
+                    tr = tr.split(endPos, 1, [{ type: targetType, attrs: {} }]);
+                    const nextInsidePos = Math.min(tr.doc.content.size, endPos + 2);
+                    tr = tr.setSelection(Selection.near(tr.doc.resolve(nextInsidePos)));
                 } else {
                     tr = tr.setSelection(TextSelection.create(tr.doc, endPos));
                 }
-                editor.view.dispatch(tr.scrollIntoView());
-                setShowSuggestions(false);
-                suggestionsStateRef.current.isOpen = false;
-            };
-
-            if (currentType === "sceneHeading") {
-                if (COMMON_PREFIXES.includes(item)) {
-                    replaceTextAndAdvance(`${item} `);
-                } else if (COMMON_TIMES.includes(item)) {
-                    const parts = currentText.split(/-+/);
-                    const loc = (parts[0] ?? "").trim();
-                    replaceTextAndAdvance(`${loc} - ${item}`, "action");
-                } else {
-                    const prefix = COMMON_PREFIXES.find((p) => currentText.trim().startsWith(p)) || "";
-                    if (prefix) {
-                        replaceTextAndAdvance(`${prefix} ${item} - `);
-                    } else {
-                        replaceTextAndAdvance(`${item} - `);
-                    }
-                }
-            } else if (currentType === "shot") {
-                replaceTextAndAdvance(item);
-            } else if (currentType === "character") {
-                if (item.startsWith("(")) {
-                    replaceTextAndAdvance(`${currentText.trim()} ${item}`, "dialogue");
-                } else {
-                    replaceTextAndAdvance(item, "dialogue");
-                }
-            } else if (currentType === "transition") {
-                replaceTextAndAdvance(item, "sceneHeading");
-            } else if (currentType === "parenthetical") {
-                replaceTextAndAdvance(item, "dialogue");
             } else {
-                replaceTextAndAdvance(item);
+                tr = tr.setSelection(TextSelection.create(tr.doc, endPos));
             }
+            editor.view.dispatch(tr.scrollIntoView());
+            suggestionsStateRef.current.isOpen = false;
+            suggestionsStateRef.current.userInteracted = false;
+            setShowSuggestions(false);
         },
         [editor]
     );
@@ -792,6 +964,7 @@ function ScreenplayEditorContent() {
     }, [handleSelectSuggestion]);
 
     useEffect(() => {
+        editorRef.current = editor;
         if (typeof window !== "undefined") {
             (window as any).__screenplayEditor = editor;
         }
@@ -801,6 +974,258 @@ function ScreenplayEditorContent() {
         if (!editor) return;
         editor.setEditable(!isReadOnly);
     }, [editor, isReadOnly]);
+
+    useEffect(() => {
+        if (!editor || !prefs.typewriterScroll) return;
+        let rafId: number | null = null;
+        const syncScroll = () => {
+            if (isComposingRef.current || !editor.state.selection.empty) return;
+            if (rafId !== null) cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                const scroller = scrollRef.current;
+                if (!scroller || !editor.isFocused || isComposingRef.current || !editor.state.selection.empty) return;
+                try {
+                    const coords = editor.view.coordsAtPos(editor.state.selection.head);
+                    const rect = scroller.getBoundingClientRect();
+                    const targetY = rect.top + rect.height * 0.42;
+                    const delta = coords.top - targetY;
+                    if (Math.abs(delta) > 8) {
+                        scroller.scrollTop += delta;
+                    }
+                } catch {}
+            });
+        };
+        editor.on("selectionUpdate", syncScroll);
+        return () => {
+            if (rafId !== null) cancelAnimationFrame(rafId);
+            editor.off("selectionUpdate", syncScroll);
+        };
+    }, [editor, prefs.typewriterScroll]);
+
+    const scriptWhitelist = useMemo(() => extractScriptWhitelist(characters), [characters]);
+
+    const pushGrammarIssuesToEditor = useCallback((ed: typeof editor, nextIssues: GrammarIssue[]) => {
+        if (!ed || ed.isDestroyed) return;
+        const tr = ed.state.tr.setMeta(grammarPluginKey, { issues: nextIssues }).setMeta("addToHistory", false);
+        ed.view.dispatch(tr);
+    }, []);
+
+    const runGrammarCheck = useCallback(async () => {
+        const ed = editorRef.current;
+        const client = harperRef.current;
+        if (!ed || ed.isDestroyed || !client || !prefs.grammarCheck || isReadOnlyRef.current) return;
+        if (isComposingRef.current) {
+            scheduleGrammarRef.current(500);
+            return;
+        }
+        const runId = ++grammarRunRef.current;
+        try {
+            // read character names straight from the live doc so new cues are whitelisted before debounced React state updates
+            const liveWhitelist = extractScriptWhitelist(collectDocCharacterNames(ed.state.doc));
+            const liveCustom = loadCustomDictionary();
+            await client.syncWords(liveWhitelist, liveCustom);
+
+            const blocks = buildLintableBlocks(ed.state.doc);
+            const allIssues = await client.lintBlocks(blocks);
+            if (runId !== grammarRunRef.current || ed.isDestroyed) return;
+
+            const allowedWords = new Set<string>([...liveWhitelist.map((w) => w.toLowerCase()), ...liveCustom.map((w) => w.toLowerCase())]);
+            const filteredByDict = allIssues.filter((issue) => {
+                if (issue.category !== "spelling") return true;
+                return !allowedWords.has(issue.problemText.trim().toLowerCase());
+            });
+
+            const cursorPos = ed.state.selection.head;
+            const activelyTyping = Date.now() - lastTypedRef.current < 1200;
+            const visible = activelyTyping
+                ? filteredByDict.filter((issue) => !isRangeInsideActiveWord(issue.from, issue.to, cursorPos, true))
+                : filteredByDict;
+
+            setGrammarIssues(visible);
+            pushGrammarIssuesToEditor(ed, visible);
+
+            // re-run once typing pause clears so the just-typed word gets checked cleanly
+            if (activelyTyping && visible.length !== filteredByDict.length) {
+                const remaining = Math.max(200, 1250 - (Date.now() - lastTypedRef.current));
+                scheduleGrammarRef.current(remaining);
+            }
+        } catch (err) {
+            if (runId !== grammarRunRef.current) return;
+            setGrammarError(err instanceof Error ? err.message : "Offline grammar check failed.");
+        }
+    }, [prefs.grammarCheck, pushGrammarIssuesToEditor]);
+
+    const scheduleGrammarCheck = useCallback(
+        (delayMs = 550) => {
+            if (grammarTimerRef.current !== null) window.clearTimeout(grammarTimerRef.current);
+            grammarTimerRef.current = window.setTimeout(() => {
+                grammarTimerRef.current = null;
+                void runGrammarCheck();
+            }, delayMs);
+        },
+        [runGrammarCheck]
+    );
+
+    useEffect(() => {
+        scheduleGrammarRef.current = scheduleGrammarCheck;
+    }, [scheduleGrammarCheck]);
+
+    useEffect(() => {
+        onActivateGrammarRef.current = (issue, rect) => {
+            setActiveGrammar({ issue, rect });
+        };
+    }, []);
+
+    useEffect(() => {
+        const storedWords = loadCustomDictionary();
+        setCustomWords(storedWords);
+        setHasIgnoredGrammar(Boolean(loadIgnoredLintsJson()));
+    }, []);
+
+    // spin up dedicated Harper worker only when grammar check is enabled
+    useEffect(() => {
+        if (!editor || !mounted) return;
+        if (!prefs.grammarCheck) {
+            if (grammarTimerRef.current !== null) {
+                window.clearTimeout(grammarTimerRef.current);
+                grammarTimerRef.current = null;
+            }
+            grammarRunRef.current += 1;
+            harperRef.current?.dispose();
+            harperRef.current = null;
+            setGrammarIssues([]);
+            setGrammarLoading(false);
+            setGrammarError(null);
+            setActiveGrammar(null);
+            pushGrammarIssuesToEditor(editor, []);
+            return;
+        }
+
+        let cancelled = false;
+        const client = new HarperClient();
+        harperRef.current = client;
+        setGrammarLoading(true);
+        setGrammarError(null);
+
+        client
+            .init(prefs.grammarDialect, scriptWhitelist, loadCustomDictionary(), loadIgnoredLintsJson())
+            .then(() => {
+                if (cancelled) return;
+                setGrammarLoading(false);
+                scheduleGrammarCheck(150);
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setGrammarLoading(false);
+                setGrammarError(err instanceof Error ? err.message : "Could not load offline grammar engine.");
+            });
+
+        return () => {
+            cancelled = true;
+            if (grammarTimerRef.current !== null) {
+                window.clearTimeout(grammarTimerRef.current);
+                grammarTimerRef.current = null;
+            }
+            client.dispose();
+            if (harperRef.current === client) {
+                harperRef.current = null;
+            }
+        };
+        // dialect and wordlist changes are handled incrementally in the effect below
+    }, [editor, mounted, prefs.grammarCheck]);
+
+    useEffect(() => {
+        const client = harperRef.current;
+        if (!client || !prefs.grammarCheck) return;
+        client
+            .setDialect(prefs.grammarDialect)
+            .then(() => scheduleGrammarCheck(120))
+            .catch(() => {});
+    }, [prefs.grammarDialect, prefs.grammarCheck, scheduleGrammarCheck]);
+
+    useEffect(() => {
+        const client = harperRef.current;
+        if (!client || !prefs.grammarCheck) return;
+        client
+            .syncWords(scriptWhitelist, customWords)
+            .then(() => scheduleGrammarCheck(150))
+            .catch(() => {});
+    }, [scriptWhitelist, customWords, prefs.grammarCheck, scheduleGrammarCheck]);
+
+    const handleApplyGrammarSuggestion = useCallback(
+        (issue: GrammarIssue, suggestion: GrammarSuggestion) => {
+            if (!editor || isReadOnly) return;
+            applyGrammarSuggestion(editor, issue, suggestion);
+            setActiveGrammar(null);
+            scheduleGrammarCheck(180);
+        },
+        [editor, isReadOnly, scheduleGrammarCheck]
+    );
+
+    const handleFixAllGrammar = useCallback(
+        (issuesToFix: GrammarIssue[]) => {
+            if (!editor || isReadOnly) return;
+            applyAllGrammarFixes(editor, issuesToFix);
+            setActiveGrammar(null);
+            scheduleGrammarCheck(180);
+        },
+        [editor, isReadOnly, scheduleGrammarCheck]
+    );
+
+    const handleIgnoreGrammar = useCallback(
+        async (issue: GrammarIssue) => {
+            const client = harperRef.current;
+            setActiveGrammar(null);
+            if (!client) return;
+            const json = await client.ignoreHash(issue.contextHash).catch(() => null);
+            if (json !== null) {
+                saveIgnoredLintsJson(json);
+                setHasIgnoredGrammar(true);
+            }
+            scheduleGrammarCheck(80);
+        },
+        [scheduleGrammarCheck]
+    );
+
+    const handleAddCustomWord = useCallback((word: string) => {
+        setActiveGrammar(null);
+        setCustomWords((prev) => saveCustomDictionary([...prev, word]));
+    }, []);
+
+    const handleRemoveCustomWord = useCallback((word: string) => {
+        setCustomWords((prev) => saveCustomDictionary(prev.filter((w) => w !== word)));
+    }, []);
+
+    const handleResetIgnoredGrammar = useCallback(async () => {
+        const client = harperRef.current;
+        saveIgnoredLintsJson(null);
+        setHasIgnoredGrammar(false);
+        if (client) {
+            await client.clearIgnored().catch(() => {});
+            scheduleGrammarCheck(120);
+        }
+    }, [scheduleGrammarCheck]);
+
+    const handleJumpToGrammarIssue = useCallback(
+        (issue: GrammarIssue) => {
+            if (!editor || editor.isDestroyed) return;
+            const maxPos = editor.state.doc.content.size;
+            const from = Math.max(1, Math.min(issue.from, maxPos));
+            const to = Math.max(from, Math.min(issue.to, maxPos));
+            editor.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
+        },
+        [editor]
+    );
+
+    const grammarDotClass = useMemo(() => {
+        if (grammarLoading) return "bg-zinc-400 animate-pulse";
+        if (grammarError) return "bg-rose-500";
+        if (grammarIssues.some((i) => i.category === "spelling")) return "bg-rose-400";
+        if (grammarIssues.some((i) => i.category === "grammar")) return "bg-blue-400";
+        if (grammarIssues.some((i) => i.category === "style")) return "bg-amber-400";
+        return "bg-emerald-400";
+    }, [grammarIssues, grammarLoading, grammarError]);
 
     // move selected text or current paragraph into the stash buffer
     const handleStashCut = useCallback(() => {
@@ -923,19 +1348,17 @@ function ScreenplayEditorContent() {
                     const dtos = await ScriptApiClient.listVersions(activeId);
                     setVersions(dtos.map(toClientVersionSnapshot));
                     return;
-                } catch (e) {
-                    console.error("Failed to create named version on server", e);
-                }
+                } catch {}
             }
 
-            // static author metadata avoids storing sensitive auth data in local storage
+            const writerName = user?.globalName || user?.username || "Studio";
             const snapshot: VersionSnapshot = {
                 id: `milestone-${Date.now()}`,
                 name,
                 timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
                 isoDate: new Date().toISOString(),
-                author: "Local",
-                avatarUrl: null,
+                author: writerName,
+                avatarUrl: user?.avatarUrl || null,
                 wordCount: wordCount,
                 sceneCount: scenes.length,
                 content: currentJson
@@ -949,7 +1372,7 @@ function ScreenplayEditorContent() {
                 return updated;
             });
         },
-        [editor, wordCount, scenes.length, isReadOnly]
+        [editor, wordCount, scenes.length, isReadOnly, user]
     );
 
     // restore canvas to selected historical version
@@ -967,26 +1390,27 @@ function ScreenplayEditorContent() {
                 try {
                     const restored = await ScriptApiClient.restoreVersion(activeId, snapshot.id);
                     editor.commands.setContent(restored.content as object, { emitUpdate: false });
+                    localStorage.setItem(currentStorageKeyRef.current, JSON.stringify(restored.content));
+                    lastRemoteUpdatedAtRef.current = restored.updatedAt ?? lastRemoteUpdatedAtRef.current;
+                    dirtyRef.current = false;
                     setActivePreviewId(null);
                     setIsHistoryOpen(false);
                     analyzeScript(editor);
                     const dtos = await ScriptApiClient.listVersions(activeId);
                     setVersions(dtos.map(toClientVersionSnapshot));
                     return;
-                } catch (e) {
-                    console.error("Failed to restore version from server", e);
-                }
+                } catch {}
             }
 
             const currentJson = editor.getJSON();
-            // static author metadata avoids storing sensitive auth data in local storage
+            const writerName = user?.globalName || user?.username || "Studio";
             const backup: VersionSnapshot = {
                 id: `auto-backup-${Date.now()}`,
                 name: `Pre-restore Backup (${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })})`,
                 timestamp: "Just now",
                 isoDate: new Date().toISOString(),
-                author: "Local",
-                avatarUrl: null,
+                author: writerName,
+                avatarUrl: user?.avatarUrl || null,
                 wordCount: wordCount,
                 sceneCount: scenes.length,
                 content: currentJson
@@ -1005,7 +1429,7 @@ function ScreenplayEditorContent() {
                 return updated;
             });
         },
-        [editor, wordCount, scenes.length, isReadOnly, analyzeScript]
+        [editor, wordCount, scenes.length, isReadOnly, analyzeScript, user]
     );
 
     const handlePreviewVersion = useCallback(
@@ -1148,16 +1572,18 @@ function ScreenplayEditorContent() {
         const pageSheet = element.closest(".screenplay-page-sheet, .screenplay-continuous-mode") as HTMLElement | null;
         if (!pageSheet) return null;
 
+        const zoom = zoomRef.current || 1;
         const sheetRect = pageSheet.getBoundingClientRect();
         const domRect = element.getBoundingClientRect();
         const isContinuous = pageSheet.classList.contains("screenplay-continuous-mode");
         const proseMirror = pageSheet.querySelector(".ProseMirror") as HTMLElement | null;
-        const textStartX = proseMirror ? proseMirror.getBoundingClientRect().left - sheetRect.left : isContinuous ? 80 : 144;
+        const textStartX = proseMirror ? (proseMirror.getBoundingClientRect().left - sheetRect.left) / zoom : isContinuous ? 80 : 144;
         const left = isContinuous ? Math.max(8, Math.round(textStartX - 72)) : Math.max(48, Math.round(textStartX - 88));
 
         // align with first line center for both single-line and multi-line blocks
-        const lineOffset = domRect.height > 28 ? -1 : Math.round((domRect.height - 24) / 2);
-        const top = domRect.top - sheetRect.top + lineOffset;
+        const unzoomedHeight = domRect.height / zoom;
+        const lineOffset = unzoomedHeight > 28 ? -1 : Math.round((unzoomedHeight - 24) / 2);
+        const top = (domRect.top - sheetRect.top) / zoom + lineOffset;
 
         return { top, left };
     }, []);
@@ -1173,7 +1599,7 @@ function ScreenplayEditorContent() {
             const pos = $from.before(1);
             const nodeType = node.type.name;
 
-            setActiveNodeInfo({ pos, nodeType });
+            setActiveNodeInfo((prev) => (prev && prev.pos === pos && prev.nodeType === nodeType ? prev : { pos, nodeType }));
 
             try {
                 // resolve dom element via domAtPos since standard block nodes lack NodeView instances
@@ -1192,13 +1618,21 @@ function ScreenplayEditorContent() {
 
                     const coords = calculateGutterCoords(blockDom);
                     if (coords) {
-                        setGutterPos({
-                            visible: true,
-                            nodeType,
-                            nodePos: pos,
-                            top: coords.top,
-                            left: coords.left
-                        });
+                        setGutterPos((prev) =>
+                            prev.visible &&
+                            prev.nodeType === nodeType &&
+                            prev.nodePos === pos &&
+                            Math.abs(prev.top - coords.top) < 1 &&
+                            Math.abs(prev.left - coords.left) < 1
+                                ? prev
+                                : {
+                                      visible: true,
+                                      nodeType,
+                                      nodePos: pos,
+                                      top: coords.top,
+                                      left: coords.left
+                                  }
+                        );
                     }
                 }
             } catch {}
@@ -1210,33 +1644,55 @@ function ScreenplayEditorContent() {
         updateActiveBlockRef.current = updateActiveBlock;
     }, [updateActiveBlock]);
 
+    const hoverRafRef = useRef<number | null>(null);
+    const dragRafRef = useRef<number | null>(null);
+
     const handleEditorMouseMove = useCallback(
         (e: React.MouseEvent) => {
             const target = (e.target as HTMLElement).closest(".screenplay-element") as HTMLElement | null;
             if (!target || !editor) return;
+            if (hoverRafRef.current !== null) cancelAnimationFrame(hoverRafRef.current);
+            hoverRafRef.current = requestAnimationFrame(() => {
+                hoverRafRef.current = null;
+                try {
+                    const pos = editor.view.posAtDOM(target, 0);
+                    if (typeof pos !== "number" || pos < 0) return;
 
-            try {
-                const pos = editor.view.posAtDOM(target, 0);
-                if (typeof pos !== "number" || pos < 0) return;
+                    const $pos = editor.state.doc.resolve(pos);
+                    const node = $pos.node(1) || $pos.parent;
+                    const startPos = $pos.before(1);
 
-                const $pos = editor.state.doc.resolve(pos);
-                const node = $pos.node(1) || $pos.parent;
-                const startPos = $pos.before(1);
-
-                const coords = calculateGutterCoords(target);
-                if (coords) {
-                    setGutterPos({
-                        visible: true,
-                        nodeType: node.type.name,
-                        nodePos: startPos,
-                        top: coords.top,
-                        left: coords.left
-                    });
-                }
-            } catch {}
+                    const coords = calculateGutterCoords(target);
+                    if (coords) {
+                        setGutterPos((prev) =>
+                            prev.visible &&
+                            prev.nodeType === node.type.name &&
+                            prev.nodePos === startPos &&
+                            Math.abs(prev.top - coords.top) < 1 &&
+                            Math.abs(prev.left - coords.left) < 1
+                                ? prev
+                                : {
+                                      visible: true,
+                                      nodeType: node.type.name,
+                                      nodePos: startPos,
+                                      top: coords.top,
+                                      left: coords.left
+                                  }
+                        );
+                    }
+                } catch {}
+            });
         },
         [editor, calculateGutterCoords]
     );
+
+    const handleEditorMouseLeave = useCallback(() => {
+        if (hoverRafRef.current !== null) {
+            cancelAnimationFrame(hoverRafRef.current);
+            hoverRafRef.current = null;
+        }
+        setGutterPos((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+    }, []);
 
     const handleMoveBlock = useCallback(
         (sourcePos: number, targetPos: number) => {
@@ -1262,20 +1718,26 @@ function ScreenplayEditorContent() {
             e.dataTransfer.dropEffect = "move";
 
             const target = (e.target as HTMLElement).closest(".screenplay-element") as HTMLElement | null;
+            const clientY = e.clientY;
             if (target && editor) {
-                const targetRect = target.getBoundingClientRect();
-                const pageSheet = target.closest(".screenplay-page-sheet, .screenplay-continuous-mode") as HTMLElement | null;
-                if (pageSheet) {
-                    const sheetRect = pageSheet.getBoundingClientRect();
-                    const isBottomHalf = e.clientY > targetRect.top + targetRect.height / 2;
-                    const top = isBottomHalf ? targetRect.bottom - sheetRect.top : targetRect.top - sheetRect.top;
+                if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
+                dragRafRef.current = requestAnimationFrame(() => {
+                    dragRafRef.current = null;
+                    const zoom = zoomRef.current || 1;
+                    const targetRect = target.getBoundingClientRect();
+                    const pageSheet = target.closest(".screenplay-page-sheet, .screenplay-continuous-mode") as HTMLElement | null;
+                    if (pageSheet) {
+                        const sheetRect = pageSheet.getBoundingClientRect();
+                        const isBottomHalf = clientY > targetRect.top + targetRect.height / 2;
+                        const top = (isBottomHalf ? targetRect.bottom - sheetRect.top : targetRect.top - sheetRect.top) / zoom;
 
-                    setDropIndicator({
-                        top,
-                        left: targetRect.left - sheetRect.left,
-                        width: targetRect.width
-                    });
-                }
+                        setDropIndicator({
+                            top,
+                            left: (targetRect.left - sheetRect.left) / zoom,
+                            width: targetRect.width / zoom
+                        });
+                    }
+                });
             }
         },
         [editor]
@@ -1283,6 +1745,22 @@ function ScreenplayEditorContent() {
 
     const handleDrop = useCallback(
         (e: React.DragEvent) => {
+            const droppedFile = e.dataTransfer.files?.[0];
+            if (droppedFile && /\.(fountain|fdx|txt)$/i.test(droppedFile.name) && editor && !isReadOnly) {
+                e.preventDefault();
+                droppedFile.text().then((content) => {
+                    if (!content) return;
+                    if (droppedFile.name.toLowerCase().endsWith(".fdx")) {
+                        editor.commands.setContent(parseFdx(content));
+                        setScriptTitle(droppedFile.name.replace(/\.fdx$/i, ""));
+                    } else {
+                        editor.commands.setContent(parseFountain(content));
+                        setScriptTitle(droppedFile.name.replace(/\.(fountain|txt)$/i, ""));
+                    }
+                    announce(`Imported ${droppedFile.name}`);
+                });
+                return;
+            }
             const data = e.dataTransfer.getData("text/plain");
             if (!data.startsWith("screenplay-node:") || !editor) return;
             e.preventDefault();
@@ -1300,7 +1778,7 @@ function ScreenplayEditorContent() {
             }
             setDropIndicator(null);
         },
-        [editor, handleMoveBlock]
+        [editor, handleMoveBlock, isReadOnly]
     );
 
     // load initial script content from server or local draft on mount
@@ -1348,9 +1826,7 @@ function ScreenplayEditorContent() {
                                 targetScriptId = created.id;
                                 window.history.replaceState(null, "", `?id=${encodeURIComponent(targetScriptId)}`);
                             }
-                        } catch (e) {
-                            console.error("Auto script creation failed", e);
-                        }
+                        } catch {}
                     }
                 }
 
@@ -1362,22 +1838,24 @@ function ScreenplayEditorContent() {
                     try {
                         const script = await ScriptApiClient.getScript(targetScriptId);
                         if (!isCancelled && script) {
+                            lastRemoteUpdatedAtRef.current = script.updatedAt ?? null;
+                            dirtyRef.current = false;
                             setScriptTitle(script.title);
                             if (script.titlePage) {
-                                setTitlePageData((prev) => ({
-                                    ...prev,
-                                    title: (script.titlePage as any)?.title || script.title || prev.title,
-                                    author: (script.titlePage as any)?.author || prev.author,
-                                    basedOn: (script.titlePage as any)?.basedOn ?? prev.basedOn,
-                                    contact: (script.titlePage as any)?.contact ?? prev.contact,
-                                    draftInfo: (script.titlePage as any)?.draftInfo ?? prev.draftInfo
-                                }));
+                                const tp = script.titlePage as any;
+                                setTitlePageData({
+                                    title: tp?.title || script.title || DEFAULT_TITLE_PAGE.title,
+                                    author: tp?.author ?? "",
+                                    basedOn: tp?.basedOn ?? "",
+                                    contact: tp?.contact ?? "",
+                                    draftInfo: tp?.draftInfo ?? "",
+                                    epigraph: tp?.epigraph ?? ""
+                                });
                             } else {
-                                setTitlePageData((prev) => ({
-                                    ...prev,
-                                    title: script.title,
-                                    author: ""
-                                }));
+                                setTitlePageData({
+                                    ...DEFAULT_TITLE_PAGE,
+                                    title: script.title || DEFAULT_TITLE_PAGE.title
+                                });
                             }
 
                             if (script.content && typeof script.content === "object" && (script.content as any).type === "doc") {
@@ -1393,8 +1871,7 @@ function ScreenplayEditorContent() {
                                 setVersions(serverVersions.map(toClientVersionSnapshot));
                             }
                         }
-                    } catch (e) {
-                        console.error("Failed to load script from server", e);
+                    } catch {
                         if (!isAdmin) {
                             window.location.href = "/studio/script";
                             return;
@@ -1435,8 +1912,7 @@ function ScreenplayEditorContent() {
                     isHydratedRef.current = true;
                     analyzeScript(editor);
                 }
-            } catch (err) {
-                console.error("Initialization error", err);
+            } catch {
                 isHydratedRef.current = true;
             }
         }
@@ -1448,88 +1924,50 @@ function ScreenplayEditorContent() {
         };
     }, [editor, scriptId, analyzeScript]);
 
-    const applyRemoteContent = useCallback((ed: typeof editor, remoteDoc: any) => {
+    const applyRemoteContent = useCallback((ed: typeof editor, remoteDoc: any, remoteUpdatedAt?: string | null) => {
         if (!ed || !remoteDoc || typeof remoteDoc !== "object" || remoteDoc.type !== "doc") return;
+
+        // never overwrite local state while edits are unsaved, saving, or within the idle grace window
+        const isLocallyActive =
+            dirtyRef.current ||
+            remoteSaveInFlightRef.current ||
+            debouncedPersistRef.current !== null ||
+            debouncedSaveRef.current !== null ||
+            isComposingRef.current ||
+            Date.now() - lastTypedRef.current < 10_000;
+        if (isLocallyActive) {
+            return;
+        }
 
         const currentDocJson = ed.getJSON();
         if (JSON.stringify(currentDocJson) === JSON.stringify(remoteDoc)) {
+            if (remoteUpdatedAt) lastRemoteUpdatedAtRef.current = remoteUpdatedAt;
             return;
         }
 
-        const isDirty = debouncedSaveRef.current !== null;
-        const isFocused = ed.isFocused;
+        const { selection } = ed.state;
+        const from = selection.from;
+        const to = selection.to;
+        const scrollContainer = scrollRef.current;
+        const prevScroll = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
 
-        // if idle or not actively typing, replace full content smoothly
-        if (!isDirty || !isFocused) {
-            const { selection } = ed.state;
-            const from = selection.from;
-            const to = selection.to;
-            const scrollContainer = document.querySelector(".screenplay-scroll-container");
-            const prevScroll = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+        ed.commands.setContent(remoteDoc, { emitUpdate: false });
+        if (remoteUpdatedAt) lastRemoteUpdatedAtRef.current = remoteUpdatedAt;
 
-            ed.commands.setContent(remoteDoc, { emitUpdate: false });
-
-            const docSize = ed.state.doc.content.size;
-            const safeFrom = Math.min(Math.max(1, from), docSize);
-            const safeTo = Math.min(Math.max(1, to), docSize);
-            try {
-                ed.commands.setTextSelection({ from: safeFrom, to: safeTo });
-            } catch {}
-
-            if (scrollContainer) {
-                scrollContainer.scrollTop = prevScroll;
-            }
-
-            const storageKey = currentStorageKeyRef.current;
-            localStorage.setItem(storageKey, JSON.stringify(remoteDoc));
-            analyzeScriptRef.current(ed);
-            return;
-        }
-
-        // if local user has in-flight edits in an active block, reconcile non-destructively:
+        const docSize = ed.state.doc.content.size;
+        const safeFrom = Math.min(Math.max(1, from), docSize);
+        const safeTo = Math.min(Math.max(1, to), docSize);
         try {
-            const activeBlockIdx = ed.state.selection.$from.index(0);
-            const localBlocks = Array.isArray(currentDocJson.content) ? currentDocJson.content : [];
-            const remoteBlocks = Array.isArray(remoteDoc.content) ? remoteDoc.content : [];
+            ed.commands.setTextSelection({ from: safeFrom, to: safeTo });
+        } catch {}
 
-            const mergedBlocks = [...remoteBlocks];
-            if (localBlocks[activeBlockIdx]) {
-                if (activeBlockIdx < mergedBlocks.length) {
-                    mergedBlocks[activeBlockIdx] = localBlocks[activeBlockIdx];
-                } else {
-                    mergedBlocks.push(localBlocks[activeBlockIdx]);
-                }
-            }
-
-            const mergedDoc = {
-                ...remoteDoc,
-                content: mergedBlocks
-            };
-
-            const { selection } = ed.state;
-            const from = selection.from;
-            const to = selection.to;
-            const scrollContainer = document.querySelector(".screenplay-scroll-container");
-            const prevScroll = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
-
-            ed.commands.setContent(mergedDoc, { emitUpdate: false });
-
-            const docSize = ed.state.doc.content.size;
-            const safeFrom = Math.min(Math.max(1, from), docSize);
-            const safeTo = Math.min(Math.max(1, to), docSize);
-            try {
-                ed.commands.setTextSelection({ from: safeFrom, to: safeTo });
-            } catch {}
-
-            if (scrollContainer) {
-                scrollContainer.scrollTop = prevScroll;
-            }
-
-            analyzeScriptRef.current(ed);
-        } catch {
-            ed.commands.setContent(remoteDoc, { emitUpdate: false });
-            analyzeScriptRef.current(ed);
+        if (scrollContainer) {
+            scrollContainer.scrollTop = prevScroll;
         }
+
+        const storageKey = currentStorageKeyRef.current;
+        localStorage.setItem(storageKey, JSON.stringify(remoteDoc));
+        analyzeScriptRef.current(ed);
     }, []);
 
     // live real-time collaborative autosync stream
@@ -1543,21 +1981,23 @@ function ScreenplayEditorContent() {
             if (userRef.current?.id && event.userId === userRef.current.id) return;
 
             if (event.type === "script.updated") {
-                if (event.title && event.title !== scriptTitle) {
+                if (titleSaveRef.current === null && event.title && event.title !== scriptTitle) {
                     setScriptTitle(event.title);
                 }
-                if (event.titlePage) {
+                if (titlePageSaveRef.current === null && event.titlePage) {
+                    const tp = event.titlePage as any;
                     setTitlePageData((prev) => ({
                         ...prev,
-                        title: event.titlePage?.title || prev.title,
-                        author: event.titlePage?.author ?? prev.author,
-                        basedOn: event.titlePage?.basedOn ?? prev.basedOn,
-                        contact: event.titlePage?.contact ?? prev.contact,
-                        draftInfo: event.titlePage?.draftInfo ?? prev.draftInfo
+                        title: tp?.title || prev.title,
+                        author: tp?.author ?? prev.author,
+                        basedOn: tp?.basedOn ?? prev.basedOn,
+                        contact: tp?.contact ?? prev.contact,
+                        draftInfo: tp?.draftInfo ?? prev.draftInfo,
+                        epigraph: tp?.epigraph ?? prev.epigraph
                     }));
                 }
                 if (event.content && typeof event.content === "object" && (event.content as any).type === "doc") {
-                    applyRemoteContent(editor, event.content);
+                    applyRemoteContent(editor, event.content, event.updatedAt);
                 }
             } else if (event.type === "script.version_created") {
                 ScriptApiClient.listVersions(activeId)
@@ -1571,63 +2011,161 @@ function ScreenplayEditorContent() {
         };
     }, [scriptId, editor, scriptTitle, applyRemoteContent]);
 
-    // fallback background synchronization
+    // keep pagination extension storage synced with page view and paper size
+    useEffect(() => {
+        if (!editor || editor.isDestroyed) return;
+        const pStorage = (editor.storage as any).screenplayPagination;
+        if (!pStorage) return;
+        const paper = prefs.paperSize === "a4" ? "a4" : "letter";
+        if (pStorage.isPageView === isPageView && pStorage.paperSize === paper) return;
+        pStorage.isPageView = isPageView;
+        pStorage.paperSize = paper;
+        editor.view.dispatch(editor.state.tr.setMeta("screenplayLayoutChanged", true));
+        analyzeScriptRef.current(editor);
+    }, [editor, isPageView, prefs.paperSize]);
+
+    // flush pending debounced local/remote saves before backgrounding or closing
+    useEffect(() => {
+        const flushPending = () => {
+            const ed = editorRef.current;
+            if (!ed || ed.isDestroyed || isReadOnlyRef.current || !isHydratedRef.current) return;
+            const hadPending = debouncedPersistRef.current !== null || debouncedSaveRef.current !== null || dirtyRef.current;
+            if (debouncedPersistRef.current) {
+                clearTimeout(debouncedPersistRef.current);
+                debouncedPersistRef.current = null;
+            }
+            if (debouncedSaveRef.current) {
+                clearTimeout(debouncedSaveRef.current);
+                debouncedSaveRef.current = null;
+            }
+            // skip pushing unchanged docs on background/close so an idle client never clobbers newer remote edits
+            if (!hadPending) return;
+            try {
+                const json = ed.getJSON();
+                localStorage.setItem(currentStorageKeyRef.current, JSON.stringify(json));
+                const words = ed.storage.characterCount?.words?.() || 0;
+                let detectedSceneCount = 0;
+                ed.state.doc.descendants((node: any) => {
+                    if (node.type.name === "sceneHeading") detectedSceneCount++;
+                });
+                const activeId = scriptIdRef.current;
+                if (activeId) {
+                    const editSeq = localEditSeqRef.current;
+                    remoteSaveInFlightRef.current = true;
+                    updateScript(activeId, { wordCount: words, sceneCount: detectedSceneCount });
+                    ScriptApiClient.updateScript(activeId, {
+                        content: json,
+                        wordCount: words,
+                        sceneCount: detectedSceneCount
+                    })
+                        .then((saved) => {
+                            if (activeId === scriptIdRef.current) {
+                                if (saved?.updatedAt) lastRemoteUpdatedAtRef.current = saved.updatedAt;
+                                if (editSeq === localEditSeqRef.current) dirtyRef.current = false;
+                            }
+                        })
+                        .catch(() => {})
+                        .finally(() => {
+                            remoteSaveInFlightRef.current = false;
+                        });
+                }
+            } catch {}
+        };
+        const onVisibilityChange = () => {
+            if (document.visibilityState === "hidden") flushPending();
+        };
+        document.addEventListener("visibilitychange", onVisibilityChange);
+        window.addEventListener("pagehide", flushPending);
+        return () => {
+            document.removeEventListener("visibilitychange", onVisibilityChange);
+            window.removeEventListener("pagehide", flushPending);
+            flushPending();
+        };
+    }, []);
+
+    // fallback background synchronization (only after user has been idle with no unsaved edits)
     useEffect(() => {
         const activeId = scriptId;
         if (!activeId || !editor) return;
 
+        const isEditingBusy = () =>
+            debouncedPersistRef.current !== null ||
+            debouncedSaveRef.current !== null ||
+            remoteSaveInFlightRef.current ||
+            dirtyRef.current ||
+            isSavingRef.current ||
+            isComposingRef.current ||
+            Date.now() - lastTypedRef.current < 10_000;
+
         const interval = setInterval(async () => {
-            if (debouncedSaveRef.current !== null || isSaving) return;
+            if (isEditingBusy() || document.visibilityState !== "visible") return;
 
             try {
                 const script = await ScriptApiClient.getScript(activeId);
-                if (!script) return;
+                if (!script || isEditingBusy()) return;
 
-                if (script.title && script.title !== scriptTitle) {
+                if (script.updatedAt && lastRemoteUpdatedAtRef.current) {
+                    const remoteMs = new Date(script.updatedAt).getTime();
+                    const localMs = new Date(lastRemoteUpdatedAtRef.current).getTime();
+                    if (Number.isFinite(remoteMs) && Number.isFinite(localMs) && remoteMs <= localMs) {
+                        return;
+                    }
+                }
+
+                if (titleSaveRef.current === null && script.title && script.title !== scriptTitle) {
                     setScriptTitle(script.title);
                 }
-                if (script.titlePage) {
+                if (titlePageSaveRef.current === null && script.titlePage) {
+                    const tp = script.titlePage as any;
                     setTitlePageData((prev) => ({
                         ...prev,
-                        title: (script.titlePage as any)?.title || script.title || prev.title,
-                        author: (script.titlePage as any)?.author || prev.author,
-                        basedOn: (script.titlePage as any)?.basedOn ?? prev.basedOn,
-                        contact: (script.titlePage as any)?.contact ?? prev.contact,
-                        draftInfo: (script.titlePage as any)?.draftInfo ?? prev.draftInfo
+                        title: tp?.title || script.title || prev.title,
+                        author: tp?.author ?? prev.author,
+                        basedOn: tp?.basedOn ?? prev.basedOn,
+                        contact: tp?.contact ?? prev.contact,
+                        draftInfo: tp?.draftInfo ?? prev.draftInfo,
+                        epigraph: tp?.epigraph ?? prev.epigraph
                     }));
                 }
                 if (script.content && typeof script.content === "object" && (script.content as any).type === "doc") {
-                    applyRemoteContent(editor, script.content);
+                    applyRemoteContent(editor, script.content, script.updatedAt);
                 }
             } catch {}
         }, 5000);
 
         return () => clearInterval(interval);
-    }, [scriptId, editor, scriptTitle, isSaving, applyRemoteContent]);
+    }, [scriptId, editor, scriptTitle, applyRemoteContent]);
 
     const handleUpdateTitlePage = (updates: Partial<TitlePageData>) => {
         if (isReadOnly) return;
-        setTitlePageData((prev) => {
-            const updated = { ...prev, ...updates };
-            const activeId = scriptIdRef.current;
-            if (activeId) {
-                updateScript(activeId, {
-                    title: updated.title,
-                    author: updated.author,
-                    titlePage: updated
-                });
+        const updated = { ...titlePageData, ...updates };
+        setTitlePageData(updated);
+        if (updates.title !== undefined && updates.title !== scriptTitle) {
+            setScriptTitle(updates.title);
+        }
+        triggerSaveIndicator();
+        const activeId = scriptIdRef.current;
+        if (activeId) {
+            updateScript(activeId, {
+                title: updated.title,
+                author: updated.author,
+                titlePage: updated
+            });
+            if (titlePageSaveRef.current) clearTimeout(titlePageSaveRef.current);
+            titlePageSaveRef.current = setTimeout(() => {
+                titlePageSaveRef.current = null;
                 ScriptApiClient.updateScript(activeId, {
                     title: updated.title,
                     titlePage: updated
                 }).catch(() => {});
-            }
-            return updated;
-        });
+            }, 500);
+        }
     };
 
     const handleSelectScene = (pos: number) => {
         if (!editor) return;
-        editor.chain().focus().setTextSelection(pos).run();
+        const target = Math.min(pos + 1, editor.state.doc.content.size);
+        editor.chain().focus().setTextSelection(target).scrollIntoView().run();
     };
 
     const handleDeleteScene = useCallback(
@@ -1704,7 +2242,10 @@ function ScreenplayEditorContent() {
 
     const handleExportPdf = () => {
         if (!editor) return;
-        downloadPdf(editor.getJSON(), scriptTitle, titlePageData, { includeTitlePage: true });
+        void downloadPdfWithFonts(editor.getJSON(), scriptTitle, titlePageData, {
+            includeTitlePage: true,
+            paperSize: prefs.paperSize
+        });
     };
 
     const handleExportFdx = () => {
@@ -1757,17 +2298,24 @@ function ScreenplayEditorContent() {
     const handleTitleChange = (newTitle: string) => {
         if (isReadOnly) return;
         setScriptTitle(newTitle);
+        setTitlePageData((prev) => ({ ...prev, title: newTitle }));
         triggerSaveIndicator();
-        if (scriptId) {
-            updateScript(scriptId, { title: newTitle });
-            ScriptApiClient.updateScript(scriptId, { title: newTitle }).catch(() => {});
+        const activeId = scriptIdRef.current;
+        if (activeId) {
+            updateScript(activeId, { title: newTitle });
+            if (titleSaveRef.current) clearTimeout(titleSaveRef.current);
+            titleSaveRef.current = setTimeout(() => {
+                titleSaveRef.current = null;
+                ScriptApiClient.updateScript(activeId, { title: newTitle }).catch(() => {});
+            }, 500);
         }
     };
 
     if (!mounted) {
         return (
-            <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
-                Initializing Studio...
+            <div className="flex flex-col items-center justify-center gap-3 min-h-dvh bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
+                <StairwayLoader size="md" />
+                <span>Initializing Studio...</span>
             </div>
         );
     }
@@ -1798,7 +2346,7 @@ function ScreenplayEditorContent() {
     }
 
     return (
-        <div className="flex flex-col h-screen overflow-hidden bg-[#1a1c1f] script-editor-page">
+        <div className="flex flex-col h-dvh overflow-hidden bg-[#1a1c1f] script-editor-page">
             <p id="screenplay-editor-help" className="sr-only">
                 Tab and Shift+Tab change the screenplay element. To leave the editor with the keyboard, press Escape then Tab, or press
                 Control+M to make Tab move focus. Control+Slash opens the block menu; Alt+Shift+Up or Down moves the current block.
@@ -1823,8 +2371,14 @@ function ScreenplayEditorContent() {
                 isReadOnly={isReadOnly}
                 user={user}
                 onOpenInviteModal={() => setIsInviteOpen(true)}
+                isPageView={isPageView}
+                onTogglePageView={() => setIsPageView((v) => !v)}
                 pageTheme={pageTheme}
                 onTogglePageTheme={handleTogglePageTheme}
+                prefs={prefs}
+                onChangePrefs={handleChangePrefs}
+                isNotesOpen={isNotesOpen}
+                onToggleNotes={() => setIsNotesOpen((v) => !v)}
                 onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                 onOpenFindReplace={() => setFindReplaceOpen(true)}
                 onInsertImageModal={() => setInsertImageOpen(true)}
@@ -1877,12 +2431,21 @@ function ScreenplayEditorContent() {
                         {/* Left half: Screenplay Canvas */}
                         <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden bg-[#1a1c1f] border-r border-[#33353a]">
                             <main
+                                ref={scrollRef}
                                 id="main"
                                 tabIndex={-1}
+                                onDragOver={(e) => {
+                                    if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+                                }}
+                                onDrop={handleDrop}
                                 onContextMenu={(e) => {
-                                    // allow native context menu inside editor so spellcheck, extensions, and Grammarly show suggestions
-                                    const isInsideEditor = (e.target as HTMLElement)?.closest(".ProseMirror");
-                                    if (isInsideEditor) {
+                                    // allow native context menu inside editor / touch sheets so OS Copy/Select All and spellcheck work
+                                    const target = e.target as HTMLElement | null;
+                                    const isTouch = window.matchMedia("(pointer: coarse)").matches;
+                                    if (
+                                        target?.closest(".ProseMirror") ||
+                                        (isTouch && target?.closest(".screenplay-page-sheet, .screenplay-continuous-mode"))
+                                    ) {
                                         return;
                                     }
                                     e.preventDefault();
@@ -1890,14 +2453,26 @@ function ScreenplayEditorContent() {
                                     setIsContextMenuOpen(true);
                                 }}
                                 onScroll={() => {
-                                    // notify window and document of scroll so extensions (Grammarly, QuillBot, LanguageTool) update their overlay and card positions
+                                    // skip synthetic scroll events on touch so Android/iOS selection handles stay anchored
+                                    if (window.matchMedia("(pointer: coarse)").matches) return;
                                     window.dispatchEvent(new Event("scroll"));
                                     document.dispatchEvent(new Event("scroll"));
                                 }}
+                                style={{ scrollPaddingBottom: "calc(120px + var(--vv-bottom, 0px))" }}
                                 className="flex-1 overflow-y-auto relative"
                             >
                                 {isPageView ? (
-                                    <div className="flex flex-col items-center min-w-fit pt-8 pb-[65vh] px-4 space-y-8 select-text">
+                                    <div
+                                        className={`screenplay-zoom-wrap flex flex-col items-center min-w-0 w-full md:min-w-fit pt-6 md:pt-8 pb-[65vh] px-3 md:px-4 space-y-6 md:space-y-8 select-text ${
+                                            prefs.paperSize === "a4" ? "paper-a4" : ""
+                                        }`}
+                                        style={
+                                            {
+                                                "--courier-font": getFontCss(prefs.scriptFont),
+                                                "--editor-zoom": String(prefs.zoom)
+                                            } as React.CSSProperties
+                                        }
+                                    >
                                         <div className={`screenplay-page-sheet ${pageTheme === "light" ? "screenplay-page-light" : ""}`}>
                                             <TitlePage
                                                 data={titlePageData}
@@ -1910,9 +2485,12 @@ function ScreenplayEditorContent() {
                                         <div
                                             className={`screenplay-page-sheet relative ${pageTheme === "light" ? "screenplay-page-light" : ""}`}
                                             style={{
-                                                minHeight: `calc(${Math.max(1, totalPages)} * 297mm + ${Math.max(0, totalPages - 1)} * 2.5in)`
+                                                minHeight: `calc(${Math.max(1, totalPages)} * ${
+                                                    prefs.paperSize === "a4" ? "297mm" : "11in"
+                                                } + ${Math.max(0, totalPages - 1)} * 24px)`
                                             }}
                                             onMouseMove={handleEditorMouseMove}
+                                            onMouseLeave={handleEditorMouseLeave}
                                             onDragOver={handleDragOver}
                                             onDrop={handleDrop}
                                             onClick={(e) => {
@@ -1986,8 +2564,15 @@ function ScreenplayEditorContent() {
                                     </div>
                                 ) : (
                                     <div
-                                        className={`screenplay-continuous-mode relative ${pageTheme === "light" ? "screenplay-page-light" : ""}`}
+                                        className={`screenplay-zoom-wrap screenplay-continuous-mode relative ${pageTheme === "light" ? "screenplay-page-light" : ""}`}
+                                        style={
+                                            {
+                                                "--courier-font": getFontCss(prefs.scriptFont),
+                                                "--editor-zoom": String(prefs.zoom)
+                                            } as React.CSSProperties
+                                        }
                                         onMouseMove={handleEditorMouseMove}
+                                        onMouseLeave={handleEditorMouseLeave}
                                         onDragOver={handleDragOver}
                                         onDrop={handleDrop}
                                     >
@@ -2089,25 +2674,32 @@ function ScreenplayEditorContent() {
                                     currentFormatting={
                                         activeNodeInfo
                                             ? {
-                                                  alignment: elementFormatting[activeNodeInfo.nodeType]?.alignment,
+                                                  alignment:
+                                                      (editor?.state.doc.nodeAt(activeNodeInfo.pos)?.attrs?.textAlign as
+                                                          "left" | "center" | "right" | undefined) ||
+                                                      elementFormatting[activeNodeInfo.nodeType]?.alignment,
                                                   spacingBefore: elementFormatting[activeNodeInfo.nodeType]?.spacingBefore
                                               }
                                             : undefined
                                     }
                                     onUpdateFormatting={(fmt) => {
                                         if (!activeNodeInfo) return;
-                                        setElementFormatting((prev) => {
-                                            const curr = prev[activeNodeInfo.nodeType] || prev.dialogue || defaultMargin;
-                                            const updated: MarginSettings = {
-                                                ...curr,
-                                                ...(fmt.alignment ? { alignment: fmt.alignment } : {}),
-                                                ...(fmt.spacingBefore !== undefined ? { spacingBefore: fmt.spacingBefore } : {})
-                                            };
-                                            return {
-                                                ...prev,
-                                                [activeNodeInfo.nodeType]: updated
-                                            };
-                                        });
+                                        if (fmt.alignment) {
+                                            editor?.chain().focus().setTextAlign(fmt.alignment).run();
+                                        }
+                                        if (fmt.spacingBefore !== undefined) {
+                                            setElementFormatting((prev) => {
+                                                const curr = prev[activeNodeInfo.nodeType] || prev.dialogue || defaultMargin;
+                                                const updated: MarginSettings = {
+                                                    ...curr,
+                                                    spacingBefore: fmt.spacingBefore as number
+                                                };
+                                                return {
+                                                    ...prev,
+                                                    [activeNodeInfo.nodeType]: updated
+                                                };
+                                            });
+                                        }
                                     }}
                                 />
                             )}
@@ -2126,12 +2718,21 @@ function ScreenplayEditorContent() {
                     /* Script Full Mode */
                     <div className="flex-1 min-w-0 min-h-0 flex flex-col relative overflow-hidden bg-[#1a1c1f]">
                         <main
+                            ref={scrollRef}
                             id="main"
                             tabIndex={-1}
+                            onDragOver={(e) => {
+                                if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+                            }}
+                            onDrop={handleDrop}
                             onContextMenu={(e) => {
-                                // allow native context menu inside editor so spellcheck, extensions, and Grammarly show suggestions
-                                const isInsideEditor = (e.target as HTMLElement)?.closest(".ProseMirror");
-                                if (isInsideEditor) {
+                                // allow native context menu inside editor / touch sheets so OS Copy/Select All and spellcheck work
+                                const target = e.target as HTMLElement | null;
+                                const isTouch = window.matchMedia("(pointer: coarse)").matches;
+                                if (
+                                    target?.closest(".ProseMirror") ||
+                                    (isTouch && target?.closest(".screenplay-page-sheet, .screenplay-continuous-mode"))
+                                ) {
                                     return;
                                 }
                                 e.preventDefault();
@@ -2139,10 +2740,12 @@ function ScreenplayEditorContent() {
                                 setIsContextMenuOpen(true);
                             }}
                             onScroll={() => {
-                                // notify window and document of scroll so extensions (Grammarly, QuillBot, LanguageTool) update their overlay and card positions
+                                // skip synthetic scroll events on touch so Android/iOS selection handles stay anchored
+                                if (window.matchMedia("(pointer: coarse)").matches) return;
                                 window.dispatchEvent(new Event("scroll"));
                                 document.dispatchEvent(new Event("scroll"));
                             }}
+                            style={{ scrollPaddingBottom: "calc(120px + var(--vv-bottom, 0px))" }}
                             className="flex-1 overflow-y-auto relative"
                         >
                             {activePreviewId && (
@@ -2159,7 +2762,17 @@ function ScreenplayEditorContent() {
                             )}
 
                             {isPageView ? (
-                                <div className="flex flex-col items-center min-w-fit pt-8 pb-[65vh] px-4 space-y-8 select-text">
+                                <div
+                                    className={`screenplay-zoom-wrap flex flex-col items-center min-w-0 w-full md:min-w-fit pt-6 md:pt-8 pb-[65vh] px-3 md:px-4 space-y-6 md:space-y-8 select-text ${
+                                        prefs.paperSize === "a4" ? "paper-a4" : ""
+                                    }`}
+                                    style={
+                                        {
+                                            "--courier-font": getFontCss(prefs.scriptFont),
+                                            "--editor-zoom": String(prefs.zoom)
+                                        } as React.CSSProperties
+                                    }
+                                >
                                     <div className={`screenplay-page-sheet ${pageTheme === "light" ? "screenplay-page-light" : ""}`}>
                                         <TitlePage
                                             data={titlePageData}
@@ -2172,9 +2785,12 @@ function ScreenplayEditorContent() {
                                     <div
                                         className={`screenplay-page-sheet relative ${pageTheme === "light" ? "screenplay-page-light" : ""}`}
                                         style={{
-                                            minHeight: `calc(${Math.max(1, totalPages)} * 297mm + ${Math.max(0, totalPages - 1)} * 2.5in)`
+                                            minHeight: `calc(${Math.max(1, totalPages)} * ${
+                                                prefs.paperSize === "a4" ? "297mm" : "11in"
+                                            } + ${Math.max(0, totalPages - 1)} * 24px)`
                                         }}
                                         onMouseMove={handleEditorMouseMove}
+                                        onMouseLeave={handleEditorMouseLeave}
                                         onDragOver={handleDragOver}
                                         onDrop={handleDrop}
                                         onClick={(e) => {
@@ -2248,8 +2864,15 @@ function ScreenplayEditorContent() {
                                 </div>
                             ) : (
                                 <div
-                                    className={`screenplay-continuous-mode relative ${pageTheme === "light" ? "screenplay-page-light" : ""}`}
+                                    className={`screenplay-zoom-wrap screenplay-continuous-mode relative ${pageTheme === "light" ? "screenplay-page-light" : ""}`}
+                                    style={
+                                        {
+                                            "--courier-font": getFontCss(prefs.scriptFont),
+                                            "--editor-zoom": String(prefs.zoom)
+                                        } as React.CSSProperties
+                                    }
                                     onMouseMove={handleEditorMouseMove}
+                                    onMouseLeave={handleEditorMouseLeave}
                                     onDragOver={handleDragOver}
                                     onDrop={handleDrop}
                                 >
@@ -2351,25 +2974,32 @@ function ScreenplayEditorContent() {
                                 currentFormatting={
                                     activeNodeInfo
                                         ? {
-                                              alignment: elementFormatting[activeNodeInfo.nodeType]?.alignment,
+                                              alignment:
+                                                  (editor?.state.doc.nodeAt(activeNodeInfo.pos)?.attrs?.textAlign as
+                                                      "left" | "center" | "right" | undefined) ||
+                                                  elementFormatting[activeNodeInfo.nodeType]?.alignment,
                                               spacingBefore: elementFormatting[activeNodeInfo.nodeType]?.spacingBefore
                                           }
                                         : undefined
                                 }
                                 onUpdateFormatting={(fmt) => {
                                     if (!activeNodeInfo) return;
-                                    setElementFormatting((prev) => {
-                                        const curr = prev[activeNodeInfo.nodeType] || prev.dialogue || defaultMargin;
-                                        const updated: MarginSettings = {
-                                            ...curr,
-                                            ...(fmt.alignment ? { alignment: fmt.alignment } : {}),
-                                            ...(fmt.spacingBefore !== undefined ? { spacingBefore: fmt.spacingBefore } : {})
-                                        };
-                                        return {
-                                            ...prev,
-                                            [activeNodeInfo.nodeType]: updated
-                                        };
-                                    });
+                                    if (fmt.alignment) {
+                                        editor?.chain().focus().setTextAlign(fmt.alignment).run();
+                                    }
+                                    if (fmt.spacingBefore !== undefined) {
+                                        setElementFormatting((prev) => {
+                                            const curr = prev[activeNodeInfo.nodeType] || prev.dialogue || defaultMargin;
+                                            const updated: MarginSettings = {
+                                                ...curr,
+                                                spacingBefore: fmt.spacingBefore as number
+                                            };
+                                            return {
+                                                ...prev,
+                                                [activeNodeInfo.nodeType]: updated
+                                            };
+                                        });
+                                    }
                                 }}
                             />
                         )}
@@ -2390,9 +3020,32 @@ function ScreenplayEditorContent() {
                     }}
                     onSelect={handleSelectSuggestion}
                     onClose={handleCloseSuggestions}
+                    onReposition={handleRepositionSuggestions}
                 />
 
                 {/* Right Drawers */}
+                {!isFocusMode && <NotesDrawer scriptId={scriptId} isOpen={isNotesOpen} onClose={() => setIsNotesOpen(false)} />}
+
+                {!isFocusMode && prefs.grammarCheck && (
+                    <GrammarDrawer
+                        isOpen={isGrammarOpen}
+                        onClose={() => setIsGrammarOpen(false)}
+                        issues={grammarIssues}
+                        isLoading={grammarLoading}
+                        error={grammarError}
+                        customWords={customWords}
+                        whitelistCount={scriptWhitelist.length}
+                        hasIgnored={hasIgnoredGrammar}
+                        onJumpToIssue={handleJumpToGrammarIssue}
+                        onApply={handleApplyGrammarSuggestion}
+                        onFixAll={handleFixAllGrammar}
+                        onIgnore={(issue) => void handleIgnoreGrammar(issue)}
+                        onAddWord={handleAddCustomWord}
+                        onRemoveWord={handleRemoveCustomWord}
+                        onResetIgnored={() => void handleResetIgnoredGrammar()}
+                    />
+                )}
+
                 {!isFocusMode && (
                     <VersionHistoryDrawer
                         versions={versions}
@@ -2435,7 +3088,19 @@ function ScreenplayEditorContent() {
                         editor={editor}
                         isOpen={findReplaceOpen}
                         onClose={() => setFindReplaceOpen(false)}
-                        drawerOffset={isHistoryOpen || isStashOpen}
+                        drawerOffset={isHistoryOpen || isStashOpen || isGrammarOpen}
+                    />
+                )}
+
+                {/* Inline Grammar Quick-Fix Popover */}
+                {prefs.grammarCheck && !isReadOnly && (
+                    <GrammarPopover
+                        issue={activeGrammar?.issue ?? null}
+                        anchorRect={activeGrammar?.rect ?? null}
+                        onApply={handleApplyGrammarSuggestion}
+                        onIgnore={(issue) => void handleIgnoreGrammar(issue)}
+                        onAddToDict={handleAddCustomWord}
+                        onClose={() => setActiveGrammar(null)}
                     />
                 )}
 
@@ -2444,7 +3109,10 @@ function ScreenplayEditorContent() {
                     isOpen={commandPaletteOpen}
                     onClose={() => setCommandPaletteOpen(false)}
                     onSetElement={(t) => {
-                        if (!isReadOnly) editor?.chain().focus().setNode(t).run();
+                        if (!isReadOnly && editor) {
+                            setBlockToType(editor, t);
+                            editor.commands.focus();
+                        }
                     }}
                     onInsertPageBreak={() => {
                         if (!isReadOnly) editor?.chain().focus().setPageBreak().run();
@@ -2463,15 +3131,46 @@ function ScreenplayEditorContent() {
                     onOpenFormattingMenu={isReadOnly ? undefined : () => window.setTimeout(openFormattingMenuAtCursor, 0)}
                 />
 
-                {/* Arc Studio Bottom-Right Status Telemetry Capsule */}
+                {/* Bottom-Right Status Capsule */}
                 {!isFocusMode && layoutMode !== "beatboard" && layoutMode !== "outline" && (
-                    <div className="no-print fixed bottom-12 md:bottom-6 right-4 md:right-6 z-30 flex items-center gap-2 px-2.5 md:px-3 py-1 md:py-1.5 bg-[#16171a]/95 hover:bg-[#212326] border border-[#33353a] rounded-full text-[11px] md:text-xs font-mono text-zinc-400 shadow-xl backdrop-blur-md select-none transition-colors">
+                    <div
+                        className={`no-print fixed bottom-[calc(3.6rem+var(--vv-bottom,0px)+env(safe-area-inset-bottom))] md:bottom-[4.25rem] xl:bottom-5 z-30 flex items-center gap-2 px-2.5 md:px-3 py-1 md:py-1.5 bg-[#16171a]/95 hover:bg-[#212326] border border-[#33353a] rounded-full text-[11px] md:text-xs font-mono text-zinc-400 shadow-xl backdrop-blur-md select-none transition-all ${
+                            isGrammarOpen || isNotesOpen || isHistoryOpen || isStashOpen
+                                ? "right-3 md:right-[21.5rem] lg:right-[23.5rem]"
+                                : "right-3 md:right-6"
+                        }`}
+                    >
+                        {prefs.grammarCheck && !isReadOnly && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsGrammarOpen((v) => !v)}
+                                    aria-label={
+                                        grammarLoading
+                                            ? "Loading grammar checker"
+                                            : `${grammarIssues.length} grammar or spelling issues. Open grammar drawer.`
+                                    }
+                                    aria-expanded={isGrammarOpen}
+                                    title={grammarError || "Open offline grammar check"}
+                                    className="inline-flex items-center gap-1.5 text-zinc-200 hover:text-white transition-colors"
+                                >
+                                    <span className={`w-2 h-2 rounded-full shrink-0 ${grammarDotClass}`} aria-hidden="true" />
+                                    <span className="font-semibold">{grammarLoading ? "..." : grammarIssues.length}</span>
+                                </button>
+                                <span className="text-zinc-600">|</span>
+                            </>
+                        )}
                         <span className="hidden sm:inline">{wordCount} words</span>
                         <span className="hidden sm:inline text-zinc-400">|</span>
                         <span className="text-zinc-200 font-semibold">
                             Page {currentPage} / {totalPages}
                         </span>
                     </div>
+                )}
+
+                {/* Mobile Side Formatting Rail */}
+                {!isFocusMode && layoutMode !== "beatboard" && layoutMode !== "outline" && (
+                    <MobileFormatRail editor={editor} isReadOnly={isReadOnly} />
                 )}
 
                 {/* Mobile Keyboard Accessory Toolbar */}
@@ -2494,7 +3193,7 @@ export default function ScreenplayEditorPage() {
     return (
         <Suspense
             fallback={
-                <div className="flex items-center justify-center min-h-screen bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
+                <div className="flex items-center justify-center min-h-dvh bg-[#1a1c1f] text-zinc-400 font-mono text-xs select-none">
                     Loading Screenplay Editor...
                 </div>
             }

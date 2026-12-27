@@ -378,7 +378,7 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                                 onChange={(e) =>
                                                                     handleUpdateBeat(act.id, card.id, { sceneHeading: e.target.value })
                                                                 }
-                                                                className="bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] truncate max-w-full sm:max-w-xs min-w-0"
+                                                                className="appearance-none bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] truncate max-w-full sm:max-w-xs min-w-0 cursor-pointer"
                                                             >
                                                                 <option value="">(Unlinked)</option>
                                                                 {sceneHeadings.map((h, i) => (

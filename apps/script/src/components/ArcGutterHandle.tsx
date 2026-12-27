@@ -57,7 +57,7 @@ export function ArcGutterHandle({ editor, nodeType, nodePos, top, left, visible,
                 left: `${left}px`,
                 zIndex: 35
             }}
-            className="no-print flex items-center"
+            className="no-print hidden md:flex items-center"
         >
             <button
                 type="button"
