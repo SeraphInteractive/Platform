@@ -2,35 +2,47 @@
 
 import React, { useState, useEffect } from "react";
 import { Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronRight, CornerDownLeft, Search } from "lucide-react";
-import { loadBeatBoard, saveBeatBoard, type BeatColumn, type BeatCard } from "./BeatBoard";
+import { BEAT_BOARD_UPDATED_EVENT, loadBeatBoard, saveBeatBoard, type BeatColumn, type BeatCard } from "./BeatBoard";
 import { useConfirm } from "@/components/Dialog";
 import { announce } from "@/lib/a11y";
+import { scheduleBeatBoardSync } from "@/lib/ScriptApiClient";
 
 interface OutlineViewProps {
     scriptId?: string;
     onInsertBeatToScript?: (title: string, synopsis: string) => void;
     onJumpToScene?: (slugline: string) => void;
     sceneHeadings?: string[];
+    readOnly?: boolean;
 }
 
 const ACT_COLOR_CLASSES = ["border-l-[#4c8aec]", "border-l-amber-500", "border-l-emerald-500", "border-l-purple-500", "border-l-rose-500"];
 
-export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sceneHeadings = [] }: OutlineViewProps) {
+export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sceneHeadings = [], readOnly = false }: OutlineViewProps) {
     const [acts, setActs] = useState<BeatColumn[]>([]);
     const [filterQuery, setFilterQuery] = useState("");
     const [collapsedActs, setCollapsedActs] = useState<Record<string, boolean>>({});
     const { confirm, confirmDialog } = useConfirm();
 
-    // load saved acts from shared storage on mount
+    // load saved acts and refresh whenever remote SSE/poll updates arrive
     useEffect(() => {
         setActs(loadBeatBoard(scriptId));
+        const onUpdated = (event: Event) => {
+            const detail = (event as CustomEvent<{ scriptId?: string }>).detail;
+            if (detail?.scriptId === scriptId) {
+                setActs(loadBeatBoard(scriptId));
+            }
+        };
+        window.addEventListener(BEAT_BOARD_UPDATED_EVENT, onUpdated);
+        return () => window.removeEventListener(BEAT_BOARD_UPDATED_EVENT, onUpdated);
     }, [scriptId]);
 
-    // persist updates to storage so beat board and outline share live state
+    // persist locally immediately and debounce remote sync so beat board and outline share server state
     const updateActs = (newActs: BeatColumn[] | ((prev: BeatColumn[]) => BeatColumn[])) => {
+        if (readOnly) return;
         setActs((prev) => {
             const resolved = typeof newActs === "function" ? newActs(prev) : newActs;
             saveBeatBoard(scriptId, resolved);
+            scheduleBeatBoardSync(scriptId, resolved);
             return resolved;
         });
     };
@@ -170,14 +182,16 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                     >
                         Toggle All
                     </button>
-                    <button
-                        type="button"
-                        onClick={handleAddAct}
-                        className="flex items-center gap-1 px-3 py-1 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded font-medium transition-colors"
-                    >
-                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Add Act</span>
-                    </button>
+                    {!readOnly && (
+                        <button
+                            type="button"
+                            onClick={handleAddAct}
+                            className="flex items-center gap-1 px-3 py-1 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded font-medium transition-colors"
+                        >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Add Act</span>
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -186,13 +200,15 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                 {acts.length === 0 ? (
                     <div className="text-center py-20 text-xs font-mono text-zinc-400 space-y-3">
                         <p>No acts or beats in outline.</p>
-                        <button
-                            type="button"
-                            onClick={handleAddAct}
-                            className="px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded text-xs font-medium"
-                        >
-                            Create First Act
-                        </button>
+                        {!readOnly && (
+                            <button
+                                type="button"
+                                onClick={handleAddAct}
+                                className="px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded text-xs font-medium"
+                            >
+                                Create First Act
+                            </button>
+                        )}
                     </div>
                 ) : (
                     acts.map((act, actIndex) => {
@@ -235,6 +251,8 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                         <input
                                             type="text"
                                             aria-label="Act title"
+                                            maxLength={200}
+                                            readOnly={readOnly}
                                             value={act.title}
                                             onChange={(e) => handleUpdateActTitle(act.id, e.target.value)}
                                             className="bg-transparent font-mono font-bold text-sm text-zinc-100 uppercase tracking-wider focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] focus:bg-[#27292c] focus-visible:ring-2 focus-visible:ring-[#4c8aec] px-1.5 py-0.5 rounded truncate flex-1 min-w-0"
@@ -244,27 +262,29 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                         </span>
                                     </div>
 
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAddBeat(act.id)}
-                                            aria-label={`Add beat to ${act.title}`}
-                                            className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[#27292c] hover:bg-[#33353a] text-zinc-200 rounded border border-[#33353a] transition-colors"
-                                            title="Add beat to this act"
-                                        >
-                                            <Plus className="w-3 h-3 text-[#60a5fa]" aria-hidden="true" />
-                                            <span>Beat</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => void handleDeleteAct(act)}
-                                            aria-label={`Delete act ${act.title}`}
-                                            className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
-                                            title="Delete act"
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </button>
-                                    </div>
+                                    {!readOnly && (
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddBeat(act.id)}
+                                                aria-label={`Add beat to ${act.title}`}
+                                                className="flex items-center gap-1 px-2.5 py-1 text-xs bg-[#27292c] hover:bg-[#33353a] text-zinc-200 rounded border border-[#33353a] transition-colors"
+                                                title="Add beat to this act"
+                                            >
+                                                <Plus className="w-3 h-3 text-[#60a5fa]" aria-hidden="true" />
+                                                <span>Beat</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => void handleDeleteAct(act)}
+                                                aria-label={`Delete act ${act.title}`}
+                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                                                title="Delete act"
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Beats List */}
@@ -292,6 +312,8 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                             <input
                                                                 id={`outline-title-${card.id}`}
                                                                 type="text"
+                                                                maxLength={300}
+                                                                readOnly={readOnly}
                                                                 value={card.title}
                                                                 onChange={(e) =>
                                                                     handleUpdateBeat(act.id, card.id, { title: e.target.value })
@@ -301,50 +323,55 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                         </div>
 
                                                         {/* Actions Toolbar */}
-                                                        <div className="flex items-center gap-1 shrink-0 pt-4">
-                                                            {onInsertBeatToScript && (
+                                                        {!readOnly && (
+                                                            <div className="flex items-center gap-1 shrink-0 pt-4">
+                                                                {onInsertBeatToScript && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            onInsertBeatToScript(
+                                                                                card.title || "Untitled Beat",
+                                                                                card.synopsis
+                                                                            )
+                                                                        }
+                                                                        aria-label={`Insert ${card.title || "beat"} into screenplay`}
+                                                                        className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-[#60a5fa] hover:bg-[#33353a] rounded transition-colors"
+                                                                        title="Insert beat into screenplay"
+                                                                    >
+                                                                        <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
+                                                                    </button>
+                                                                )}
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() =>
-                                                                        onInsertBeatToScript(card.title || "Untitled Beat", card.synopsis)
-                                                                    }
-                                                                    aria-label={`Insert ${card.title || "beat"} into screenplay`}
-                                                                    className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-[#60a5fa] hover:bg-[#33353a] rounded transition-colors"
-                                                                    title="Insert beat into screenplay"
+                                                                    onClick={() => handleMoveBeat(act.id, cardIdx, -1)}
+                                                                    disabled={cardIdx === 0}
+                                                                    aria-label={`Move ${card.title || "beat"} up`}
+                                                                    className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-zinc-200 disabled:opacity-20 hover:bg-[#33353a] rounded transition-colors"
+                                                                    title="Move up"
                                                                 >
-                                                                    <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
+                                                                    <ArrowUp className="w-3 h-3" aria-hidden="true" />
                                                                 </button>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleMoveBeat(act.id, cardIdx, -1)}
-                                                                disabled={cardIdx === 0}
-                                                                aria-label={`Move ${card.title || "beat"} up`}
-                                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-zinc-200 disabled:opacity-20 hover:bg-[#33353a] rounded transition-colors"
-                                                                title="Move up"
-                                                            >
-                                                                <ArrowUp className="w-3 h-3" aria-hidden="true" />
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleMoveBeat(act.id, cardIdx, 1)}
-                                                                disabled={cardIdx === act.cards.length - 1}
-                                                                aria-label={`Move ${card.title || "beat"} down`}
-                                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-zinc-200 disabled:opacity-20 hover:bg-[#33353a] rounded transition-colors"
-                                                                title="Move down"
-                                                            >
-                                                                <ArrowDown className="w-3 h-3" aria-hidden="true" />
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => void handleDeleteBeat(act.id, card)}
-                                                                aria-label={`Delete beat ${card.title || "Untitled beat"}`}
-                                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
-                                                                title="Delete beat"
-                                                            >
-                                                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                                            </button>
-                                                        </div>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleMoveBeat(act.id, cardIdx, 1)}
+                                                                    disabled={cardIdx === act.cards.length - 1}
+                                                                    aria-label={`Move ${card.title || "beat"} down`}
+                                                                    className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-zinc-200 disabled:opacity-20 hover:bg-[#33353a] rounded transition-colors"
+                                                                    title="Move down"
+                                                                >
+                                                                    <ArrowDown className="w-3 h-3" aria-hidden="true" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => void handleDeleteBeat(act.id, card)}
+                                                                    aria-label={`Delete beat ${card.title || "Untitled beat"}`}
+                                                                    className="flex items-center justify-center min-w-6 min-h-6 p-1 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition-colors"
+                                                                    title="Delete beat"
+                                                                >
+                                                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                </button>
+                                                            </div>
+                                                        )}
                                                     </div>
 
                                                     {/* Beat Synopsis */}
@@ -357,6 +384,8 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                         </label>
                                                         <textarea
                                                             id={`outline-synopsis-${card.id}`}
+                                                            maxLength={5000}
+                                                            readOnly={readOnly}
                                                             value={card.synopsis}
                                                             onChange={(e) =>
                                                                 handleUpdateBeat(act.id, card.id, { synopsis: e.target.value })
@@ -374,11 +403,12 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                                             </label>
                                                             <select
                                                                 id={`outline-scene-${card.id}`}
+                                                                disabled={readOnly}
                                                                 value={card.sceneHeading || ""}
                                                                 onChange={(e) =>
                                                                     handleUpdateBeat(act.id, card.id, { sceneHeading: e.target.value })
                                                                 }
-                                                                className="appearance-none bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] truncate max-w-full sm:max-w-xs min-w-0 cursor-pointer"
+                                                                className="appearance-none bg-[#1e2023] border border-[#33353a] focus:border-[#4c8aec] rounded px-2 py-0.5 text-[11px] text-zinc-200 focus:outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#4c8aec] truncate max-w-full sm:max-w-xs min-w-0 cursor-pointer disabled:cursor-default disabled:opacity-80"
                                                             >
                                                                 <option value="">(Unlinked)</option>
                                                                 {sceneHeadings.map((h, i) => (
@@ -403,14 +433,16 @@ export function OutlineView({ scriptId, onInsertBeatToScript, onJumpToScene, sce
                                             ))
                                         )}
 
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAddBeat(act.id)}
-                                            className="w-full py-2 border border-dashed border-[#33353a] hover:border-[#4c8aec] rounded-xl text-xs font-mono text-zinc-400 hover:text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
-                                        >
-                                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                            <span>Add Beat to {act.title}</span>
-                                        </button>
+                                        {!readOnly && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddBeat(act.id)}
+                                                className="w-full py-2 border border-dashed border-[#33353a] hover:border-[#4c8aec] rounded-xl text-xs font-mono text-zinc-400 hover:text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
+                                            >
+                                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                                <span>Add Beat to {act.title}</span>
+                                            </button>
+                                        )}
                                     </div>
                                 )}
                             </section>

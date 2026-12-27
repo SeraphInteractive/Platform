@@ -1,0 +1,1 @@
+ALTER TABLE "screenplays" ADD COLUMN "beat_board" jsonb;

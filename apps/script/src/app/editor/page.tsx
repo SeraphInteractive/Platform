@@ -36,7 +36,7 @@ import { downloadPdfWithFonts } from "@/editor/format/pdf";
 
 import { ScreenplayToolbar, type ViewLayoutMode } from "@/components/ScreenplayToolbar";
 import { SceneNavigator, type SceneItem } from "@/components/SceneNavigator";
-import { BeatBoard } from "@/components/BeatBoard";
+import { BeatBoard, applyRemoteBeatBoard, loadBeatBoard } from "@/components/BeatBoard";
 import { OutlineView } from "@/components/OutlineView";
 import { AutocompleteMenu, AUTOCOMPLETE_LIST_ID, autocompleteOptionId } from "@/components/AutocompleteMenu";
 import { announce } from "@/lib/a11y";
@@ -77,7 +77,14 @@ import { loadPrefs, savePrefs, getFontCss, DEFAULT_PREFS, type EditorPrefs } fro
 import { InviteUserModal } from "@/components/InviteUserModal";
 import { AccessGuard, useStudioAuth, canAccessScript } from "@/components/AccessGuard";
 import { getScriptById, updateScript, getStoredPageTheme, setStoredPageTheme, type PageTheme } from "@/lib/ScriptStorage";
-import { ScriptApiClient, subscribeToScriptEvents } from "@/lib/ScriptApiClient";
+import {
+    SCRIPT_SYNC_TIMESTAMP_EVENT,
+    ScriptApiClient,
+    flushBeatBoardSync,
+    isBeatBoardBusy,
+    scheduleBeatBoardSync,
+    subscribeToScriptEvents
+} from "@/lib/ScriptApiClient";
 import type { ScreenplayEventDto, ScreenplayVersionDto } from "@platform/contracts";
 
 function toClientVersionSnapshot(dto: ScreenplayVersionDto): VersionSnapshot {
@@ -1866,6 +1873,17 @@ function ScreenplayEditorContent() {
                                 setServerRole(script.userRole);
                             }
 
+                            const effectiveReadOnly = !isAdmin && script.userRole === "viewer";
+                            if (Array.isArray(script.beatBoard)) {
+                                applyRemoteBeatBoard(targetScriptId, script.beatBoard);
+                            } else if (script.beatBoard === null && !effectiveReadOnly) {
+                                // backfill pre-sync local beats into postgres once
+                                const localCols = loadBeatBoard(targetScriptId);
+                                if (localCols.length > 0) {
+                                    scheduleBeatBoardSync(targetScriptId, localCols);
+                                }
+                            }
+
                             const serverVersions = await ScriptApiClient.listVersions(targetScriptId).catch(() => []);
                             if (!isCancelled && serverVersions.length > 0) {
                                 setVersions(serverVersions.map(toClientVersionSnapshot));
@@ -1999,6 +2017,12 @@ function ScreenplayEditorContent() {
                 if (event.content && typeof event.content === "object" && (event.content as any).type === "doc") {
                     applyRemoteContent(editor, event.content, event.updatedAt);
                 }
+                if (Array.isArray(event.beatBoard) && !isBeatBoardBusy(activeId)) {
+                    applyRemoteBeatBoard(activeId, event.beatBoard);
+                    if (event.updatedAt) {
+                        lastRemoteUpdatedAtRef.current = event.updatedAt;
+                    }
+                }
             } else if (event.type === "script.version_created") {
                 ScriptApiClient.listVersions(activeId)
                     .then((dtos) => setVersions(dtos.map(toClientVersionSnapshot)))
@@ -2024,11 +2048,27 @@ function ScreenplayEditorContent() {
         analyzeScriptRef.current(editor);
     }, [editor, isPageView, prefs.paperSize]);
 
+    // keep lastRemoteUpdatedAtRef aligned with debounced beat board saves
+    useEffect(() => {
+        const onRemoteTimestamp = (event: Event) => {
+            const detail = (event as CustomEvent<{ scriptId?: string; updatedAt?: string }>).detail;
+            if (detail?.scriptId && detail.scriptId === scriptIdRef.current && detail.updatedAt) {
+                lastRemoteUpdatedAtRef.current = detail.updatedAt;
+            }
+        };
+        window.addEventListener(SCRIPT_SYNC_TIMESTAMP_EVENT, onRemoteTimestamp);
+        return () => window.removeEventListener(SCRIPT_SYNC_TIMESTAMP_EVENT, onRemoteTimestamp);
+    }, []);
+
     // flush pending debounced local/remote saves before backgrounding or closing
     useEffect(() => {
         const flushPending = () => {
             const ed = editorRef.current;
             if (!ed || ed.isDestroyed || isReadOnlyRef.current || !isHydratedRef.current) return;
+            const activeBeatId = scriptIdRef.current;
+            if (activeBeatId) {
+                void flushBeatBoardSync(activeBeatId);
+            }
             const hadPending = debouncedPersistRef.current !== null || debouncedSaveRef.current !== null || dirtyRef.current;
             if (debouncedPersistRef.current) {
                 clearTimeout(debouncedPersistRef.current);
@@ -2129,6 +2169,12 @@ function ScreenplayEditorContent() {
                 }
                 if (script.content && typeof script.content === "object" && (script.content as any).type === "doc") {
                     applyRemoteContent(editor, script.content, script.updatedAt);
+                }
+                if (Array.isArray(script.beatBoard) && !isBeatBoardBusy(activeId)) {
+                    applyRemoteBeatBoard(activeId, script.beatBoard);
+                }
+                if (script.updatedAt) {
+                    lastRemoteUpdatedAtRef.current = script.updatedAt;
                 }
             } catch {}
         }, 5000);
@@ -2409,7 +2455,8 @@ function ScreenplayEditorContent() {
                     <main id="main" tabIndex={-1} className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden outline-none">
                         <OutlineView
                             scriptId={scriptId || undefined}
-                            onInsertBeatToScript={handleInsertBeat}
+                            readOnly={isReadOnly}
+                            onInsertBeatToScript={isReadOnly ? undefined : handleInsertBeat}
                             onJumpToScene={(slugline) => {
                                 const matched = scenes.find((s) => s.slugline.toLowerCase() === slugline.toLowerCase());
                                 setLayoutMode("script");
@@ -2422,7 +2469,8 @@ function ScreenplayEditorContent() {
                     <main id="main" tabIndex={-1} className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden outline-none">
                         <BeatBoard
                             scriptId={scriptId || undefined}
-                            onInsertBeatToScript={handleInsertBeat}
+                            readOnly={isReadOnly}
+                            onInsertBeatToScript={isReadOnly ? undefined : handleInsertBeat}
                             sceneHeadings={scenes.map((s) => s.slugline)}
                         />
                     </main>
@@ -2709,7 +2757,8 @@ function ScreenplayEditorContent() {
                         <aside className="w-1/2 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#16171a]">
                             <BeatBoard
                                 scriptId={scriptId || undefined}
-                                onInsertBeatToScript={handleInsertBeat}
+                                readOnly={isReadOnly}
+                                onInsertBeatToScript={isReadOnly ? undefined : handleInsertBeat}
                                 sceneHeadings={scenes.map((s) => s.slugline)}
                             />
                         </aside>

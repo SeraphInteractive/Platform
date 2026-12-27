@@ -1,3 +1,4 @@
+import type { BeatColumnDto } from "@platform/contracts";
 import type { RaidSeverity } from "@platform/scoring";
 
 export enum RoundEventType {
@@ -46,6 +47,7 @@ export interface ScriptUpdatedEvent {
     readonly title?: string;
     readonly content?: unknown;
     readonly titlePage?: unknown;
+    readonly beatBoard?: BeatColumnDto[] | null;
     readonly wordCount?: number;
     readonly sceneCount?: number;
 }

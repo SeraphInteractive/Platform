@@ -530,6 +530,25 @@ export const screenplaySummarySchema = z
     })
     .meta({ id: "ScreenplaySummary" });
 
+export const beatCardSchema = z
+    .object({
+        id: z.string().min(1).max(120),
+        title: z.string().max(300),
+        synopsis: z.string().max(5000),
+        sceneHeading: z.string().max(300).optional()
+    })
+    .meta({ id: "BeatCard" });
+
+export const beatColumnSchema = z
+    .object({
+        id: z.string().min(1).max(120),
+        title: z.string().max(200),
+        cards: z.array(beatCardSchema).max(500)
+    })
+    .meta({ id: "BeatColumn" });
+
+export const beatBoardSchema = z.array(beatColumnSchema).max(100);
+
 export const screenplaySchema = z
     .object({
         id: uuidSchema,
@@ -538,6 +557,7 @@ export const screenplaySchema = z
         title: z.string().min(1).max(200),
         content: z.record(z.string(), z.any()).or(z.array(z.any())),
         titlePage: z.record(z.string(), z.any()).nullable(),
+        beatBoard: beatBoardSchema.nullable().default(null),
         shelfId: uuidSchema.nullable(),
         category: z.string().nullable(),
         wordCount: z.number().int().nonnegative(),
@@ -554,6 +574,7 @@ export const createScreenplaySchema = z
         title: z.string().trim().min(1).max(200).default("Untitled Screenplay"),
         content: z.record(z.string(), z.any()).or(z.array(z.any())).optional(),
         titlePage: z.record(z.string(), z.any()).nullable().optional(),
+        beatBoard: beatBoardSchema.nullable().optional(),
         shelfId: uuidSchema.nullable().optional(),
         category: z.string().max(100).nullable().optional(),
         wordCount: z.number().int().nonnegative().default(0).optional(),
@@ -566,6 +587,7 @@ export const updateScreenplaySchema = z
         title: z.string().trim().min(1).max(200).optional(),
         content: z.record(z.string(), z.any()).or(z.array(z.any())).optional(),
         titlePage: z.record(z.string(), z.any()).nullable().optional(),
+        beatBoard: beatBoardSchema.nullable().optional(),
         shelfId: uuidSchema.nullable().optional(),
         category: z.string().max(100).nullable().optional(),
         wordCount: z.number().int().nonnegative().optional(),
@@ -583,6 +605,7 @@ export const screenplayEventSchema = z
             title: z.string().optional(),
             content: z.record(z.string(), z.any()).or(z.array(z.any())).optional(),
             titlePage: z.record(z.string(), z.any()).nullable().optional(),
+            beatBoard: beatBoardSchema.nullable().optional(),
             wordCount: z.number().int().nonnegative().optional(),
             sceneCount: z.number().int().nonnegative().optional()
         }),
@@ -597,6 +620,8 @@ export const screenplayEventSchema = z
     ])
     .meta({ id: "ScreenplayEvent" });
 
+export type BeatCardDto = z.infer<typeof beatCardSchema>;
+export type BeatColumnDto = z.infer<typeof beatColumnSchema>;
 export type ScreenplayShelfDto = z.infer<typeof screenplayShelfSchema>;
 export type CreateScreenplayShelfDto = z.input<typeof createScreenplayShelfSchema>;
 export type ScreenplayCollaboratorDto = z.infer<typeof screenplayCollaboratorSchema>;

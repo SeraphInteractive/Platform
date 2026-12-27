@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { Plus, Trash2, CornerDownLeft, Layers, Bookmark, ArrowLeft, ArrowRight, Check, Film } from "lucide-react";
 import { useConfirm } from "@/components/Dialog";
 import { announce } from "@/lib/a11y";
+import { scheduleBeatBoardSync } from "@/lib/ScriptApiClient";
 
 export interface BeatCard {
     id: string;
@@ -22,7 +23,10 @@ interface BeatBoardProps {
     scriptId?: string;
     onInsertBeatToScript?: (title: string, synopsis: string) => void;
     sceneHeadings?: string[];
+    readOnly?: boolean;
 }
+
+export const BEAT_BOARD_UPDATED_EVENT = "stairway:beatboard-updated";
 
 export function beatBoardStorageKey(scriptId?: string): string {
     return `stairway_beatboard_${scriptId || "default"}`;
@@ -47,20 +51,46 @@ export function saveBeatBoard(scriptId: string | undefined, columns: BeatColumn[
     } catch {}
 }
 
-export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }: BeatBoardProps) {
+export function notifyBeatBoardUpdated(scriptId?: string): void {
+    if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+    window.dispatchEvent(new CustomEvent(BEAT_BOARD_UPDATED_EVENT, { detail: { scriptId } }));
+}
+
+export function applyRemoteBeatBoard(scriptId: string | undefined, columns: BeatColumn[]): boolean {
+    if (typeof window === "undefined") return false;
+    const current = loadBeatBoard(scriptId);
+    if (JSON.stringify(current) === JSON.stringify(columns)) {
+        return false;
+    }
+    saveBeatBoard(scriptId, columns);
+    notifyBeatBoardUpdated(scriptId);
+    return true;
+}
+
+export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [], readOnly = false }: BeatBoardProps) {
     const [columns, setColumns] = useState<BeatColumn[]>([]);
     const { confirm, confirmDialog } = useConfirm();
 
-    // load saved columns from local storage on mount or when scriptId changes
+    // load saved columns and refresh whenever remote SSE/poll updates arrive
     useEffect(() => {
         setColumns(loadBeatBoard(scriptId));
+        const onUpdated = (event: Event) => {
+            const detail = (event as CustomEvent<{ scriptId?: string }>).detail;
+            if (detail?.scriptId === scriptId) {
+                setColumns(loadBeatBoard(scriptId));
+            }
+        };
+        window.addEventListener(BEAT_BOARD_UPDATED_EVENT, onUpdated);
+        return () => window.removeEventListener(BEAT_BOARD_UPDATED_EVENT, onUpdated);
     }, [scriptId]);
 
-    // sync columns to local storage on change
+    // persist locally immediately and debounce remote sync
     const updateColumnsAndPersist = (newCols: BeatColumn[] | ((prev: BeatColumn[]) => BeatColumn[])) => {
+        if (readOnly) return;
         setColumns((prev) => {
             const resolved = typeof newCols === "function" ? newCols(prev) : newCols;
             saveBeatBoard(scriptId, resolved);
+            scheduleBeatBoardSync(scriptId, resolved);
             return resolved;
         });
     };
@@ -75,6 +105,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
     const [columnTitleDraft, setColumnTitleDraft] = useState("");
 
     const startEditCard = (card: BeatCard) => {
+        if (readOnly) return;
         setEditingCardId(card.id);
         setCardDraft({
             title: card.title,
@@ -118,6 +149,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
     };
 
     const deleteCard = async (columnId: string, card: BeatCard) => {
+        if (readOnly) return;
         const label = card.title || "Untitled Beat";
         const ok = await confirm({
             title: "Delete beat?",
@@ -179,6 +211,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
     };
 
     const startEditColumn = (col: BeatColumn) => {
+        if (readOnly) return;
         setEditingColumnId(col.id);
         setColumnTitleDraft(col.title);
     };
@@ -192,6 +225,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
 
     // allow deleting any column including initial column
     const deleteColumn = async (column: BeatColumn) => {
+        if (readOnly) return;
         const ok = await confirm({
             title: "Delete column?",
             message:
@@ -239,7 +273,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                     </span>
                 </div>
                 <div className="flex items-center gap-2">
-                    {sceneHeadings.length > 0 && (
+                    {!readOnly && sceneHeadings.length > 0 && (
                         <button
                             type="button"
                             onClick={syncScenesAsCards}
@@ -257,14 +291,16 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                 {columns.length === 0 ? (
                     <div className="flex flex-col items-center justify-center h-full min-h-48 text-center text-xs font-mono text-slate-400 space-y-3">
                         <p>No acts or beats yet.</p>
-                        <button
-                            type="button"
-                            onClick={addColumn}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded text-xs font-medium transition-colors"
-                        >
-                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Create First Act</span>
-                        </button>
+                        {!readOnly && (
+                            <button
+                                type="button"
+                                onClick={addColumn}
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#2f6fd6] hover:bg-[#2a68d0] text-white rounded text-xs font-medium transition-colors"
+                            >
+                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Create First Act</span>
+                            </button>
+                        )}
                     </div>
                 ) : (
                     <div className="flex gap-5 min-w-max h-full min-h-0 items-start">
@@ -276,7 +312,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                             >
                                 {/* Column Header */}
                                 <div className="shrink-0 flex items-center justify-between px-4 py-3 border-b border-[#222533] bg-[#171a25] rounded-t-lg">
-                                    {editingColumnId === column.id ? (
+                                    {editingColumnId === column.id && !readOnly ? (
                                         <div className="flex items-center gap-1 flex-1 mr-2">
                                             <span id={`beat-col-${column.id}`} className="sr-only">
                                                 {column.title}
@@ -284,6 +320,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                             <input
                                                 type="text"
                                                 aria-label="Column title"
+                                                maxLength={200}
                                                 value={columnTitleDraft}
                                                 onChange={(e) => setColumnTitleDraft(e.target.value)}
                                                 onKeyDown={(e) => {
@@ -305,15 +342,21 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                     ) : (
                                         <div className="flex items-center gap-2 flex-1 min-w-0">
                                             <h3 id={`beat-col-${column.id}`} className="min-w-0">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => startEditColumn(column)}
-                                                    className="block max-w-full text-left text-xs font-semibold text-slate-200 uppercase tracking-wider cursor-pointer hover:text-white truncate rounded"
-                                                    title="Click to rename"
-                                                    aria-label={`${column.title}, rename column`}
-                                                >
-                                                    {column.title}
-                                                </button>
+                                                {readOnly ? (
+                                                    <span className="block max-w-full text-left text-xs font-semibold text-slate-200 uppercase tracking-wider truncate">
+                                                        {column.title}
+                                                    </span>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => startEditColumn(column)}
+                                                        className="block max-w-full text-left text-xs font-semibold text-slate-200 uppercase tracking-wider cursor-pointer hover:text-white truncate rounded"
+                                                        title="Click to rename"
+                                                        aria-label={`${column.title}, rename column`}
+                                                    >
+                                                        {column.title}
+                                                    </button>
+                                                )}
                                             </h3>
                                             <span className="text-[11px] font-mono text-slate-400 px-1.5 py-0.2 rounded bg-[#0e1017] border border-[#222533] shrink-0">
                                                 {column.cards.length}
@@ -322,26 +365,28 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                         </div>
                                     )}
 
-                                    <div className="flex items-center gap-1">
-                                        <button
-                                            type="button"
-                                            onClick={() => addCard(column.id)}
-                                            className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 rounded hover:bg-[#1f2230] transition-colors"
-                                            title="Add beat card"
-                                            aria-label={`Add beat card to ${column.title}`}
-                                        >
-                                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => void deleteColumn(column)}
-                                            className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-red-400 rounded hover:bg-[#1f2230] transition-colors"
-                                            title="Delete column"
-                                            aria-label={`Delete column ${column.title}`}
-                                        >
-                                            <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                        </button>
-                                    </div>
+                                    {!readOnly && (
+                                        <div className="flex items-center gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => addCard(column.id)}
+                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 rounded hover:bg-[#1f2230] transition-colors"
+                                                title="Add beat card"
+                                                aria-label={`Add beat card to ${column.title}`}
+                                            >
+                                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => void deleteColumn(column)}
+                                                className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-red-400 rounded hover:bg-[#1f2230] transition-colors"
+                                                title="Delete column"
+                                                aria-label={`Delete column ${column.title}`}
+                                            >
+                                                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Cards List */}
@@ -356,7 +401,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                 aria-label={displayTitle}
                                                 className="group p-4 bg-[#181a26] hover:bg-[#1d2030] border border-[#262938] hover:border-[#383d52] rounded-lg transition-all shadow-sm relative flex flex-col"
                                             >
-                                                {isEditing ? (
+                                                {isEditing && !readOnly ? (
                                                     <div
                                                         className="space-y-2.5"
                                                         onKeyDown={(e) => {
@@ -376,6 +421,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             <input
                                                                 id={`beat-${card.id}-title`}
                                                                 type="text"
+                                                                maxLength={300}
                                                                 autoFocus
                                                                 value={cardDraft.title}
                                                                 onChange={(e) =>
@@ -395,6 +441,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             <input
                                                                 id={`beat-${card.id}-slug`}
                                                                 type="text"
+                                                                maxLength={300}
                                                                 value={cardDraft.sceneHeading}
                                                                 onChange={(e) =>
                                                                     setCardDraft((prev) => ({ ...prev, sceneHeading: e.target.value }))
@@ -412,6 +459,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                             </label>
                                                             <textarea
                                                                 id={`beat-${card.id}-synopsis`}
+                                                                maxLength={5000}
                                                                 value={cardDraft.synopsis}
                                                                 onChange={(e) =>
                                                                     setCardDraft((prev) => ({ ...prev, synopsis: e.target.value }))
@@ -451,25 +499,37 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                         {/* the title is a real button so cards can be edited from the keyboard;
                                                         the synopsis stays clickable for pointer users as before */}
                                                         <h4>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => startEditCard(card)}
-                                                                aria-label={`${displayTitle}, edit beat`}
-                                                                className={`text-left text-[13px] font-semibold cursor-pointer tracking-tight leading-snug rounded ${
-                                                                    card.title
-                                                                        ? "text-slate-100 group-hover:text-white"
-                                                                        : "text-slate-400 italic group-hover:text-slate-200"
-                                                                }`}
-                                                            >
-                                                                {displayTitle}
-                                                            </button>
+                                                            {readOnly ? (
+                                                                <span
+                                                                    className={`text-left text-[13px] font-semibold tracking-tight leading-snug ${
+                                                                        card.title ? "text-slate-100" : "text-slate-400 italic"
+                                                                    }`}
+                                                                >
+                                                                    {displayTitle}
+                                                                </span>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => startEditCard(card)}
+                                                                    aria-label={`${displayTitle}, edit beat`}
+                                                                    className={`text-left text-[13px] font-semibold cursor-pointer tracking-tight leading-snug rounded ${
+                                                                        card.title
+                                                                            ? "text-slate-100 group-hover:text-white"
+                                                                            : "text-slate-400 italic group-hover:text-slate-200"
+                                                                    }`}
+                                                                >
+                                                                    {displayTitle}
+                                                                </button>
+                                                            )}
                                                         </h4>
 
                                                         {/* High-Contrast Legible Synopsis */}
                                                         {card.synopsis && (
                                                             <p
-                                                                onClick={() => startEditCard(card)}
-                                                                className="mt-2 text-xs text-slate-300 group-hover:text-slate-200 cursor-pointer whitespace-pre-wrap leading-relaxed"
+                                                                onClick={readOnly ? undefined : () => startEditCard(card)}
+                                                                className={`mt-2 text-xs text-slate-300 whitespace-pre-wrap leading-relaxed ${
+                                                                    readOnly ? "" : "group-hover:text-slate-200 cursor-pointer"
+                                                                }`}
                                                             >
                                                                 {card.synopsis}
                                                             </p>
@@ -477,7 +537,7 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
 
                                                         {/* Footer Actions */}
                                                         <div className="flex items-center justify-between pt-3 mt-3 border-t border-[#242738] text-[11px] text-slate-400">
-                                                            {onInsertBeatToScript ? (
+                                                            {onInsertBeatToScript && !readOnly ? (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => onInsertBeatToScript(displayTitle, card.synopsis)}
@@ -491,39 +551,41 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                                                 <div />
                                                             )}
 
-                                                            <div className="flex items-center gap-1">
-                                                                {colIndex > 0 && (
+                                                            {!readOnly && (
+                                                                <div className="flex items-center gap-1">
+                                                                    {colIndex > 0 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => moveCard(colIndex, colIndex - 1, card.id)}
+                                                                            className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 transition-colors rounded"
+                                                                            title="Move to previous act"
+                                                                            aria-label={`Move ${displayTitle} to previous act`}
+                                                                        >
+                                                                            <ArrowLeft className="w-3 h-3" aria-hidden="true" />
+                                                                        </button>
+                                                                    )}
+                                                                    {colIndex < columns.length - 1 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => moveCard(colIndex, colIndex + 1, card.id)}
+                                                                            className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 transition-colors rounded"
+                                                                            title="Move to next act"
+                                                                            aria-label={`Move ${displayTitle} to next act`}
+                                                                        >
+                                                                            <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                                                                        </button>
+                                                                    )}
                                                                     <button
                                                                         type="button"
-                                                                        onClick={() => moveCard(colIndex, colIndex - 1, card.id)}
-                                                                        className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 transition-colors rounded"
-                                                                        title="Move to previous act"
-                                                                        aria-label={`Move ${displayTitle} to previous act`}
+                                                                        onClick={() => void deleteCard(column.id, card)}
+                                                                        aria-label={`Delete beat ${displayTitle}`}
+                                                                        className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 rounded ml-1"
+                                                                        title="Delete beat"
                                                                     >
-                                                                        <ArrowLeft className="w-3 h-3" aria-hidden="true" />
+                                                                        <Trash2 className="w-3 h-3" aria-hidden="true" />
                                                                     </button>
-                                                                )}
-                                                                {colIndex < columns.length - 1 && (
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => moveCard(colIndex, colIndex + 1, card.id)}
-                                                                        className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-slate-200 transition-colors rounded"
-                                                                        title="Move to next act"
-                                                                        aria-label={`Move ${displayTitle} to next act`}
-                                                                    >
-                                                                        <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                                                                    </button>
-                                                                )}
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => void deleteCard(column.id, card)}
-                                                                    aria-label={`Delete beat ${displayTitle}`}
-                                                                    className="flex items-center justify-center min-w-6 min-h-6 p-1 text-slate-400 hover:text-red-400 transition-colors opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 rounded ml-1"
-                                                                    title="Delete beat"
-                                                                >
-                                                                    <Trash2 className="w-3 h-3" aria-hidden="true" />
-                                                                </button>
-                                                            </div>
+                                                                </div>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 )}
@@ -531,27 +593,31 @@ export function BeatBoard({ scriptId, onInsertBeatToScript, sceneHeadings = [] }
                                         );
                                     })}
 
-                                    <button
-                                        type="button"
-                                        onClick={() => addCard(column.id)}
-                                        className="flex items-center justify-center gap-1.5 w-full py-2.5 text-xs font-medium text-slate-400 hover:text-slate-200 bg-[#0e1017]/40 hover:bg-[#161822] border border-dashed border-[#242738] hover:border-slate-500 rounded-md transition-all"
-                                    >
-                                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                        Add Beat
-                                    </button>
+                                    {!readOnly && (
+                                        <button
+                                            type="button"
+                                            onClick={() => addCard(column.id)}
+                                            className="flex items-center justify-center gap-1.5 w-full py-2.5 text-xs font-medium text-slate-400 hover:text-slate-200 bg-[#0e1017]/40 hover:bg-[#161822] border border-dashed border-[#242738] hover:border-slate-500 rounded-md transition-all"
+                                        >
+                                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                            Add Beat
+                                        </button>
+                                    )}
                                 </div>
                             </section>
                         ))}
 
                         {/* Add Column Button */}
-                        <button
-                            type="button"
-                            onClick={addColumn}
-                            className="shrink-0 flex items-center justify-center gap-2 w-[min(21rem,calc(100vw-2rem))] h-28 border border-dashed border-[#242738] hover:border-slate-500 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors bg-[#11131b]/40 hover:bg-[#141620]"
-                        >
-                            <Plus className="w-4 h-4" aria-hidden="true" />
-                            Add Act Column
-                        </button>
+                        {!readOnly && (
+                            <button
+                                type="button"
+                                onClick={addColumn}
+                                className="shrink-0 flex items-center justify-center gap-2 w-[min(21rem,calc(100vw-2rem))] h-28 border border-dashed border-[#242738] hover:border-slate-500 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors bg-[#11131b]/40 hover:bg-[#141620]"
+                            >
+                                <Plus className="w-4 h-4" aria-hidden="true" />
+                                Add Act Column
+                            </button>
+                        )}
                     </div>
                 )}
             </div>

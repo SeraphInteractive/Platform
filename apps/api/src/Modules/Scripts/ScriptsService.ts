@@ -1,6 +1,7 @@
 import {
     ScreenplayRole,
     type AddScreenplayCollaboratorDto,
+    type BeatColumnDto,
     type CreateScreenplayDto,
     type CreateScreenplayShelfDto,
     type CreateScreenplayVersionDto,
@@ -155,6 +156,7 @@ export class ScriptsService {
             title: screenplay.title,
             content: screenplay.content as Record<string, unknown>,
             titlePage: (screenplay.titlePage as Record<string, unknown> | null) ?? null,
+            beatBoard: (screenplay.beatBoard as BeatColumnDto[] | null) ?? null,
             shelfId: screenplay.shelfId,
             category: screenplay.category,
             wordCount: screenplay.wordCount,
@@ -193,6 +195,7 @@ export class ScriptsService {
                 title: input.title,
                 content: defaultContent,
                 titlePage: input.titlePage ?? null,
+                beatBoard: input.beatBoard ?? null,
                 shelfId: input.shelfId ?? null,
                 category: input.category ?? null,
                 wordCount: input.wordCount ?? 0,
@@ -233,6 +236,9 @@ export class ScriptsService {
         if (input.titlePage !== undefined) {
             updates.titlePage = input.titlePage;
         }
+        if (input.beatBoard !== undefined) {
+            updates.beatBoard = input.beatBoard;
+        }
         if (input.shelfId !== undefined) {
             updates.shelfId = input.shelfId;
         }
@@ -259,6 +265,7 @@ export class ScriptsService {
                 title: input.title,
                 content: input.content,
                 titlePage: input.titlePage,
+                beatBoard: input.beatBoard,
                 wordCount: updated.wordCount,
                 sceneCount: updated.sceneCount
             });
@@ -297,6 +304,7 @@ export class ScriptsService {
                 title: `${existing.title} (Copy)`,
                 content: existing.content,
                 titlePage: existing.titlePage,
+                beatBoard: existing.beatBoard,
                 shelfId: existing.shelfId,
                 category: existing.category,
                 wordCount: existing.wordCount,

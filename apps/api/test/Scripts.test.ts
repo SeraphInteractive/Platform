@@ -1,4 +1,4 @@
-import type { ScreenplayDto, ScreenplayShelfDto, ScreenplayVersionDto } from "@platform/contracts";
+import type { BeatColumnDto, ScreenplayDto, ScreenplayShelfDto, ScreenplayVersionDto } from "@platform/contracts";
 import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Role } from "../src/Domain/Roles.js";
@@ -266,5 +266,89 @@ describe("scripts", () => {
             headers: admin.headers
         });
         expect(deleteRes.statusCode).toBe(204);
+    });
+
+    it("persists beatBoard updates without clobbering content, enforces collaborator permissions, preserves on duplicate, and broadcasts events", async () => {
+        const created = await createScript(admin, { title: "Beat Sync Script" });
+        expect(created.statusCode).toBe(201);
+        const createdDto = json<{ data: ScreenplayDto }>(created).data;
+        expect(createdDto.beatBoard).toBeNull();
+        const scriptId = createdDto.id;
+
+        const recordedEvents: unknown[] = [];
+        const unsubscribe = await context.eventBus.subscribeToScript(scriptId, (ev) => {
+            recordedEvents.push(ev);
+        });
+
+        const beatBoard: BeatColumnDto[] = [
+            {
+                id: "act-1",
+                title: "Act 1",
+                cards: [
+                    {
+                        id: "beat-1",
+                        title: "Inciting Incident",
+                        synopsis: "A strange transmission interrupts the station.",
+                        sceneHeading: "INT. RELAY ROOM - NIGHT"
+                    }
+                ]
+            }
+        ];
+
+        const patchBoard = await updateScript(admin, scriptId, { beatBoard });
+        expect(patchBoard.statusCode).toBe(200);
+        const afterBoard = json<{ data: ScreenplayDto }>(patchBoard).data;
+        expect(afterBoard.beatBoard).toEqual(beatBoard);
+        expect(afterBoard.content).toEqual(createdDto.content);
+
+        // unrelated metadata patch must preserve existing beatBoard
+        const patchTitle = await updateScript(admin, scriptId, { title: "Beat Sync Script - v2" });
+        expect(patchTitle.statusCode).toBe(200);
+        expect(json<{ data: ScreenplayDto }>(patchTitle).data.beatBoard).toEqual(beatBoard);
+
+        // viewer collaborator cannot edit beatBoard while editor can
+        await context.application.inject({
+            method: "POST",
+            url: `/api/v1/scripts/${scriptId}/collaborators`,
+            headers: admin.headers,
+            payload: { userId: contributor.record.id, role: "viewer" }
+        });
+        const viewerDenied = await updateScript(contributor, scriptId, { beatBoard: [] });
+        expect(viewerDenied.statusCode).toBe(403);
+
+        await context.application.inject({
+            method: "POST",
+            url: `/api/v1/scripts/${scriptId}/collaborators`,
+            headers: admin.headers,
+            payload: { userId: contributor.record.id, role: "editor" }
+        });
+        const nextBoard: BeatColumnDto[] = [
+            ...beatBoard,
+            {
+                id: "act-2",
+                title: "Act 2",
+                cards: []
+            }
+        ];
+        const editorAllowed = await updateScript(contributor, scriptId, { beatBoard: nextBoard });
+        expect(editorAllowed.statusCode).toBe(200);
+        expect(json<{ data: ScreenplayDto }>(editorAllowed).data.beatBoard).toEqual(nextBoard);
+
+        // duplicating script carries over existing beatBoard
+        const dupRes = await context.application.inject({
+            method: "POST",
+            url: `/api/v1/scripts/${scriptId}/duplicate`,
+            headers: admin.headers
+        });
+        expect(dupRes.statusCode).toBe(201);
+        expect(json<{ data: ScreenplayDto }>(dupRes).data.beatBoard).toEqual(nextBoard);
+
+        await unsubscribe();
+        expect(recordedEvents).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ type: "script.updated", scriptId, beatBoard }),
+                expect.objectContaining({ type: "script.updated", scriptId, beatBoard: nextBoard })
+            ])
+        );
     });
 });
