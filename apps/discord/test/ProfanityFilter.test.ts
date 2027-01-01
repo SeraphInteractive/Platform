@@ -108,46 +108,35 @@ describe("WarningStore progressive discipline", () => {
         await rm(tempDir, { recursive: true, force: true });
     });
 
-    it("progresses from 5 warnings (24h) to 3 warnings (1w) to 1 warning (ban)", () => {
+    it("progresses from 3 warnings (24h) to +1 warning (1w) to +1 warning (ban)", () => {
         const userId = "user12345";
 
-        // Stage 0: 4 warnings
-        for (let i = 1; i <= 4; i++) {
+        // Stage 0: 2 warnings
+        for (let i = 1; i <= 2; i++) {
             const result = store.addWarning(userId, "test reason", "channel1", "bad word");
             expect(result.type).toBe("warning");
             if (result.type === "warning") {
                 expect(result.current).toBe(i);
-                expect(result.max).toBe(5);
+                expect(result.max).toBe(3);
                 expect(result.offenceLevel).toBe(0);
             }
         }
 
-        // 5th warning triggers 1st offence (24h timeout)
-        const firstOffence = store.addWarning(userId, "test reason", "channel1", "bad word 5");
+        // 3rd warning triggers 1st offence (24h timeout)
+        const firstOffence = store.addWarning(userId, "test reason", "channel1", "bad word 3");
         expect(firstOffence.type).toBe("first_offence_24h");
         if (firstOffence.type === "first_offence_24h") {
             expect(firstOffence.durationMs).toBe(24 * 60 * 60 * 1000);
         }
 
-        // Stage 1: 2 warnings
-        for (let i = 1; i <= 2; i++) {
-            const result = store.addWarning(userId, "test reason", "channel1", "bad word again");
-            expect(result.type).toBe("warning");
-            if (result.type === "warning") {
-                expect(result.current).toBe(i);
-                expect(result.max).toBe(3);
-                expect(result.offenceLevel).toBe(1);
-            }
-        }
-
-        // 3rd warning in stage 1 triggers 2nd offence (1-week timeout)
-        const secondOffence = store.addWarning(userId, "test reason", "channel1", "bad word 8");
+        // Stage 1: +1 warning triggers 2nd offence (1-week timeout)
+        const secondOffence = store.addWarning(userId, "test reason", "channel1", "bad word 4");
         expect(secondOffence.type).toBe("second_offence_1w");
         if (secondOffence.type === "second_offence_1w") {
             expect(secondOffence.durationMs).toBe(7 * 24 * 60 * 60 * 1000);
         }
 
-        // Stage 2: 1 warning triggers 3rd offence (ban)
+        // Stage 2: +1 warning triggers 3rd offence (ban)
         const thirdOffence = store.addWarning(userId, "test reason", "channel1", "final bad word");
         expect(thirdOffence.type).toBe("third_offence_ban");
         if (thirdOffence.type === "third_offence_ban") {
@@ -158,47 +147,11 @@ describe("WarningStore progressive discipline", () => {
         expect(record?.offenceLevel).toBe(3);
     });
 
-    it("handles ban apology review submission and approval with automatic reset", () => {
-        const userId = "bannedUser999";
-
-        // trigger up to ban
-        for (let i = 0; i < 9; i++) {
-            store.addWarning(userId, "profanity", "ch1", "bad");
-        }
-        expect(store.getRecord(userId)?.offenceLevel).toBe(3);
-
-        // submit apology
-        store.submitApology(userId, "I am deeply sorry for using prohibited language and promise to follow the rules.");
-        expect(store.getRecord(userId)?.apology.status).toBe("pending");
-
-        // approve apology by supervisor
-        const updated = store.reviewApology(userId, true, "supervisor123");
-        expect(updated.offenceLevel).toBe(0);
-        expect(updated.stageWarnings).toBe(0);
-        expect(updated.infractions.length).toBe(0);
-        expect(updated.apology.status).toBe("approved");
-        expect(updated.apology.reviewedBy).toBe("supervisor123");
-    });
-
-    it("handles ban apology rejection without resetting offences", () => {
-        const userId = "bannedUser888";
-
-        // trigger up to ban
-        for (let i = 0; i < 9; i++) {
-            store.addWarning(userId, "profanity", "ch1", "bad");
-        }
-
-        store.submitApology(userId, "Unban me please.");
-        const updated = store.reviewApology(userId, false, "supervisor123");
-        expect(updated.offenceLevel).toBe(3);
-        expect(updated.apology.status).toBe("rejected");
-    });
-
     it("steps down offence stage by 1 and resets stage warnings", () => {
         const userId = "stageUser123";
 
-        // trigger up to 2nd offence (offenceLevel 2)
-        for (let i = 0; i < 8; i++) {
+        // trigger up to 2nd offence (offenceLevel 2: 3 + 1 warnings)
+        for (let i = 0; i < 4; i++) {
             store.addWarning(userId, "profanity", "ch1", "bad");
         }
         expect(store.getRecord(userId)?.offenceLevel).toBe(2);
@@ -222,7 +175,7 @@ describe("WarningStore progressive discipline", () => {
     it("resets user completely to clean slate", () => {
         const userId = "resetUser123";
 
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < 3; i++) {
             store.addWarning(userId, "profanity", "ch1", "bad");
         }
         expect(store.getRecord(userId)?.offenceLevel).toBe(1);
@@ -233,6 +186,5 @@ describe("WarningStore progressive discipline", () => {
         expect(record?.stageWarnings).toBe(0);
         expect(record?.infractions.length).toBe(0);
         expect(record?.timeouts.length).toBe(0);
-        expect(record?.apology.status).toBe("none");
     });
 });

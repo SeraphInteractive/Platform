@@ -34,7 +34,7 @@ export interface ApologyRecord {
 export interface UserWarningRecord {
     readonly userId: string;
     offenceLevel: number; // 0 = clean, 1 = 1st offence (24h timeout), 2 = 2nd offence (1w timeout), 3 = 3rd offence (banned)
-    stageWarnings: number; // warnings in current stage (0/5, 0/3, 0/1)
+    stageWarnings: number; // warnings in current stage (0/3, 0/1, 0/1)
     infractions: Infraction[];
     timeouts: TimeoutRecord[];
     apology: ApologyRecord;
@@ -157,24 +157,24 @@ export class WarningStore {
         let penalty: InfractionPenalty;
 
         if (record.offenceLevel === 0) {
-            const max = 5;
+            const max = 3;
             if (record.stageWarnings >= max) {
                 record.offenceLevel = 1;
                 record.stageWarnings = 0;
                 const durationMs = 24 * 60 * 60 * 1000;
-                this.recordTimeoutInternal(record, durationMs, "1st offence: 5 profanity warnings reached", 1);
-                penalty = { type: "first_offence_24h", durationMs, current: 5, max };
+                this.recordTimeoutInternal(record, durationMs, "1st offence: 3 profanity warnings reached", 1);
+                penalty = { type: "first_offence_24h", durationMs, current: 3, max };
             } else {
                 penalty = { type: "warning", current: record.stageWarnings, max, offenceLevel: 0 };
             }
         } else if (record.offenceLevel === 1) {
-            const max = 3;
+            const max = 1;
             if (record.stageWarnings >= max) {
                 record.offenceLevel = 2;
                 record.stageWarnings = 0;
                 const durationMs = 7 * 24 * 60 * 60 * 1000;
-                this.recordTimeoutInternal(record, durationMs, "2nd offence: 3 additional profanity warnings reached", 2);
-                penalty = { type: "second_offence_1w", durationMs, current: 3, max };
+                this.recordTimeoutInternal(record, durationMs, "2nd offence: 1 additional profanity warning reached", 2);
+                penalty = { type: "second_offence_1w", durationMs, current: 1, max };
             } else {
                 penalty = { type: "warning", current: record.stageWarnings, max, offenceLevel: 1 };
             }
@@ -190,56 +190,6 @@ export class WarningStore {
         void this.persist();
         this.syncRemoteUser(userId);
         return penalty;
-    }
-
-    public submitApology(userId: string, text: string): void {
-        const record = this.getOrCreate(userId);
-        if (record.offenceLevel < 3) {
-            throw new Error("Only banned users can submit a ban apology review.");
-        }
-        if (record.apology.status === "pending") {
-            throw new Error("An apology review request is already pending supervisor evaluation.");
-        }
-        record.apology = {
-            status: "pending",
-            text: text.trim(),
-            submittedAt: new Date().toISOString()
-        };
-        void this.persist();
-        this.syncRemoteUser(userId);
-    }
-
-    public reviewApology(userId: string, approved: boolean, reviewerId: string): UserWarningRecord {
-        const record = this.getOrCreate(userId);
-        if (record.apology.status !== "pending") {
-            throw new Error("No pending apology review found for this user.");
-        }
-
-        if (approved) {
-            // automatically reset all offences and warnings upon approval
-            record.offenceLevel = 0;
-            record.stageWarnings = 0;
-            record.infractions = [];
-            record.apology = {
-                status: "approved",
-                text: record.apology.text,
-                submittedAt: record.apology.submittedAt,
-                reviewedBy: reviewerId,
-                reviewedAt: new Date().toISOString()
-            };
-        } else {
-            record.apology = {
-                status: "rejected",
-                text: record.apology.text,
-                submittedAt: record.apology.submittedAt,
-                reviewedBy: reviewerId,
-                reviewedAt: new Date().toISOString()
-            };
-        }
-
-        void this.persist();
-        this.syncRemoteUser(userId);
-        return record;
     }
 
     public stepDownStage(userId: string): UserWarningRecord {

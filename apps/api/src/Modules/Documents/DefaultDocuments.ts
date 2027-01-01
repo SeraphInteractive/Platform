@@ -8,42 +8,110 @@ export interface DefaultDocument {
 
 export const defaultDocuments: Readonly<Record<DocumentSlug, DefaultDocument>> = {
     [DocumentSlug.Guidelines]: {
-        title: "Guidelines & Studio Charter",
+        title: "Stairway Guidelines",
         sections: [
             {
                 id: "overview",
                 title: "Overview",
-                html: "<p>Project Stairway is an open community-driven 3D animated film production. Headed by MattSquared, CEO of Squared Media (creators of <em>Songs of War</em>), alongside experienced lead artists and supervisors, Project Stairway unites open-source Blender tooling with community-led decision making.</p><p>Project Stairway operates on two core pillars:</p><ol><li><strong>Produce a studio-grade animated film</strong> utilizing Blender and modern open production pipelines.</li><li><strong>Foster a positive, collaborative, and free learning environment</strong> where artists of all levels can build their skills, receive direct lead feedback, participate in democratic film rounds, and claim production tasks.</li></ol><p><strong>Curated Democracy:</strong> To balance open participation with production velocity, the leadership team curates community pitches down to the top 5 feasible candidates before opening ballots for voting.</p><p><strong>Role Structure & Hierarchy:</strong></p><ul><li><strong>Member:</strong> Base community role upon joining and accepting terms. Enables browsing rounds, task grab-box discovery, and viewing public submissions.</li><li><strong>Voter:</strong> Automatically granted upon casting a verified ballot in any active round. Signifies active democratic participation.</li><li><strong>Contributor:</strong> Automatically granted upon submitting a Grab-Box deliverable or having a creative round pitch approved for the ballot.</li><li><strong>Supervisors & Leads:</strong> Single-seat department heads (Technical Director, Art Director, Editorial, Layout, Modeling, Rigging, Surfacing, Animation) responsible for task curation, technical QA, <code>.blend</code> scene ingestion, and timeline integration.</li><li><strong>Executive Team:</strong> Producer, Creative Director, Production Manager, and System Admins overseeing creative direction, procedural arbitration, and platform integrity.</li></ul>"
+                html: `<p>Project Stairway is a community-made 3D animated Minecraft movie built in Blender, led by MattSquared (CEO of Squared Media, makers of <em>Songs of War</em>) with department supervisors and operated on the web by Seraph Interactive.</p>
+<p>Project Stairway has two goals: to produce a community made movie, and to create a positive, safe, and free learning community for anyone who wishes to participate. Whether you're around in <a href="https://discord.gg/WP7dhVzkaV" target="_blank" rel="noopener noreferrer nofollow">Discord</a> to share work and get feedback from more experienced artists, vote on decisions the production team puts to the community, or pitch in as a contributor across the areas that need help, there is something here to look forward to.</p>
+<h3>Common Questions</h3>
+<p><strong>Do I need prior studio experience?</strong><br />No. New artists are welcome to share WIP renders in Discord for feedback, vote in community rounds, or start with smaller Easy tasks once signed up for a specialty.</p>
+<p><strong>How do decisions and pitches work?</strong><br />Creative calls run on <a href="/voting">Voting</a>. Leads screen community pitches into finalists, verified voters rank their top picks, and locked phases turn into hands-on shot work in <a href="/grabbox">Grab-Box</a>.</p>
+<p><strong>What tools does production use?</strong><br />Scenes and character rigs target Blender 4 and 5, paired with our sync tooling and compressed <code>MP4</code> or <code>WebM</code> viewport renders for supervisor review.</p>
+<p><strong>Does participating cost anything, and where will it release?</strong><br />Everything is free to join. Approved contributors earn film credits under their <a href="/profile">Profile</a> name, and the finished movie premieres free on YouTube. More questions are answered in the FAQ channel on <a href="https://discord.gg/WP7dhVzkaV" target="_blank" rel="noopener noreferrer nofollow">Discord</a>.</p>
+<h3>Roles &amp; Access</h3>
+<table><thead><tr><th>Role</th><th>Unlocked by</th><th>What you can do</th></tr></thead><tbody>
+<tr><td><strong>Member</strong></td><td>Join Discord and accept <a href="/legal/terms">Terms of Service</a></td><td>Browse voting rounds, Grab-Box tasks, roadmap, positions, and public submissions.</td></tr>
+<tr><td><strong>Voter</strong></td><td>Verify email at <a href="/verify">Verify</a> and vote</td><td>Vote in ranked and binary rounds, keep 1 active pitch per open round, and embed media in Discord.</td></tr>
+<tr><td><strong>Contributor</strong></td><td>Get a pitch approved or submit a Grab-Box task</td><td>Pick up to 2 Grab-Box specialties (up to 3 total with lead-assigned roles) and claim tasks once your <a href="/cla">CLA</a> is active.</td></tr>
+<tr><td><strong>Senior Contributor</strong></td><td>Awarded by leads for consistent delivery</td><td>Priority early access to claim senior-locked Hard and Complex tasks during lock windows.</td></tr>
+<tr><td><strong>Supervisor</strong></td><td>Appointed department lead</td><td>Shortlist round finalists, publish Grab-Box tasks, review deliverables, and moderate threads.</td></tr>
+<tr><td><strong>Admin</strong></td><td>Producers and platform operators</td><td>Manage departments, roles, permissions, round overrides, and platform configuration.</td></tr>
+</tbody></table>`
             },
             {
                 id: "conduct",
                 title: "Conduct",
-                html: "<p>Participation in Project Stairway requires adherence to strict professional and community standards:</p><ul><li><strong>Constructive Professionalism:</strong> Critique technical execution, topology, lighting, and performance objectively. Personal attacks, insults, or harassment targeting individuals will not be tolerated.</li><li><strong>Zero Tolerance Policy:</strong> Discrimination, hate speech, bigotry, harassment, defamation, threats, toxic disruption, and predatory behavior result in immediate termination of server membership and platform access.</li><li><strong>Channel Discipline:</strong> Keep discussions on-topic within relevant department channels and threads. Commercial solicitation, unsolicited DMs, off-topic spam, and self-promotion are strictly prohibited.</li><li><strong>Good-Faith Collaboration:</strong> Honor turnaround commitments, communicate obstacles early, and support peers across all skill levels.</li></ul>"
+                html: `<p>Feedback stays focused on the work itself: animation curves, topology, rigging weights, lighting, and story clarity. Speak plainly when reviewing someone's shot without personal digs.</p>
+<ul><li>Only claim a task when you have room in your schedule to finish it. Drop a claim early with <code>/release-task</code> or the task page button if plans change.</li><li>List collaborators accurately on shared work, speak up early in your task thread when blocked, and respect supervisor sign-off calls on shot continuity.</li></ul>`
+            },
+            {
+                id: "server-rules",
+                title: "Server Rules",
+                html: `<p>These apply across Discord and the web platform (short version on <a href="/rules">Discord Rules</a>).</p>
+<ol><li><strong>Age 13+:</strong> Follow Discord's Terms of Service. Anyone under 13 is removed immediately.</li><li><strong>Hate speech &amp; harassment:</strong> Slurs, harassment, racism, sexism, homophobia, transphobia, stereotyping, or refusing pronouns results in removal.</li><li><strong>Keep channels 13+:</strong> NSFW or gore media, romantic advances, flirting, bullying, unsolicited venting, and self-harm jokes are prohibited.</li><li><strong>Privacy:</strong> Never ask for or share personal addresses, phone numbers, or private details.</li><li><strong>Channel discipline:</strong> Use matching department channels, skip ping spam and promo DMs, and do not share malware, pirated files, exploits, or impersonate anyone.</li><li><strong>Moderation &amp; tickets:</strong> Follow moderator calls in-channel and open a Discord ticket if a warning needs review.</li></ol>
+<p>These rules are not carved in stone and may change as project needs shift. Use common sense on gray areas, and keep in mind that moderation calls rest on staff discretion.</p>`
             },
             {
                 id: "licensing",
                 title: "Licensing",
-                html: "<p>By participating as a contributor, voter, or creator on Project Stairway, you agree to the following intellectual property terms:</p><ol><li><strong>Authorship Warranty:</strong> All submitted assets (3D models, textures, animations, audio, rigs, shaders, code, and pitches) must be 100% original work authored by you, in the public domain, or permissibly open-source licensed.</li><li><strong>Prohibited Material:</strong> Uploading ripped assets from third-party games, uncredited copyrighted models, or AI outputs without verifiable training provenance is strictly forbidden.</li><li><strong>Irrevocable Production License:</strong> By submitting any deliverable, <code>.blend</code> file, or creative pitch to the platform or grab-box, you grant Project Stairway and Squared Media an irrevocable, perpetual, worldwide, royalty-free license to use, adapt, modify, composite, animate, render, and distribute your work in the official film release, behind-the-scenes material, and related promotional media.</li><li><strong>Attribution Rights:</strong> All contributors with approved deliverables are permanently credited in the film's official credits ledger and on the web platform under their chosen verified display name.</li></ol>"
+                html: `<p>Upload only original work you built yourself or third-party assets carrying an open license cleared for commercial-scale adaptation. Ripped game files, uncredited copyrighted rigs or models, and AI outputs without provable training rights are rejected.</p>
+<p>Every production contributor signs the <a href="/cla">Contributor License Agreement</a> before claiming Grab-Box work (contributors under 18 complete parent or guardian consent inside the same <a href="/cla">CLA flow</a>). You retain personal copyright in your original files while granting Project Stairway and Squared Media a perpetual, worldwide, royalty-free license to adapt, composite, render, and distribute your work across the feature film and behind-the-scenes releases.</p>`
+            },
+            {
+                id: "departments",
+                title: "Departments",
+                html: `<p>Work splits across five departments, each backed by specialty roles, dedicated Grab-Box shot types, and lead reviewers. Apply for open spots on <a href="/positions">Positions</a> (contributors can self-pick up to 2 Grab-Box specialties, or hold up to 3 total when assigned internal crew roles).</p>
+<table><thead><tr><th>Department</th><th>Specialties</th><th>Focus</th></tr></thead><tbody>
+<tr><td><strong>Art &amp; Writing</strong></td><td>Concept Artist, Screenwriter</td><td>Concept art, color scripts, beat boards, and script drafts.</td></tr>
+<tr><td><strong>Assets</strong></td><td>3D Modeler, Surface Texture Artist, Rigger</td><td>Environments, props, hero characters, shaders, textures, and rigs.</td></tr>
+<tr><td><strong>Animation</strong></td><td>Layout Artist, Animator</td><td>Camera blocking, staging, acting shots, and polish.</td></tr>
+<tr><td><strong>Lighting &amp; VFX</strong></td><td>Lighting Artist, VFX Artist</td><td>Shot lighting, atmospherics, cloth/hair CFX, and particles.</td></tr>
+<tr><td><strong>Post-Production</strong></td><td>Video Editor, Sound Designer, Voice Actor</td><td>Cutting, voice recording, Foley, score, and final mix.</td></tr>
+</tbody></table>`
             },
             {
                 id: "voting",
                 title: "Voting",
-                html: "<p>We run two distinct voting mechanisms tailored to creative pitches versus binary production choices:</p><h4>1. Ranked 3-2-1 Choice (Borda Count)</h4><p>Used for open creative pitches, character concepts, soundtrack directions, and story proposals where the community pitches multiple entries (curated to 5 options or less).</p><p><strong>Step-by-step flow:</strong></p><ol><li><strong>Pitches open:</strong> A round starts in the <em>Open</em> stage where members submit concept entries with descriptions and preview media.</li><li><strong>Review & shortlist:</strong> Supervisors review submitted pitches and approve the strongest 5 entries for the voting ballot.</li><li><strong>Voting opens:</strong> The round transitions to <em>Voting</em>. You browse the entries and pick your top 3 favorites in order (1st, 2nd, and 3rd).</li><li><strong>Point calculation:</strong> Every ballot distributes 6 total points across your picks: 1st pick gets <strong>3 points</strong>, 2nd pick gets <strong>2 points</strong>, and 3rd pick gets <strong>1 point</strong>.</li></ol><pre><code>Score = (3 × 1st_picks) + (2 × 2nd_picks) + (1 × 3rd_picks)</code></pre><p><strong>Mathematical Invariants:</strong> Total round points are strictly conserved: <code>Total_Points = 6 × Total_Ballots</code>.</p><p><strong>Bayesian Score Smoothing:</strong> To prevent low-sample volatility when a round opens, Bayesian shrinkage regularizes scores against the round mean (K=30 prior weight) so standings stay stable and reflect genuine consensus.</p><pre><code>Smoothed Score = (Total Points + K × Average Score) / (Total Ballots + K)</code></pre><hr /><h4>2. Binary Choice (Either / Or)</h4><p>Used for fast production decisions between two specific technical or artistic directions (e.g. lighting setups, color grading, or layout cameras).</p><p><strong>Step-by-step flow:</strong></p><ol><li><strong>Creation:</strong> A Supervisor sets up the round with Option A and Option B, including descriptions and visual references.</li><li><strong>Voting:</strong> The round goes straight to <em>Voting</em>. You pick either Option A or Option B.</li><li><strong>Majority calculation:</strong> Each vote counts directly toward that option percentage.</li></ol><pre><code>Option Percentage = (Option Votes / Total Votes) × 100%</code></pre>"
+                html: `<p>Creative decisions run on <a href="/voting">Voting</a> and track live in Discord through <code>/rounds</code>.</p>
+<h4>Ranked 3-2-1 Choice</h4>
+<p>Used for open story pitches, character designs, and art direction. Verified voters can keep 1 active pitch per round (admins are uncapped) and withdraw an entry while the round stays open. Department leads screen pitches and approve finalists within each round's target bounds (3 to 20 entries, defaulting to 5) before ballots open.</p>
+<p>Voters rank their top 3 picks per ballot. First place scores 3 points, second scores 2, and third scores 1:</p>
+<pre><code>Score = (3 x 1st) + (2 x 2nd) + (1 x 3rd)</code></pre>
+<p>When a round has few ballots, early totals can swing wildly, so standings blend each entry toward the round average using a prior weight of <code>30</code> ballots until turnout builds up:</p>
+<pre><code>Smoothed Score = (Score + 30 x Mean Score) / (Total Ballots + 30)</code></pre>
+<p>Close races also run a confidence check across ballots so statistical toss-ups are flagged instead of calling accidental gaps.</p>
+<h4>Binary Choice</h4>
+<p>Head-to-head A/B polls for lighting keys, framing tests, and look comparisons, decided directly by vote share.</p>`
             },
             {
                 id: "fair-play",
                 title: "Fair Play",
-                html: "<p>To ensure democratic integrity, the platform deploys real-time anomaly detection:</p><ol><li><strong>One Person, One Account (Anti-Sybil):</strong> Exactly one account per individual, verified via zero-knowledge HMAC-SHA256 email hashing. Multi-accounting, sockpuppeting, and vote farming are strictly prohibited.</li><li><strong>Velocity Burst Auditing:</strong> Sliding 5-minute velocity checks flag rapid automated surges (Z > 2.5) for supervisor inspection.</li><li><strong>Rank Entropy Monitoring:</strong> Bullet-voting rings and coordinated collusion are detected via rank entropy analysis (H < 0.35).</li><li><strong>Permanent Blacklisting:</strong> Confirmed fraudulent actors are immediately quarantined, active ballots invalidated, and accounts blacklisted across Discord and the web platform.</li></ol>"
+                html: `<p>One person, one account. Voting requires Discord login plus a quick email check at <a href="/verify">Verify</a>. We hash verified emails one-way on the server to catch duplicate accounts and never store your actual email address.</p>
+<p>Once an entry passes 10 ballots, automated integrity checks watch for unusual patterns before locking final standings:</p>
+<ul><li><strong>Vote spikes:</strong> Flags sudden bursts of ballots arriving within a 5-minute window compared to normal traffic.</li><li><strong>Lopsided rankings:</strong> Flags entries receiving an unusual share of 1st-place votes with almost no 2nd or 3rd placements.</li><li><strong>Coordinated ballots:</strong> Spots identical slate voting and tightly grouped ballot patterns that suggest organized brigading.</li></ul>
+<p>Fake ballots are removed from results, and multi-accounting leads to permanent blacklisting on Discord and the site.</p>`
             },
             {
                 id: "grab-box",
                 title: "Grab-Box",
-                html: '<p>The <a href="/grabbox">Grab-Box</a> connects contributors directly with production tasks.</p><ol><li><strong>Department Filtering:</strong> Discover open shots filtered by department (layout, 3D modeling, rigging, animation, lighting, comp, audio).</li><li><strong>Difficulty Tiers & Deadlines:</strong><br />- <strong>Tier 1:</strong> 1-2 days (prop fixes, topology cleanup, basic layout).<br />- <strong>Tier 2:</strong> 3-4 days (character props, environment assets, secondary animation).<br />- <strong>Tier 3:</strong> 5-7 days (hero character animation, complex scene lighting, detailed set dressing).<br />- <strong>Tier 4:</strong> 10-14 days (multi-character sequences, hero shots, heavy simulations).</li><li><strong>Claim Exclusivity:</strong> Claiming a task grants temporary exclusive ownership. Timers begin immediately.</li><li><strong>Proactive Task Release:</strong> If unable to complete work before the deadline, release it immediately with <code>/release-task</code> to avoid blocking downstream departments.</li><li><strong>Mandatory Deliverables:</strong> Submissions require an inspectable <code>.blend</code> file (clean collections, packed assets, non-destructive modifiers) alongside a compressed viewport render video (<code>MP4</code>/<code>WebM</code>).</li></ol>'
+                html: `<p><a href="/grabbox">Grab-Box</a> handles production task assignments and QA review. Browse open tasks in the browser or run <code>/available-tasks</code> and <code>/take-task</code> in Discord once your <a href="/cla">CLA</a> and matching specialty are active.</p>
+<p>Contributors normally hold 1 active claim at a time, with the deadline timer starting immediately on claim. Overdue shots return automatically to the open pool so production stays moving without stalled claims.</p>
+<table><thead><tr><th>Difficulty</th><th>Deadline</th><th>Typical Scope</th></tr></thead><tbody>
+<tr><td><strong>Easy</strong></td><td>5 days</td><td>Small props and cleanup tasks.</td></tr>
+<tr><td><strong>Medium</strong></td><td>7 days</td><td>Secondary props, environment kits, and background loops.</td></tr>
+<tr><td><strong>Hard</strong></td><td>10 days</td><td>Character acting shots or lighting passes (supports Senior Contributor priority window).</td></tr>
+<tr><td><strong>Complex</strong></td><td>14 days</td><td>Multi-character sequences, heavy VFX sims, or hero environments (supports Senior Contributor priority window).</td></tr>
+</tbody></table>`
+            },
+            {
+                id: "workspace",
+                title: "Workspace",
+                html: `<p>Keep Blender scene files clean so downstream lighting and render steps open smoothly for other artists:</p>
+<ul><li><strong>Clean Blender scenes (4/5):</strong> Pack textures into your <code>.blend</code> file (or use relative project paths), organize objects into clear collections, and keep modifiers non-destructive when possible.</li><li><strong>Include a preview video:</strong> Upload a quick <code>MP4</code> or <code>WebM</code> viewport render alongside your scene file so leads can review motion and framing before downloading large files.</li><li><strong>Sync and review tools:</strong> Grab the <code>stairway-sync</code> Blender add-on from your profile (or supported Clustta tools) after signing the <a href="/cla">CLA</a> to save checkpoints while working and send finished shots straight into supervisor QA. Source downloads stay limited to leads during review.</li></ul>`
             },
             {
                 id: "pipeline",
                 title: "Pipeline",
-                html: "<p>The end-to-step production lifecycle:</p><ol><li><strong>Round Resolution:</strong> A voting round certifies the winning concept or artistic choice.</li><li><strong>Task Breakdown:</strong> Department leads convert the decision into Grab-Box tasks with storyboards, references, and blender template files.</li><li><strong>Contributor Execution:</strong> A contributor claims the task and uploads deliverables.</li><li><strong>Supervisor QA:</strong> A dedicated review thread opens automatically in Discord. Department supervisors verify topology, naming conventions, and artistic fidelity.</li><li><strong>Master Integration:</strong> Approved deliverables are locked, credited, and merged into the master film timeline.</li></ol>"
+                html: `<p>Live shot counts and milestone status update on <a href="/roadmap">Roadmap</a> across eight sequential phases:</p>
+<ol><li><strong>Phase 0 - Pre-Production:</strong> Community story pitch vote, screenplay writing, and script lock.</li><li><strong>Phase 1 - Animatic:</strong> Visual style votes, main character rigs, 3D camera storyboards, scratch voice, and animatic lock.</li><li><strong>Phase 2 - LookDev:</strong> Production modeling, deformation rigging, shaders/textures, and asset registry lock.</li><li><strong>Phase 3 - Layout:</strong> Rough scene blocking, set dressing, and locked camera framing.</li><li><strong>Phase 4 - Animation &amp; Effects:</strong> Grab-Box shot animation, background animation, cloth/hair CFX, and FX simulations.</li><li><strong>Phase 5 - Lighting &amp; Post:</strong> Shot lighting continuity, multi-layer EXR/PNG renders, compositing, and color grading.</li><li><strong>Phase 6 - Sound:</strong> Final voice recording, Foley, original score, and surround mix.</li><li><strong>Phase 7 - Release:</strong> Trailers, credit verification, and free public premiere on YouTube.</li></ol>`
+            },
+            {
+                id: "credits",
+                title: "Credits",
+                html: `<p>Contributors with approved Grab-Box deliverables, winning vote pitches, or active department roles appear in the official credits under their verified <a href="/profile">Profile</a> name and completed shot credits.</p>
+<p>If you later delete your account from <a href="/profile">Profile</a>, public film credits and submissions can be masked to <code>Anonymous contributor</code> while sealed CLA records remain archived for legal release compliance.</p>`
             }
         ]
     },
@@ -51,29 +119,35 @@ export const defaultDocuments: Readonly<Record<DocumentSlug, DefaultDocument>> =
         title: "Discord Rules",
         sections: [
             {
-                id: "conduct",
-                title: "1. Conduct",
-                html: "<ul><li><strong>Respect and Zero Tolerance:</strong> Harassment, hate speech, slurs, doxxing, or personal attacks result in immediate removal.</li><li><strong>PG-13 Standard:</strong> Explicit, NSFW, gore, or disruptive media is strictly prohibited.</li><li><strong>No Spam or Promotion:</strong> Unsolicited commercial advertising, DM self-promotion, and link spam are not allowed.</li><li><strong>Channel Discipline:</strong> Keep discussions on-topic in designated department channels and production threads.</li></ul>"
+                id: "tos-respect",
+                title: "1. Discord ToS & Respect",
+                html: `<p>Joining Project Stairway means agreeing to follow Discord's Terms of Service and confirming you are at least 13 years old. Anyone found to be under 13 will be removed from the server immediately.</p>
+<p>Think mindfully of other members and treat everyone in the community, moderation team, and studio staff with respect:</p>
+<ul><li>Respect differences in religious beliefs, gender, and personal identity, including using people's correct pronouns.</li><li>Never discriminate against or stereotype members based on traits or identities.</li><li>Threats, harassment, mockery, insults, condescending behavior, or racist, sexist, homophobic, and transphobic content result in immediate removal from both Discord and the platform.</li></ul>`
+            },
+            {
+                id: "safety-privacy",
+                title: "2. Safety & Privacy (13+)",
+                html: `<p>Project Stairway is open to 13+ users, so community safety comes first. Actions that put members in harm's way or make the space unsafe or uncomfortable are prohibited.</p>
+<ul><li>Bullying, intimidation, personal attacks, violating stated boundaries, and sexualizing members are not allowed.</li><li>Keep romantic or sexual advances, attempts at romantic or sexual relationships, unwanted flirting, and sexually suggestive comments or NSFW media out of this server.</li><li>Leave jokes about self-harm or sexual assault, dark shock topics, and unsolicited venting outside server chats.</li><li>Never give out your own sensitive personal details, ask members for private information, or share and leak someone else's personal information.</li></ul>`
+            },
+            {
+                id: "server-manners",
+                title: "3. Server Manners & Conduct",
+                html: `<p>Keep channels organized so contributors and visitors can find help and feedback easily:</p>
+<ul><li>Keep conversations and media inside their matching department or topic channels.</li><li>Do not spam repetitive messages or ping people repeatedly without reason.</li><li>No self-promotion. This server is not here to advertise yourself or outside businesses, including unsolicited promo DMs.</li><li>Never share harmful links or files (malware, viruses, propaganda, or pirated content), do not exploit bugs, and do not pretend to be another member by copying usernames, nicknames, profile pictures, or speech patterns.</li><li>Report issues, bugs, spam links, viruses, or conflicts to staff promptly.</li></ul>`
             },
             {
                 id: "moderation",
-                title: "2. Moderation",
-                html: "<ul><li><strong>Automated Inspection:</strong> AutoMod actively deletes profanity, slurs, and obfuscated text variations across all channels.</li><li><strong>Progressive Discipline:</strong><br />- 1st Offence (5 warnings): 24-hour mute.<br />- 2nd Offence (+3 warnings): 1-week mute.<br />- 3rd Offence (+1 warning): 1-month server ban.</li><li><strong>Decay and Logs:</strong> Infraction warnings decay after 30 days. All moderation actions are logged to staff channels.</li><li><strong>Ban Apology Review:</strong> Banned members can submit <code>/ban-apology</code> in direct messages with the bot for supervisor review.</li></ul>"
+                title: "4. Moderation & Discretion",
+                html: `<p>Respect moderators and their decisions, follow instructions when given by a moderator in-channel, and do not ignore them or argue over rulings in public chat. If you believe a situation or warning was handled incorrectly, open a Support Ticket in Discord.</p>
+<ul><li>AutoMod filters profanity, slurs, and obfuscated variants across public channels.</li><li>Escalation steps from 1st offence (3 warnings = 24h mute) to 2nd offence (+1 warning = 1-week mute) and 3rd offence (+1 warning = 1-month ban), with warnings decaying after 30 days.</li><li>These rules are not carved in stone and may change over time as project needs or criteria shift. Use common sense when navigating gray areas, and keep in mind moderation decisions sit at staff discretion.</li></ul>`
             },
             {
-                id: "permissions",
-                title: "3. Permissions",
-                html: "<ul><li><strong>Base Members:</strong> Text-only access in public channels. File uploads, link embeds, and external emojis are restricted to prevent raids and spam.</li><li><strong>Verified Voters:</strong> Authenticated community members unlock file attachments, image uploads, link embeds, and external reactions.</li><li><strong>Contributors:</strong> Unlocks thread creation and active participation in task review discussions.</li></ul>"
-            },
-            {
-                id: "grabbox",
-                title: "4. Grab-Box",
-                html: "<ul><li><strong>Single Active Claim:</strong> Contributors may hold only one active production task claim at a time.</li><li><strong>Deadlines and Release:</strong> Complete tasks within the allocated timeframe. If unable to finish, release the task promptly with <code>/release-task</code>.</li><li><strong>Submission Standards:</strong> Submissions must include packed, organized <code>.blend</code> files alongside compressed viewport preview video (<code>MP4</code>/<code>WebM</code>).</li><li><strong>Supervisor QA:</strong> Deliverables must pass department supervisor review before merging into the master film timeline.</li></ul>"
-            },
-            {
-                id: "charter-links",
-                title: "5. Charter & Links",
-                html: '<ul><li><strong>Contributor Ownership:</strong> You retain ownership of original work while granting the studio a perpetual license for film production and release.</li><li><strong>Guidelines and Studio Charter:</strong> <a href="https://projectstairway.net/guidelines">https://projectstairway.net/guidelines</a></li><li><strong>Terms of Service:</strong> <a href="https://projectstairway.net/legal/terms">https://projectstairway.net/legal/terms</a></li><li><strong>Grab-Box Pipeline:</strong> <a href="https://projectstairway.net/grabbox">https://projectstairway.net/grabbox</a></li><li><strong>Platform Dashboard:</strong> <a href="https://projectstairway.net">https://projectstairway.net</a></li></ul>'
+                id: "platform-links",
+                title: "5. Platform, Grab-Box & Links",
+                html: `<p>New members hold text access in public channels until completing email verification on <a href="/verify">Verify</a>, which unlocks voting and Discord embeds. Claiming tasks on <a href="/grabbox">Grab-Box</a> requires an active <a href="/cla">CLA</a> and matching specialty (1 active claim at a time via <code>/available-tasks</code> or <code>/take-task</code>, released early with <code>/release-task</code> if blocked), paired with packed <code>.blend</code> files and compressed <code>MP4</code> or <code>WebM</code> previews.</p>
+<ul><li><a href="https://projectstairway.net/guidelines">Stairway Guidelines</a></li><li><a href="https://projectstairway.net/grabbox">Grab-Box Tasks</a></li><li><a href="https://projectstairway.net/cla">Contributor License Agreement</a></li><li><a href="https://projectstairway.net/legal/terms">Terms of Service</a></li></ul>`
             }
         ]
     },

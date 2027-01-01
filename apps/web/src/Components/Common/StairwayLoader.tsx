@@ -5,7 +5,7 @@ interface StairwayLoaderProps {
     readonly size?: "sm" | "md" | "lg";
     readonly className?: string;
     readonly label?: string;
-    /** Use on pages that are not loading (404, errors): no status role, and the animation plays once instead of looping. */
+    /** Use on pages that are not loading (404, errors): suppress the loading status role. */
     readonly decorative?: boolean;
 }
 
@@ -24,7 +24,7 @@ export function StairwayLoader({ size = "md", className, label, decorative = fal
             <div className={cn("relative pointer-events-none select-none overflow-hidden", sizeClasses[size])}>
                 <video
                     autoPlay
-                    loop={!decorative}
+                    loop
                     muted
                     playsInline
                     preload="auto"

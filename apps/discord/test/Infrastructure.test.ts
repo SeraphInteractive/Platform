@@ -155,7 +155,7 @@ describe("warning store remote sync", () => {
         expect(record?.offenceLevel).toBe(1);
         expect(record?.stageWarnings).toBe(2);
 
-        // mutate user1 (reaches 3 warnings in stage 1, promoting to stage 2)
+        // mutate user1 (reaches 1 additional warning in stage 1, promoting to stage 2)
         store.addWarning("user1", "bad language", "chan1", "snippet");
         await store.flush();
         expect(remoteRecords.get("user1")?.offenceLevel).toBe(2);

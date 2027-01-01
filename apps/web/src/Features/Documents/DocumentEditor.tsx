@@ -2,6 +2,7 @@
 
 import {
     documentLimits,
+    DocumentSlug,
     fieldRules,
     problemOf,
     textLimits,
@@ -9,8 +10,7 @@ import {
     Role,
     type DocumentDto,
     type DocumentRevisionSummaryDto,
-    type DocumentSectionDto,
-    type DocumentSlug
+    type DocumentSectionDto
 } from "@platform/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Eye, History, Pencil, Plus, Trash2 } from "lucide-react";
@@ -423,7 +423,7 @@ function Editor({ document }: { readonly document: DocumentDto }): ReactNode {
                     {previewing ? (
                         <div className="border p-6">
                             <h1 className="mb-8 text-lg font-semibold">{draft.title}</h1>
-                            <DocumentSections document={{ sections }} />
+                            <DocumentSections document={{ sections }} showHeaders={document.slug === DocumentSlug.Guidelines} />
                         </div>
                     ) : (
                         <>

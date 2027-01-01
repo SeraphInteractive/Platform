@@ -41,7 +41,7 @@ export function formatModStatus(
 ): { text: string; row: ActionRowBuilder<ButtonBuilder> } {
     const level = record?.offenceLevel ?? 0;
     const stageWarnings = record?.stageWarnings ?? 0;
-    const maxWarnings = level === 0 ? 5 : level === 1 ? 3 : 1;
+    const maxWarnings = level === 0 ? 3 : 1;
 
     let stageLabel = "Clean";
     if (level === 1) {
@@ -53,7 +53,6 @@ export function formatModStatus(
     }
 
     const timeoutStr = isTimedOut && timeoutUntil ? `Active until <t:${Math.floor(timeoutUntil / 1000)}:R>` : "Inactive";
-    const apologyStr = record?.apology.status ?? "none";
     const infractionsCount = record?.infractions.length ?? 0;
 
     const lines = [
@@ -63,8 +62,7 @@ export function formatModStatus(
         `**Stage Warnings:** ${stageWarnings}/${maxWarnings}`,
         `**Active Infractions (30d):** ${infractionsCount}`,
         `**Timeout Status:** ${timeoutStr}`,
-        `**Discord Ban:** ${isBanned ? "Yes" : "No"}`,
-        `**Apology Review:** ${apologyStr}`
+        `**Discord Ban:** ${isBanned ? "Yes" : "No"}`
     ];
 
     const stepDown = new ButtonBuilder().setCustomId(`mod_step_down:${userId}`).setLabel("Step Down Stage").setStyle(ButtonStyle.Primary);

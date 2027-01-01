@@ -113,7 +113,6 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
     const stageWarnings = record?.stageWarnings ?? 0;
     const infractions = record?.infractions ?? [];
     const timeouts = record?.timeouts ?? [];
-    const apology = record?.apology;
 
     const hasWarnings = offenceLevel > 0 || stageWarnings > 0 || infractions.length > 0 || timeouts.length > 0;
 
@@ -157,21 +156,6 @@ function StandingSection({ user }: { readonly user: UserDto }): ReactNode {
                         <p className="mt-1 font-mono text-sm font-semibold tabular-nums">{infractions.length}</p>
                     </div>
                 </div>
-
-                {apology && apology.status !== "none" && (
-                    <Alert
-                        className={
-                            apology.status === "approved" ? "border-emerald-500/40 bg-emerald-500/5" : "border-amber-500/40 bg-amber-500/5"
-                        }
-                    >
-                        <AlertTitle className="capitalize">Formal apology: {apology.status}</AlertTitle>
-                        <AlertDescription className="text-xs text-muted-foreground">
-                            {apology.status === "pending" && "Your written apology is under review by supervisors."}
-                            {apology.status === "approved" && "Your apology was accepted by staff."}
-                            {apology.status === "rejected" && "Your apology was not approved. Please consult supervisors on Discord."}
-                        </AlertDescription>
-                    </Alert>
-                )}
 
                 {timeouts.length > 0 && (
                     <div className="space-y-2">
