@@ -14,7 +14,7 @@ const helpText = [
     "**Staff & Production**",
     "`/blacklist` · `/mod-status` · `/ticket`",
     "**Personal**",
-    "`/reminder set` · `/reminder list` · `/reminder cancel` · `/ban-apology`",
+    "`/reminder set` · `/reminder list` · `/reminder cancel`",
     "**Server Administration**",
     "`/bot-setup` · `/set-announcements` · `/test-logs` · `/sync-roles` · `/bot-status` · `/help` · `/docs`"
 ].join("\n");

@@ -1,12 +1,4 @@
-import {
-    ButtonBuilder,
-    ButtonStyle,
-    type Client,
-    type Message,
-    type PartialMessage,
-    PermissionFlagsBits,
-    type SendableChannels
-} from "discord.js";
+import { type Client, type Message, type PartialMessage, PermissionFlagsBits, type SendableChannels } from "discord.js";
 import type { Logger } from "pino";
 import type { PlatformApiClient } from "../Api/PlatformApiClient.js";
 import { Accent, card, plain } from "../Discord/Ui.js";
@@ -293,10 +285,10 @@ export class ProfanityFilter {
                             card(
                                 Accent.Amber,
                                 [
-                                    "## 1st Offence Reached: 5 Warnings",
-                                    "You have reached **5 warnings** for prohibited language in Project Stairway.",
+                                    "## 1st Offence Reached: 3 Warnings",
+                                    "You have reached **3 warnings** for prohibited language in Project Stairway.",
                                     `**Violation snippet:**\n> ${snippet}`,
-                                    `Staff notice: Timeouts are bypassed for staff roles. Next penalty threshold is 3 additional warnings (2nd offence).\n` +
+                                    `Staff notice: Timeouts are bypassed for staff roles. Next penalty threshold is 1 additional warning (2nd offence).\n` +
                                         `Please review our [Discord Rules](${rulesLink}).`
                                 ],
                                 { link: { label: "Discord Rules", url: rulesLink } }
@@ -309,8 +301,8 @@ export class ProfanityFilter {
                         "## 1st Offence: Staff Warning Reached (Timeout Bypassed)",
                         `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                             `**Channel:** <#${channel.id}>\n` +
-                            `**Status:** Reached 5 warnings (Staff role: 24h timeout bypassed)\n` +
-                            `**Next stage:** 3 warnings to 2nd offence stage\n` +
+                            `**Status:** Reached 3 warnings (Staff role: 24h timeout bypassed)\n` +
+                            `**Next stage:** 1 warning to 2nd offence stage\n` +
                             `**Matched terms:** \`${check.terms.join("`, `")}\`\n` +
                             `**Message snippet:**\n> ${snippet}`
                     );
@@ -318,7 +310,7 @@ export class ProfanityFilter {
                 }
 
                 if (member !== null && member !== undefined) {
-                    await member.timeout(penalty.durationMs, "1st offence: 5 profanity warnings reached (24h timeout)").catch((err) => {
+                    await member.timeout(penalty.durationMs, "1st offence: 3 profanity warnings reached (24h timeout)").catch((err) => {
                         this.logger.error({ err, userId: author.id }, "failed to apply 24h timeout");
                     });
                 }
@@ -329,9 +321,9 @@ export class ProfanityFilter {
                             Accent.Crimson,
                             [
                                 "## 1st Offence: 24-Hour Timeout",
-                                "You have reached **5 warnings** for prohibited language in Project Stairway.",
+                                "You have reached **3 warnings** for prohibited language in Project Stairway.",
                                 `**Violation snippet:**\n> ${snippet}`,
-                                `*Next penalty:* 3 more warnings will trigger a **1-week timeout (2nd offence)**.\n` +
+                                `*Next penalty:* 1 more warning will trigger a **1-week timeout (2nd offence)**.\n` +
                                     `Please review our [Discord Rules](${rulesLink}) before returning to chat.`
                             ],
                             { link: { label: "Discord Rules", url: rulesLink } }
@@ -344,8 +336,8 @@ export class ProfanityFilter {
                     "## 1st Offence: 24-Hour Timeout Applied",
                     `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                         `**Channel:** <#${channel.id}>\n` +
-                        `**Status:** Reached 5 warnings (24h timeout executed)\n` +
-                        `**Next stage:** 3 warnings to 1-week timeout (2nd offence)\n` +
+                        `**Status:** Reached 3 warnings (24h timeout executed)\n` +
+                        `**Next stage:** 1 warning to 1-week timeout (2nd offence)\n` +
                         `**Matched terms:** \`${check.terms.join("`, `")}\`\n` +
                         `**Message snippet:**\n> ${snippet}`
                 );
@@ -359,8 +351,8 @@ export class ProfanityFilter {
                             card(
                                 Accent.Crimson,
                                 [
-                                    "## 2nd Offence Reached: 3 Additional Warnings",
-                                    "You have reached **3 additional warnings** after your previous offence threshold.",
+                                    "## 2nd Offence Reached: 1 Additional Warning",
+                                    "You have reached **1 additional warning** after your previous offence threshold.",
                                     `**Violation snippet:**\n> ${snippet}`,
                                     "Staff notice: 1-week timeout was bypassed for staff roles.\n" +
                                         "Final warning: Exceeding this stage will alert Executive Leadership for administrative review."
@@ -384,7 +376,7 @@ export class ProfanityFilter {
                 }
 
                 if (member !== null && member !== undefined) {
-                    await member.timeout(penalty.durationMs, "2nd offence: 3 additional warnings reached (1-week timeout)").catch((err) => {
+                    await member.timeout(penalty.durationMs, "2nd offence: 1 additional warning reached (1-week timeout)").catch((err) => {
                         this.logger.error({ err, userId: author.id }, "failed to apply 1-week timeout");
                     });
                 }
@@ -395,7 +387,7 @@ export class ProfanityFilter {
                             Accent.Crimson,
                             [
                                 "## 2nd Offence: 1-Week Timeout",
-                                "You have reached **3 additional warnings** after your previous timeout.",
+                                "You have reached **1 additional warning** after your previous timeout.",
                                 `**Violation snippet:**\n> ${snippet}`,
                                 `**Final Warning:** 1 more violation will result in a **1-month server ban**.\n` +
                                     `Please review our [Discord Rules](${rulesLink}).`
@@ -456,25 +448,17 @@ export class ProfanityFilter {
                     return;
                 }
 
-                const apologyButton = new ButtonBuilder()
-                    .setCustomId("apology_request")
-                    .setLabel("Request Ban Apology Review")
-                    .setStyle(ButtonStyle.Primary);
-
-                // send DM with apology review request button before banning
+                // send ban notice DM without appeal controls
                 await author
                     .send(
                         card(
                             Accent.Crimson,
                             [
                                 "## 3rd Offence: Server Ban",
-                                "You have accumulated repeated profanity violations after multiple timeouts.",
-                                `**Violation snippet:**\n> ${snippet}`,
-                                "Only banned members who submit a sincere apology may be reviewed by leadership for unbanning.\n" +
-                                    "Use `/ban-apology` or click the button below to submit your apology for supervisor review:"
+                                "You have been banned after repeated profanity violations following multiple timeouts.",
+                                `**Violation snippet:**\n> ${snippet}`
                             ],
                             {
-                                actions: [apologyButton],
                                 link: { label: "Discord Rules", url: rulesLink }
                             }
                         )
@@ -497,7 +481,6 @@ export class ProfanityFilter {
                     `**User:** <@${author.id}> (${plain(author.tag ?? author.username)})\n` +
                         `**Channel:** <#${channel.id}>\n` +
                         `**Status:** Reached 3rd offence (Server ban executed)\n` +
-                        `**Apology status:** Eligible to submit a Ban Apology Review\n` +
                         `**Matched terms:** \`${check.terms.join("`, `")}\`\n` +
                         `**Message snippet:**\n> ${snippet}`
                 );

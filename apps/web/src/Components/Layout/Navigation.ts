@@ -72,7 +72,7 @@ export const navigationGroups: readonly NavigationGroup[] = [
     {
         label: "Learn",
         items: [
-            { href: "/guidelines", label: "Guidelines", description: "How voting, contributing and fair play work", icon: BookOpen },
+            { href: "/guidelines", label: "Guidelines", description: "Studio rules, voting, Grab-Box and credits", icon: BookOpen },
             {
                 href: "/developers" as Route,
                 label: "Developers",
@@ -174,6 +174,7 @@ export const segmentLabels: Readonly<Record<string, string>> = {
     me: "My work",
     profile: "Profile",
     guidelines: "Guidelines",
+    rules: "Rules",
     studio: "Studio",
     script: "Desk",
     rounds: "Rounds",

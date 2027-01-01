@@ -1,7 +1,7 @@
 import type { ButtonInteraction, ChatInputCommandInteraction } from "discord.js";
 import { describe, expect, it, vi } from "vitest";
-import { banApologyCommand } from "../../src/Commands/ApologyReviewHandlers.js";
 import { modStatusCommand, modStepDownButtonHandler } from "../../src/Commands/ModStatusCommands.js";
+import { InteractionRouter } from "../../src/Interactions/InteractionRouter.js";
 
 // b10: missing deferReply / deferUpdate before sequential REST calls triggers discord 10062 timeout
 describe("b10: Discord interaction timeout prevention", () => {
@@ -99,43 +99,20 @@ describe("b10: Discord interaction timeout prevention", () => {
         expect(deferUpdateFn).toHaveBeenCalled();
     });
 
-    it("banApologyCommand must deferReply before querying ban list", async () => {
-        const mockGuild = {
-            id: "guild-1",
-            bans: {
-                fetch: vi.fn().mockResolvedValue(true)
-            }
-        };
-
-        const mockClient = {
-            guilds: {
-                cache: { get: vi.fn().mockReturnValue(mockGuild) },
-                fetch: vi.fn().mockResolvedValue(mockGuild)
-            }
-        };
-
-        const deferReplyFn = vi.fn().mockResolvedValue(undefined);
+    it("rejects direct message commands outside the studio server", async () => {
+        const replyFn = vi.fn().mockResolvedValue(undefined);
         const mockInteraction = {
-            client: mockClient,
-            user: { id: "banned-user", username: "banned_member" },
-            options: {
-                getString: vi.fn().mockReturnValue("I sincerely apologize and promise to follow rules.")
-            },
-            deferReply: deferReplyFn,
-            reply: vi.fn().mockResolvedValue(undefined),
-            editReply: vi.fn().mockResolvedValue(undefined)
+            guildId: null,
+            isRepliable: () => true,
+            reply: replyFn
         } as unknown as ChatInputCommandInteraction;
 
-        const mockContext = {
-            warnings: {
-                getRecord: vi.fn().mockReturnValue({ offenceLevel: 3, apology: { status: "none" } })
-            },
+        const router = new InteractionRouter({
             configuration: { guildId: "guild-1" }
-        };
+        } as never);
 
-        await banApologyCommand.execute(mockInteraction, mockContext as never);
+        await router.route(mockInteraction);
 
-        // interaction must be deferred before checking bans to avoid 3s timeout
-        expect(deferReplyFn).toHaveBeenCalled();
+        expect(replyFn).toHaveBeenCalledOnce();
     });
 });

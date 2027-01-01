@@ -21,13 +21,6 @@ import {
     takeTaskCommand
 } from "../Commands/TaskCommands.js";
 import { Accent, notice } from "../Discord/Ui.js";
-
-import {
-    apologyDecisionButtonHandler,
-    apologyModalHandler,
-    apologyRequestButtonHandler,
-    banApologyCommand
-} from "../Commands/ApologyReviewHandlers.js";
 import { modResetButtonHandler, modStatusCommand, modStepDownButtonHandler } from "../Commands/ModStatusCommands.js";
 import { feedbackAnswerHandler, feedbackFormHandler } from "../Commands/FeedbackHandlers.js";
 import {
@@ -57,7 +50,6 @@ export const slashCommands: readonly SlashCommand[] = [
     syncRolesCommand,
     statusCommand,
     reminderCommand,
-    banApologyCommand,
     modStatusCommand,
     ticketCommand
 ];
@@ -69,9 +61,6 @@ const componentHandlers: readonly ComponentHandler[] = [
     reviewButtonHandler,
     reviewModalHandler,
     deliverablesButtonHandler,
-    apologyRequestButtonHandler,
-    apologyModalHandler,
-    apologyDecisionButtonHandler,
     modStepDownButtonHandler,
     modResetButtonHandler,
     ticketCategoryHandler,
@@ -93,39 +82,8 @@ export class InteractionRouter {
     public constructor(private readonly context: BotContext) {}
 
     public async route(interaction: Interaction): Promise<void> {
-        // in direct messages, only allow ban-apology slash command and apology components
+        // reject all commands and components outside the server
         if (interaction.guildId === null) {
-            if (interaction.isChatInputCommand()) {
-                if (interaction.commandName !== "ban-apology") {
-                    await interaction
-                        .reply(notice("Only the /ban-apology command is accessible in Direct Messages.", Accent.Amber))
-                        .catch(() => undefined);
-                    return;
-                }
-                const command = this.commands.get("ban-apology");
-                try {
-                    await command?.execute(interaction, this.context);
-                } catch (error: unknown) {
-                    await replyWithError(interaction, error, this.context.logger);
-                }
-                return;
-            }
-
-            if (interaction.isButton() || interaction.isModalSubmit()) {
-                const prefix = interaction.customId.split(":")[0] ?? "";
-                if (prefix.startsWith("apology") || prefix === "ws-upload") {
-                    const handler = this.handlers.get(prefix);
-                    if (handler !== undefined) {
-                        try {
-                            await handler.handle(interaction, this.context);
-                        } catch (error: unknown) {
-                            await replyWithError(interaction, error, this.context.logger);
-                        }
-                    }
-                    return;
-                }
-            }
-
             if (interaction.isRepliable()) {
                 await interaction
                     .reply(notice("Commands are only accessible inside the Project Stairway server.", Accent.Amber))

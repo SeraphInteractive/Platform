@@ -177,13 +177,13 @@
 
 @layer components {
     .doc-prose {
-        @apply text-foreground/90 space-y-3 text-sm leading-relaxed text-pretty min-w-0 max-w-full break-words [overflow-wrap:anywhere];
+        @apply text-foreground/90 space-y-3.5 text-sm leading-relaxed text-pretty min-w-0 max-w-full break-words [overflow-wrap:anywhere];
     }
     .doc-prose h3 {
-        @apply text-foreground pt-2 text-[15px] font-semibold min-w-0 break-words [overflow-wrap:anywhere];
+        @apply text-foreground pt-3 text-sm font-semibold tracking-tight min-w-0 break-words [overflow-wrap:anywhere];
     }
     .doc-prose h4 {
-        @apply text-foreground pt-1 font-semibold min-w-0 break-words [overflow-wrap:anywhere];
+        @apply text-foreground pt-2 text-[13px] font-semibold tracking-tight min-w-0 break-words [overflow-wrap:anywhere];
     }
     .doc-prose a {
         @apply decoration-muted-foreground hover:decoration-foreground underline underline-offset-4 break-words [overflow-wrap:anywhere];
@@ -201,10 +201,10 @@
         @apply text-muted-foreground border-l-2 pl-4 min-w-0 break-words [overflow-wrap:anywhere];
     }
     .doc-prose code {
-        @apply bg-muted rounded px-1 py-0.5 font-mono text-[0.9em] break-words [overflow-wrap:anywhere];
+        @apply bg-muted rounded px-1.5 py-0.5 font-mono text-[0.875em] break-words [overflow-wrap:anywhere];
     }
     .doc-prose pre {
-        @apply bg-muted overflow-x-auto p-3 max-w-full rounded;
+        @apply bg-muted/50 border border-border/70 overflow-x-auto px-3.5 py-2.5 max-w-full rounded-md text-xs;
     }
     .doc-prose pre code {
         @apply bg-transparent p-0 break-normal [overflow-wrap:normal];
@@ -216,14 +216,19 @@
         @apply max-w-full h-auto;
     }
     .doc-prose table {
-        @apply w-full border-collapse border text-left block max-w-full overflow-x-auto;
+        @apply w-full border-collapse text-left text-[13px] caption-bottom;
     }
-    .doc-prose th,
-    .doc-prose td {
-        @apply border px-3 py-2 align-top;
+    .doc-prose thead tr {
+        @apply border-b border-border;
     }
     .doc-prose th {
-        @apply text-foreground font-semibold;
+        @apply px-3 py-2 align-middle text-left font-medium text-foreground;
+    }
+    .doc-prose td {
+        @apply border-b border-border/60 px-3 py-2.5 align-top;
+    }
+    .doc-prose tbody tr:last-child td {
+        @apply border-b-0;
     }
     .doc-prose .selectedCell {
         @apply bg-accent;

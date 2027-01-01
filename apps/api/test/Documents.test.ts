@@ -2,6 +2,7 @@ import { DocumentSlug } from "@platform/contracts";
 import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Role } from "../src/Domain/Roles.js";
+import { defaultDocuments } from "../src/Modules/Documents/DefaultDocuments.js";
 import { sanitizeDocumentHtml } from "../src/Modules/Documents/DocumentSanitizer.js";
 import { createTestContext, json, type TestContext, type TestUser } from "./Support/TestApplication.js";
 
@@ -18,6 +19,30 @@ describe("document sanitizer", () => {
         expect(sanitizeDocumentHtml('<p><img src="/branding/banner.png" alt="Banner" class="max-w-md"></p>')).toBe(
             '<p><img src="/branding/banner.png" alt="Banner" class="max-w-md" /></p>'
         );
+    });
+    it("preserves every default guidelines and rules section cleanly under sanitization", () => {
+        const guidelines = defaultDocuments[DocumentSlug.Guidelines];
+        expect(guidelines.sections.map((section) => section.id)).toEqual([
+            "overview",
+            "conduct",
+            "server-rules",
+            "licensing",
+            "departments",
+            "voting",
+            "fair-play",
+            "grab-box",
+            "workspace",
+            "pipeline",
+            "credits"
+        ]);
+        for (const doc of [guidelines, defaultDocuments[DocumentSlug.Rules]]) {
+            const ids = new Set<string>();
+            for (const section of doc.sections) {
+                expect(ids.has(section.id)).toBe(false);
+                ids.add(section.id);
+                expect(sanitizeDocumentHtml(section.html).length).toBeGreaterThan(20);
+            }
+        }
     });
 });
 

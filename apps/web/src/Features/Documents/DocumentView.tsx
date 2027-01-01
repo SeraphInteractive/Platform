@@ -3,10 +3,21 @@
 import { DocumentSlug, legalDocumentSlugs, Role, type DocumentDto } from "@platform/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
+import type { StaticImageData } from "next/image";
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import bannerImage from "@/Assets/project-stairway-what-is-it.png";
+import conductHeader from "@/Assets/headers/conduct.png";
+import creditsHeader from "@/Assets/headers/credits.png";
+import departmentsHeader from "@/Assets/headers/departments.png";
+import fairPlayHeader from "@/Assets/headers/fair-play.png";
+import grabBoxHeader from "@/Assets/headers/grab-box.png";
+import licensingHeader from "@/Assets/headers/licensing.png";
+import overviewHeader from "@/Assets/headers/overview.png";
+import pipelineHeader from "@/Assets/headers/pipeline.png";
+import serverRulesHeader from "@/Assets/headers/server-rules.png";
+import votingHeader from "@/Assets/headers/voting.png";
+import workspaceHeader from "@/Assets/headers/workspace.png";
 import { platformApi } from "@/Api/PlatformApi";
 import { queryKeys } from "@/Api/QueryKeys";
 import { PageHeader } from "@/Components/Common/PageHeader";
@@ -16,37 +27,66 @@ import { useSession } from "@/Hooks/UseSession";
 import { formatDate } from "@/Lib/Format";
 import { hasAtLeast } from "@/Lib/Roles";
 import { cn } from "@/Lib/Utils";
-import { documentNames, documentPaths, editorPath } from "./DocumentLinks";
+import { documentNames, documentPaths, editorPath, getSectionName, resolveSectionHeaderKey, type SectionHeaderKey } from "./DocumentLinks";
 
-const shortTitleMap: Record<string, string> = {
-    "Overview & Roles": "Overview",
-    "Code of Conduct & Studio Demeanor": "Conduct",
-    "Intellectual Property, Licensing & Contributor Agreement": "Licensing",
-    "Voting System & Mathematical Invariants": "Voting",
-    "Fair Play & Anti-Cheat Telemetry": "Fair Play",
-    "Grab-Box System & Deliverable Standards": "Grab-Box",
-    "Production Pipeline & Supervisor QA": "Pipeline"
+const sectionHeaders: Readonly<Record<SectionHeaderKey, StaticImageData>> = {
+    overview: overviewHeader,
+    conduct: conductHeader,
+    "server-rules": serverRulesHeader,
+    licensing: licensingHeader,
+    departments: departmentsHeader,
+    voting: votingHeader,
+    "fair-play": fairPlayHeader,
+    "grab-box": grabBoxHeader,
+    workspace: workspaceHeader,
+    pipeline: pipelineHeader,
+    credits: creditsHeader
 };
 
-function getSectionName(title: string): string {
-    const trimmed = title.trim();
-    if (shortTitleMap[trimmed] !== undefined) {
-        return shortTitleMap[trimmed];
-    }
-    return trimmed.replace(/^(?:\d+\.|\d+\s*[-–—])\s*/u, "");
-}
-
-export function DocumentSections({ document }: { readonly document: Pick<DocumentDto, "sections"> }): ReactNode {
+export function DocumentSections({
+    document,
+    showHeaders = false
+}: {
+    readonly document: Pick<DocumentDto, "sections">;
+    readonly showHeaders?: boolean;
+}): ReactNode {
     return (
-        <article className="max-w-[70ch] space-y-12 min-w-0 w-full">
+        <article className="max-w-[72ch] space-y-7 min-w-0 w-full">
             {document.sections.map((section, index) => {
                 const name = getSectionName(section.title);
+                const headerKey = showHeaders ? resolveSectionHeaderKey(section.id, section.title) : undefined;
+                const headerImg = headerKey === undefined ? undefined : sectionHeaders[headerKey];
+                const numberLabel = String(index + 1).padStart(2, "0");
                 return (
-                    <section key={section.id} id={section.id} className="scroll-mt-20 space-y-4 min-w-0">
-                        <h2 className="text-lg font-semibold tracking-tight">
-                            {index + 1}. {name}
-                        </h2>
-                        <div className="doc-prose" dangerouslySetInnerHTML={{ __html: section.html }} />
+                    <section
+                        key={section.id}
+                        id={section.id}
+                        className="scroll-mt-20 space-y-3 border-t pt-6 first:border-t-0 first:pt-0 min-w-0"
+                    >
+                        <div className="space-y-1.5">
+                            {showHeaders && (
+                                <span className="text-muted-foreground block font-mono text-[11px] font-medium tabular-nums tracking-wider">
+                                    {numberLabel}
+                                </span>
+                            )}
+                            {headerImg !== undefined ? (
+                                <h2 className="flex items-center" aria-label={`${index + 1}. ${name}`}>
+                                    {/* uniform height keeps cap sizes consistent across different word lengths */}
+                                    <Image
+                                        src={headerImg}
+                                        alt=""
+                                        aria-hidden="true"
+                                        loading="eager"
+                                        className="h-6 w-auto max-w-full object-contain object-left sm:h-7 select-none"
+                                    />
+                                </h2>
+                            ) : (
+                                <h2 className="text-lg font-semibold tracking-tight">
+                                    {index + 1}. {name}
+                                </h2>
+                            )}
+                        </div>
+                        <div className="doc-prose overflow-x-auto" dangerouslySetInnerHTML={{ __html: section.html }} />
                     </section>
                 );
             })}
@@ -151,7 +191,7 @@ function MobileContents({ document }: { readonly document: DocumentDto }): React
 
 /** Heading for the loading and error states, before the document's own title is known. */
 const fallbackTitles: Readonly<Record<DocumentSlug, string>> = {
-    [DocumentSlug.Guidelines]: "Guidelines",
+    [DocumentSlug.Guidelines]: "Stairway Guidelines",
     [DocumentSlug.Rules]: "Rules",
     [DocumentSlug.Terms]: "Terms of Service",
     [DocumentSlug.Privacy]: "Privacy Policy",
@@ -177,45 +217,67 @@ export function DocumentView({ slug }: { readonly slug: DocumentSlug }): ReactNo
     }
     const data = document.data;
     const isGuidelines = slug === DocumentSlug.Guidelines;
+    const isRules = slug === DocumentSlug.Rules;
+    const editAction = hasAtLeast(user, Role.Admin) ? (
+        <Button asChild size="sm" variant="outline">
+            <Link href={editorPath(slug)}>
+                <Pencil />
+                Edit
+            </Link>
+        </Button>
+    ) : undefined;
 
     return (
         <>
             {isGuidelines ? (
-                <div className="relative mb-6 flex flex-col items-center justify-center pt-2">
-                    <h1 className="sr-only">{data.title}</h1>
-                    {hasAtLeast(user, Role.Admin) && (
-                        <div className="absolute right-0 top-0">
-                            <Button asChild size="sm" variant="outline">
-                                <Link href={editorPath(slug)}>
-                                    <Pencil />
-                                    Edit
-                                </Link>
-                            </Button>
-                        </div>
-                    )}
-                    <Image src={bannerImage} alt="" priority className="h-auto w-full max-w-md sm:max-w-lg md:max-w-2xl select-none" />
-                </div>
-            ) : (
                 <PageHeader
                     title={data.title}
                     description={data.updatedAt === null ? undefined : `Updated ${formatDate(data.updatedAt)}`}
                     actions={
-                        hasAtLeast(user, Role.Admin) ? (
-                            <Button asChild size="sm" variant="outline">
-                                <Link href={editorPath(slug)}>
-                                    <Pencil />
-                                    Edit
-                                </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button asChild size="sm" variant="ghost">
+                                <Link href="/rules">Discord Rules</Link>
                             </Button>
-                        ) : undefined
+                            {editAction}
+                        </div>
                     }
+                />
+            ) : isRules ? (
+                <header className="mb-8 space-y-4 border-b pb-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-1.5">
+                            <h1 className="sr-only">{data.title}</h1>
+                            <Image
+                                src={serverRulesHeader}
+                                alt=""
+                                priority
+                                className="h-6 w-auto max-w-full object-contain object-left sm:h-7 select-none"
+                            />
+                            <p className="text-muted-foreground text-xs">
+                                Community standards synced to Discord.
+                                {data.updatedAt !== null && ` Updated ${formatDate(data.updatedAt)}`}
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button asChild size="sm" variant="ghost">
+                                <Link href="/guidelines#server-rules">Guidelines</Link>
+                            </Button>
+                            {editAction}
+                        </div>
+                    </div>
+                </header>
+            ) : (
+                <PageHeader
+                    title={data.title}
+                    description={data.updatedAt === null ? undefined : `Updated ${formatDate(data.updatedAt)}`}
+                    actions={editAction}
                 />
             )}
             <div className="grid gap-10 lg:grid-cols-[14rem_1fr] min-w-0">
                 <Contents document={data} />
                 <div className="min-w-0 w-full">
                     <MobileContents document={data} />
-                    <DocumentSections document={data} />
+                    <DocumentSections document={data} showHeaders={isGuidelines} />
                 </div>
             </div>
         </>
